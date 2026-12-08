@@ -1,11 +1,15 @@
 # TÀI LIỆU SRS - CHỨC NĂNG "CHI TIẾT DỰ ÁN VÀ FORM CẤP MÃ DỰ ÁN"
 
+> Created by: Yen Ngo · 08/11/2026
+
 ## Version control
 
 | Tên version | Ngày cập nhật | PIC | Mô tả |
 | :--- | :--- | :--- | :--- |
 | v01 | 2026-10-02 | AI Agent | - Khởi tạo tài liệu SRS màn Chi tiết dự án và Form cấp mã / sửa dự án, theo prototype commit d8a9358 và các quyết định đã chốt.<br>- Mục 1: mô tả, bố cục, ma trận quyền, 4 sơ đồ.<br>- Mục 2: User Story và AC.<br>- Mục 3: Business Rules.<br>- Mục 4: Data Dictionary 6 bảng; mục 5: Interaction Details.<br>- Đồng bộ quy tắc mọi hợp đồng phải được CFO duyệt (ma trận quyền, BR9, BR18, BR19, AC11.1).<br>- Chốt Checkpoint A: GĐK từ chối yêu cầu mở mã; xoá mềm; đổi khối / khách hàng giữ nguyên mã; mã outsource sinh từ mã SX, tối đa 5, cần GĐK duyệt khi Admin tạo, không dùng lại số. |
-| **<span style="color:green">v02<br>(hiện tại)</span>** | **<span style="color:green">2026-10-02</span>** | **<span style="color:green">AI Agent</span>** | <span style="color:green">- Rà soát theo code commit 8cff07a và quyết định BA.<br>- Bỏ ngăn Quy trình: tiến trình theo dõi qua thanh thao tác và tab Lịch sử (US8, BR20 mới).<br>- Thêm màn **Sửa dự án** (toàn màn, 2 tab Thông tin cơ bản / PAKD) thay cho Form sửa (BR22).<br>- Khu Mã dự án luôn hiển thị phía trên, 2 cột, có Tên dự án / KEY và PM outsource; nút Update PM (BR21).<br>- Popup Thêm khách hàng: mã KH đúng 3 ký tự, thêm Nội bộ, Địa chỉ, Email, SĐT, Mô tả (BR7, 4.1).<br>- GĐK và SM đều được sửa PAKD (ma trận, BR19).</span> |
+| v02 | 2026-10-02 | AI Agent | - Rà soát theo code commit 8cff07a và quyết định BA.<br>- Bỏ ngăn Quy trình: tiến trình theo dõi qua thanh thao tác và tab Lịch sử (US8, BR20 mới).<br>- Thêm màn **Sửa dự án** (toàn màn, 2 tab Thông tin cơ bản / PAKD) thay cho Form sửa (BR22).<br>- Khu Mã dự án luôn hiển thị phía trên, 2 cột, có Tên dự án / KEY và PM outsource; nút Update PM (BR21).<br>- Popup Thêm khách hàng: mã KH đúng 3 ký tự, thêm Nội bộ, Địa chỉ, Email, SĐT, Mô tả (BR7, 4.1).<br>- GĐK và SM đều được sửa PAKD (ma trận, BR19). |
+| v03 | 2026-11-04 | QA | Đồng bộ theo CR-20261104-001, CR-20261104-003 (kèm Amendment 04/11); tham chiếu CR-20261104-004 cho chuỗi duyệt PAKD:<br>- Mã bảo hành là mã con `[Mã tổng].3`, chỉ tạo khi dự án *Kết thúc*, không xoá / không bỏ tích được (US16, US17, BR23, BR24, BR30).<br>- Trạng thái mới *Bảo hành*, PAKD bảo hành V(n+1), nhãn phụ *Giai đoạn bảo hành* (US18, BR25).<br>- Kết thúc đóng mọi mã IMIS + ngày đóng + Jira `pending`; chặn khi còn mã outsource chờ duyệt; Mở lại theo có / chưa có `.3` (US19, BR27, BR28; thay BR13, BR14).<br>- Chặn thao tác trên mã IMIS Closed theo ngày đóng (BR29); mã outsource theo code `[Mã SX].N`, chặn khi Mã SX Closed (BR26; thay BR11, BR12).<br>- **v03.2 (05/11):** Admin được Mở lại dự án Kết thúc; nhãn *Bảo hành* cùng màu *Đang thực hiện* + nhãn phụ "Giai đoạn bảo hành".<br>- **v03.1 (04/11):** Admin tạo mã outsource và Kết thúc được (đóng Q21); ngày = ngày đóng vẫn duyệt được, chỉ ngày sau ngày đóng chỉ từ chối (đóng Q22); mã `.3` không xoá, `.BH` cũ chỉ xem.<br>- Luật cũ bị thay được **gạch ngang** và ghi *Retired*, không xoá. Ghi chú "(Thay đổi bởi CR-20261104-00x)" ở từng điểm. |
+| **<span style="color:green">v04<br>(hiện tại)</span>** | **<span style="color:green">2026-11-30</span>** | **<span style="color:green">@Yen Ngo</span>** | <span style="color:green">Đồng bộ với spec `dong-du-an-kinh-doanh` v0.5 (CR-20261130-001, CR-20261130-003 — D-24):<br>- Tên trạng thái *Kết thúc* (v03) / "Close" (v02) đổi thành **Đóng** ở ma trận quyền, sơ đồ, US, BR, data dictionary, toast. Giữ "Closed" của mã IMIS, "ngày kết thúc", tên quyền.<br>- Thao tác **"Kết thúc dự án" một bước đã gỡ** (FR-dong-du-an-kinh-doanh-025): ma trận, sơ đồ luồng / trạng thái / sequence, US13, US19 (AC19.1, AC19.2), BR13, BR19, BR27, hộp xác nhận, toast được đánh dấu "Đã thay — xem spec Đóng dự án"; nội dung cũ giữ để truy vết.<br>- **Bản chính** là `docs/QA-docs/Module_Finance/Doc-gen-for-BA/srs/SRS_ChiTietDuAn.md`; `docs/BA-docs/prototype/docs/srs/SRS_ChiTietDuAn.md` là bản sao giống hệt (gộp 30/11/2026, bỏ bản BA v02.1 vì thiếu phần v03). Sửa bản chính rồi chép sang bản sao.</span> |
 
 ---
 
@@ -19,8 +23,13 @@
 **Tài liệu liên quan:**
 - `SRS_DanhSachDuAn.md`: vòng đời 6 trạng thái, phạm vi xem theo vai trò, popup Cập nhật ký hợp đồng (BR26–BR31), Pending, mở lại, mã dự án.
 - `SRS_LapPAKD.md` (sẽ viết): form Lập PAKD, gửi duyệt, CFO duyệt, phiên bản PAKD, điều chỉnh PAKD.
+- `docs/BA-docs/dong-du-an-kinh-doanh/srs/dong-du-an-kinh-doanh-spec.md` (v0.5): **Đóng dự án** — yêu cầu đóng, duyệt GĐ khối → Kế toán → BOD, popup P-08 "Tổng kết & đóng dự án". Là đặc tả chính của việc đóng dự án.
+
+> **Cập nhật 30/11/2026 (v04 — D-24):** trạng thái "Close" (v02) / *Kết thúc* (v03) nay gọi là **Đóng** trên mọi màn, bộ lọc, Excel. Thao tác "Kết thúc dự án" một bước của GĐK **đã gỡ** (FR-dong-du-an-kinh-doanh-025); mọi lần đóng dự án (trừ Mask Edit) đi qua luồng yêu cầu đóng ở `docs/BA-docs/dong-du-an-kinh-doanh/srs/dong-du-an-kinh-doanh-spec.md`. Chỗ nào ghi **[Đã thay — xem spec Đóng dự án]** thì nội dung cũ chỉ giữ để truy vết, không dùng làm căn cứ dev / test.
 
 ---
+
+> **⚠ Chưa có trong code (đối chiếu 07/11/2026):** các nội dung theo **CR-20261104-001 / -003 / -004** gồm trạng thái **Bảo hành**, mã bảo hành con `{mã tổng}.3`, **Kết thúc đóng mã IMIS** (cột `Projects.ClosedDate`, Closed / Reopen mã, Jira `pending` / `reopen` khi Kết thúc), chặn mã Closed ở module khác, và **Q30 phương án B** (số hiện ngay khi gửi duyệt) là **mục tiêu**, chưa triển khai. Code hiện tại: 6 trạng thái (không có Bảo hành), Kết thúc không đóng mã, số HĐ / ngày ký chỉ đồng bộ khi *Đã duyệt*. Kế hoạch dev: `docs/plans/quan-tri-du-an/dev-tasks-20261105.md` (Đợt 1 Bảo hành, Đợt 2 Mục tiêu, Đợt 3 chặn mã Closed). Test case gắn nhãn `.3` / Bảo hành / Kết thúc sẽ **fail trên bản hiện tại** cho tới khi dev xong.
 
 ## 1. Luồng trạng thái và Nghiệp vụ (Business Flow)
 
@@ -29,7 +38,7 @@
 2. **Chi tiết dự án:** nơi xem toàn bộ thông tin một dự án và xử lý các bước của quy trình:
    - Duyệt / từ chối mã, lập PAKD, CFO duyệt PAKD và hợp đồng.
    - Quản lý mã outsource, hợp đồng và tài liệu.
-   - Kết thúc, mở lại, xoá dự án.
+   - Đóng dự án (luồng yêu cầu đóng — spec `dong-du-an-kinh-doanh`), mở lại, xoá dự án.
    - Xem lịch sử thay đổi.
 3. **Sửa dự án** (màn hình riêng, không phải popup) **[Mới]**: 2 tab *Thông tin cơ bản* (AM / SM / GĐK) và *Phương án kinh doanh (PAKD)* (GĐK / SM, để điều chỉnh PAKD theo SRS Lập PAKD).
 
@@ -74,26 +83,26 @@
 | Thêm khách hàng mới trên form | ✓ | ✓ | ✓ | | | | Khi tạo / sửa |
 | Duyệt mã dự án | | | ✓ khối mình | | | | Chờ duyệt mã |
 | Từ chối yêu cầu mở mã (bắt buộc lý do) | | | ✓ khối mình | | | | Chờ duyệt mã |
-| Sửa thông tin dự án | ✓ dự án của mình | ✓ dự án của mình | ✓ khối mình | | | | Mọi trạng thái trừ Pending, Close |
+| Sửa thông tin dự án | ✓ dự án của mình | ✓ dự án của mình | ✓ khối mình | | | | Mọi trạng thái trừ Pending, Đóng |
 | Xoá dự án | ✓ nếu là người tạo | ✓ nếu là người tạo | ✓ khối mình | | | | Chỉ Chờ duyệt mã |
 | Xem PAKD | | ✓ | ✓ | ✓ | ✓ | ✓ | Sau khi có mã |
 | Lập và nộp PAKD lần đầu | | ✓ | ✓ | | | | Chưa có PAKD, chưa nộp lần nào |
 | Sửa PAKD (sau khi bị từ chối, hoặc điều chỉnh bản đã duyệt) | | ✓ | ✓ | | | | Chưa có PAKD (bị từ chối) / Đang thực hiện |
 | Duyệt / từ chối PAKD | | | | ✓ | | | Có phiên bản chờ CFO |
-| Tạo mã outsource | | | ✓ khối mình, có hiệu lực ngay | | | ✓ chờ GĐK duyệt | Đã có mã, không ở Pending / Close |
+| Tạo mã outsource | | | ✓ khối mình, có hiệu lực ngay | | | ✓ chờ GĐK duyệt | Đã có mã, không ở Pending / Đóng |
 | Duyệt / từ chối mã outsource (từ chối bắt buộc lý do) | | | ✓ khối mình | | | | Có mã outsource chờ duyệt |
-| Xoá mã outsource, đổi PM outsource | | | ✓ khối mình | | | ✓ | Đã có mã, không ở Pending / Close |
-| Cập nhật ký hợp đồng (gửi CFO duyệt) | ✓ | ✓ | ✓ | | | | Đã có mã, không ở Pending / Close (SRS_DanhSachDuAn BR26, BR31) |
+| Xoá mã outsource, đổi PM outsource | | | ✓ khối mình | | | ✓ | Đã có mã, không ở Pending / Đóng |
+| Cập nhật ký hợp đồng (gửi CFO duyệt) | ✓ | ✓ | ✓ | | | | Đã có mã, không ở Pending / Đóng (SRS_DanhSachDuAn BR26, BR31) |
 | Duyệt / từ chối hợp đồng | | | | ✓ | | | Có hợp đồng chờ duyệt (SRS_DanhSachDuAn BR35) |
-| Thêm / xoá tài liệu đính kèm | ✓ | ✓ | ✓ | | | | Không ở Pending / Close |
-| Kết thúc dự án | | | ✓ khối mình | | | | Đang thực hiện, không còn PAKD điều chỉnh chờ CFO |
-| Mở lại dự án | | | | ✓ | | ✓ | Pending, Close |
+| Thêm / xoá tài liệu đính kèm | ✓ | ✓ | ✓ | | | | Không ở Pending / Đóng |
+| ~~Kết thúc dự án~~ **[Đã thay — xem spec Đóng dự án]** Đóng dự án: AM / SM / GĐK gửi yêu cầu → GĐ khối → Kế toán → BOD duyệt | | | ~~✓ khối mình~~ | | | | Đang thực hiện — vai, khối, điều kiện theo `dong-du-an-kinh-doanh` BR-001 → -004 (FR-025) |
+| Mở lại dự án | | | | ✓ | | ✓ | Pending, Đóng |
 | Xem chi tiết, lịch sử | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Trong phạm vi xem (SRS_DanhSachDuAn BR2) |
 
 > - Các thao tác về PAKD được đặc tả chi tiết ở SRS Lập PAKD. Ma trận này chỉ để biết ai thấy nút nào trên màn Chi tiết.
 > - AM không thấy khu Lập PAKD, tab PAKD của màn Sửa dự án, cũng không thấy nội dung PAKD trên thanh thao tác.
 
-**Sơ đồ luồng tạo dự án đến khi kết thúc:**
+**Sơ đồ luồng tạo dự án đến khi đóng:**
 ```mermaid
 flowchart TD
     A[AM, SM hoặc GĐK bấm Cấp mã dự án] --> B[Form Yêu cầu mở mã dự án]
@@ -113,11 +122,13 @@ flowchart TD
     L --> M[CFO duyệt PAKD - Đang thực hiện]
     M --> N{GĐK bấm Kết thúc dự án}
     N -- Còn PAKD điều chỉnh chờ CFO --> O[Chặn - chờ CFO xử lý phiên bản điều chỉnh]
-    N -- Được phép --> P[Close]
+    N -- Được phép --> P[Đóng]
     P -- CFO hoặc Admin mở lại --> M
     I -- Quá 30 ngày chưa có PAKD được duyệt --> Q[Pending]
     Q -- CFO hoặc Admin mở lại, hạn mới 30 ngày --> I
 ```
+
+> **[Đã thay — xem spec Đóng dự án]** Nhánh N ("GĐK bấm Kết thúc dự án") → O / P là thao tác một bước đã gỡ (FR-dong-du-an-kinh-doanh-025). Luồng đóng hiện hành: spec `dong-du-an-kinh-doanh` Mục 9, F1 → F5.
 
 **State diagram — vòng đời dự án** (giống SRS Danh sách dự án, thêm thao tác Xoá):
 ```mermaid
@@ -127,7 +138,7 @@ stateDiagram-v2
     state "PAKD chờ duyệt" as ChoPakd
     state "Đang thực hiện" as DangTH
     state "Pending" as Pending
-    state "Close" as Close
+    state "Đóng" as Close
 
     [*] --> ChoMa: AM hoặc SM tạo dự án
     [*] --> ChuaPakd: GĐK tạo dự án - cấp mã ngay
@@ -144,6 +155,8 @@ stateDiagram-v2
     DangTH --> Close: GĐK kết thúc - không còn PAKD điều chỉnh chờ CFO
     Close --> DangTH: CFO hoặc Admin mở lại
 ```
+
+> **[Đã thay — xem spec Đóng dự án]** Chuyển *Đang thực hiện* → *Đóng* nay xảy ra khi **BOD duyệt yêu cầu đóng** (spec `dong-du-an-kinh-doanh` BR-003, FR-011), không còn "GĐK kết thúc". Vai được mở lại: FR-dong-du-an-kinh-doanh-022.
 
 **Lát cắt ERD:**
 ```mermaid
@@ -253,6 +266,9 @@ erDiagram
 > - `BIZ_PROJECT` ở đây bổ sung các trường của form cho bảng cùng tên ở SRS Danh sách dự án mục 4.1.
 
 **Sequence diagram — AM tạo dự án, GĐK duyệt mã, GĐK kết thúc dự án:**
+
+> **[Đã thay — xem spec Đóng dự án]** Đoạn sau `Note over GDK,HT` (GĐK bấm Kết thúc dự án) là thao tác một bước đã gỡ (FR-dong-du-an-kinh-doanh-025). Luồng đóng mới: spec `dong-du-an-kinh-doanh` Mục 9, F1 → F3.
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -279,7 +295,7 @@ sequenceDiagram
     alt Còn phiên bản chờ CFO
         HT-->>GDK: Báo chưa được kết thúc
     else Hợp lệ
-        HT->>HT: Chuyển Close, ghi ngày đóng, ghi lịch sử Kết thúc dự án
+        HT->>HT: Chuyển Đóng, ghi ngày đóng, ghi lịch sử Kết thúc dự án
         HT-->>GDK: Thông báo đã kết thúc dự án
     end
 ```
@@ -319,7 +335,7 @@ sequenceDiagram
 
 ### User Story 5: Sửa thông tin dự án — Là AM, SM hoặc GĐK phụ trách dự án, tôi muốn cập nhật thông tin dự án khi có thay đổi để dữ liệu luôn đúng.
 *   **Acceptance Criteria:**
-    *   **AC5.1:** Chỉ AM, SM, GĐK của dự án sửa được thông tin dự án, và chỉ khi dự án không ở *Pending* / *Close* *(BR1, BR3)* **[Mới]**.
+    *   **AC5.1:** Chỉ AM, SM, GĐK của dự án sửa được thông tin dự án, và chỉ khi dự án không ở *Pending* / *Đóng* *(BR1, BR3)* **[Mới]**.
     *   **AC5.2:** Việc sửa thực hiện trên màn **Sửa dự án** (màn hình riêng), tab *Thông tin cơ bản* *(BR22)* **[Mới]**.
     *   **AC5.3:** Mỗi lần lưu thay đổi, version của dự án tăng 1, và người dùng thấy trước version sẽ lưu (v{n} → v{n+1}) *(BR9)*.
     *   **AC5.4:** Khối và khách hàng vẫn đổi được sau khi dự án đã được cấp mã *(BR8)*.
@@ -347,7 +363,7 @@ sequenceDiagram
 *   **Acceptance Criteria:**
     *   **AC8.1:** Người dùng thấy bước hiện tại và người / vai trò đang được chờ ngay trên thanh thao tác *(BR19, BR20)*.
     *   **AC8.2:** Người dùng tra cứu được người thực hiện, thời điểm và ghi chú của từng bước đã làm (ví dụ: mã được cấp, lý do CFO từ chối) ở tab Lịch sử *(BR18, BR20)*.
-    *   **AC8.3:** Dự án *Pending* hoặc *Close* được thể hiện rõ ở nhãn trạng thái và thanh thao tác, kèm lý do và ngày *(BR19)* **[Mới]**.
+    *   **AC8.3:** Dự án *Pending* hoặc *Đóng* được thể hiện rõ ở nhãn trạng thái và thanh thao tác, kèm lý do và ngày *(BR19)* **[Mới]**.
 
 ### User Story 9: GĐK duyệt mã dự án — Là GĐK, tôi muốn duyệt yêu cầu mở mã của khối mình để hệ thống cấp mã và khối bắt đầu lập PAKD.
 *   **Acceptance Criteria:**
@@ -358,12 +374,12 @@ sequenceDiagram
 
 ### User Story 10: Quản lý mã outsource — Là GĐK hoặc Admin, tôi muốn tạo mã outsource từ mã sản xuất cho phần việc thuê ngoài và gán PM phụ trách.
 *   **Acceptance Criteria:**
-    *   **AC10.1:** GĐK của khối và Admin tạo được mã outsource cho dự án đã có mã, khi dự án không ở *Pending* / *Close*. Mã outsource được sinh từ mã sản xuất, tối đa 5 mã *(BR11, BR12)* **[Mới]**.
-    *   **AC10.2:** Giống tạo mã dự án: GĐK tạo thì mã có hiệu lực ngay; Admin tạo thì mã chờ GĐK của khối duyệt *(BR12)* **[Mới]**.
+    *   **AC10.1:** GĐK của khối và Admin tạo được mã outsource cho dự án đã có mã, khi dự án không ở *Pending* / *Đóng*. Mã outsource được sinh từ mã sản xuất, tối đa 5 mã *(BR11, BR12)* **[Mới]**. **(Thay đổi bởi CR-20261104-001, CR-20261104-003)** Người tạo là SM / GĐK / Kế toán / Admin (GĐK của dự án: có hiệu lực ngay; người khác: *Chờ HOD duyệt*); tạo được ở mọi trạng thái đã có mã (kể cả *Pending*) trừ khi Mã SX đã *Closed* (BR26). ~~Admin / chặn khi *Pending* / *Đóng*~~ — Retired.
+    *   **AC10.2:** Giống tạo mã dự án: GĐK tạo thì mã có hiệu lực ngay; Admin tạo thì mã chờ GĐK của khối duyệt *(BR12)* **[Mới]**. **(Thay đổi bởi CR-20261104-001)** Người tạo "khác GĐK của dự án" ⇒ *Chờ HOD duyệt* (nhãn theo code).
     *   **AC10.3:** GĐK duyệt hoặc từ chối mã outsource đang chờ. Từ chối bắt buộc ghi lý do, và người tạo được báo *(BR12)* **[Mới]**.
-    *   **AC10.4:** Chỉ mã outsource **có hiệu lực** mới được dùng (tìm kiếm, xuất Excel). Khi mã có hiệu lực, version dự án tăng 1 *(BR9, BR12)* **[Mới]**.
+    *   **AC10.4:** Chỉ mã outsource **có hiệu lực** mới được dùng (tìm kiếm, xuất Excel). Khi mã có hiệu lực, version dự án tăng 1 *(BR9, BR12)* **[Mới]**. **(Thay đổi bởi CR-20261104-001)** ~~Khi mã có hiệu lực, version dự án tăng 1~~ — Retired: tạo / duyệt / từ chối / xoá mã outsource **không đổi version** (BR26).
     *   **AC10.5:** Mỗi mã outsource được gán một PM phụ trách, đổi được PM, và xoá được mã. Mọi thao tác đều ghi lịch sử *(BR12, BR18)*.
-    *   **AC10.6:** Số thứ tự của mã đã xoá hoặc bị từ chối không được dùng lại. Hết 5 số thì người dùng được báo không tạo thêm được *(BR11)*.
+    *   **AC10.6:** Số thứ tự của mã đã xoá hoặc bị từ chối không được dùng lại. Hết 5 số thì người dùng được báo không tạo thêm được *(BR11)*. **(Thay đổi bởi CR-20261104-001)** ~~Số đã xoá không dùng lại~~ — Retired: N là số nhỏ nhất còn trống trong 1..5; mã đã **xoá trả lại số**, mã **bị từ chối vẫn chiếm số** (BR26).
     *   **AC10.7:** Mã outsource mới được gán sẵn PM outsource của dự án (nếu có), người dùng đổi được *(BR12, BR17)* **[Mới]**.
 
 ### User Story 11: Quản lý hợp đồng và tài liệu — Là AM, SM hoặc GĐK của dự án, tôi muốn cập nhật hợp đồng và tài liệu của dự án từ màn Chi tiết.
@@ -377,22 +393,58 @@ sequenceDiagram
     *   **AC12.1:** Người dùng xem được danh sách thao tác, mới nhất ở trên: thời gian, người thực hiện, thao tác, ghi chú *(BR18)*.
     *   **AC12.2:** Lịch sử không sửa / xoá được *(BR18)*.
 
-### User Story 13: Kết thúc dự án — Là GĐK, tôi muốn kết thúc dự án khi đã hoàn thành để dự án chuyển Close.
-*   **Acceptance Criteria:**
-    *   **AC13.1:** Chỉ GĐK của khối kết thúc được dự án đang *Đang thực hiện* *(BR13)* **[Mới]**.
-    *   **AC13.2:** Nếu dự án còn phiên bản PAKD điều chỉnh đang chờ CFO duyệt, hệ thống không cho kết thúc và báo lý do *(BR13)* **[Mới]**.
-    *   **AC13.3:** GĐK phải xác nhận trước khi kết thúc. Kết thúc xong, dự án chuyển *Close*, ghi ngày đóng và lịch sử *(BR13, BR18)*.
+### User Story 13: Kết thúc dự án — Là GĐK, tôi muốn kết thúc dự án khi đã hoàn thành để dự án chuyển Đóng. **[Đã thay — xem spec Đóng dự án]**
+> Thao tác một bước này đã gỡ (FR-dong-du-an-kinh-doanh-025, D-24). Đóng dự án theo luồng yêu cầu đóng: spec `dong-du-an-kinh-doanh` FR-001 → -026, BR-001 → -021. AC13.1 → AC13.3 giữ để truy vết, không dùng làm căn cứ test.
 
-### User Story 14: Mở lại dự án — Là CFO hoặc Admin, tôi muốn mở lại dự án Pending hoặc Close để khối làm tiếp.
 *   **Acceptance Criteria:**
-    *   **AC14.1:** CFO và Admin mở lại được dự án *Pending* hoặc *Close* *(BR14)* **[Mới — Admin]**.
-    *   **AC14.2:** Mở lại dự án Pending thì dự án về đúng bước trước đó, kèm hạn PAKD mới = ngày mở lại + 30 ngày. Mở lại dự án Close thì dự án về *Đang thực hiện* *(BR14)*.
+    *   **AC13.1:** Chỉ GĐK của khối kết thúc được dự án đang *Đang thực hiện* *(BR13)* **[Mới]**. **(Thay đổi bởi CR-20261104-003)** Quyền Kết thúc: GĐK của khối, **Kế toán và Admin** (chốt 04/11) (theo code); xem US19, BR27.
+    *   **AC13.2:** Nếu dự án còn phiên bản PAKD điều chỉnh đang chờ CFO duyệt, hệ thống không cho kết thúc và báo lý do *(BR13)* **[Mới]**. **(Thay đổi bởi CR-20261104-003)** Thêm: còn mã outsource *Chờ HOD duyệt* ⇒ không kết thúc (E-050), xem AC19.2.
+    *   **AC13.3:** GĐK phải xác nhận trước khi kết thúc. Kết thúc xong, dự án chuyển *Đóng*, ghi ngày đóng và lịch sử *(BR13, BR18)*. **(Thay đổi bởi CR-20261104-003)** ~~Chỉ chuyển *Close*~~ — nay trạng thái dự án là *Kết thúc* (từ v04: **Đóng** — D-24) và **đóng mọi mã dự án IMIS**, lưu ngày đóng, Jira `pending` (US19, BR27).
+
+### User Story 14: Mở lại dự án — Là CFO hoặc Admin, tôi muốn mở lại dự án Pending hoặc Đóng để khối làm tiếp.
+*   **Acceptance Criteria:**
+    *   **AC14.1:** CFO và Admin mở lại được dự án *Pending* hoặc *Đóng* *(BR14)* **[Mới — Admin]**. **(Thay đổi bởi CR-20261104-003)** Mở lại dự án *Đóng*: quyền "Mở lại" **và** là Kế toán / SM (GĐKD) của dự án / GĐK của khối / quản trị (Admin được Mở lại — chốt 05/11) (BR28). ~~Chỉ CFO, Admin~~ — Retired.
+    *   **AC14.2:** Mở lại dự án Pending thì dự án về đúng bước trước đó, kèm hạn PAKD mới = ngày mở lại + 30 ngày. Mở lại dự án Đóng thì dự án về *Đang thực hiện* *(BR14)*. **(Thay đổi bởi CR-20261104-003)** Mở lại dự án *Đóng* về *Đang thực hiện* + trả mã IMIS theo có / chưa có `.3` (AC19.3); có yêu cầu mã bảo hành chờ duyệt ⇒ không mở lại (E-048).
     *   **AC14.3:** Việc mở lại được ghi lịch sử, và thanh thao tác hiển thị bước tiếp theo *(BR18, BR19)*.
 
 ### User Story 15: Xoá dự án — Là người tạo dự án hoặc GĐK, tôi muốn xoá yêu cầu mở mã không còn cần thiết.
 *   **Acceptance Criteria:**
     *   **AC15.1:** Chỉ xoá được dự án đang *Chờ duyệt mã*, do người tạo hoặc GĐK của khối thực hiện *(BR15)* **[Mới]**.
     *   **AC15.2:** Người dùng phải xác nhận trước khi xoá. Dự án đã xoá không còn hiển thị trên danh sách *(BR15)*.
+
+### User Story 16: Tạo mã bảo hành — Là SM, GĐK hoặc Kế toán, tôi muốn tạo mã bảo hành cho dự án đã Đóng để có mã cố định hạch toán, chấm công và log Jira phần việc bảo hành. **(Thay đổi bởi CR-20261104-001, CR-20261104-003)**
+*   **Acceptance Criteria:**
+    *   **AC16.1:** Ô tích "Tạo mã bảo hành" ở khu Mã dự án chỉ có khi dự án đang *Đóng*, có mã tổng, chưa có mã / yêu cầu bảo hành và không phải dự án bảo hành kiểu cũ (`.BH`). Dự án ở trạng thái khác thấy dòng "Tạo sau khi dự án Đóng" *(BR23)* **[Mới]**.
+    *   **AC16.2:** SM, GĐK, Kế toán (quyền "Mã bảo hành") tích được. AM hoặc người không có quyền chỉ xem tình trạng *(BR23, BR30)* **[Mới]**.
+    *   **AC16.3:** Tích mở hộp xác nhận "Tạo mã bảo hành" có ô chọn PM bảo hành (trống = GĐ khối). Huỷ / đóng hộp thì ô tích về trống, không tạo yêu cầu *(BR30)* **[Mới]**.
+    *   **AC16.4:** SM / Kế toán xác nhận ⇒ yêu cầu *Chờ HOD duyệt*, ô tích khoá. GĐK của khối xác nhận ⇒ cấp mã ngay, không qua chờ duyệt *(BR23, BR24)* **[Mới]**.
+    *   **AC16.5:** Ô đã tích **không bỏ được**, mã đã cấp **không xoá được**, không có thao tác huỷ yêu cầu. Mỗi dự án tối đa 1 mã suốt đời, luôn là `[Mã tổng].3`, kể cả khi đã dùng đủ 5 số outsource *(BR23)* **[Mới]**. ~~Bỏ tích ⇒ huỷ / xoá mềm, tích lại dùng lại `.3`~~ — Retired (CR-20261104-003 N3, N5).
+    *   **AC16.6:** Lúc ghi hệ thống kiểm lại quyền, dự án còn *Đóng*, chưa có yêu cầu / mã. Sai ⇒ E-030, màn nạp lại; ghi không trọn vẹn ⇒ E-037, giữ nguyên dữ liệu *(BR23)* **[Mới]**.
+
+### User Story 17: GĐK duyệt / từ chối mã bảo hành — Là GĐK của khối, tôi muốn duyệt hoặc từ chối yêu cầu mã bảo hành để kiểm soát việc mở mã. **(Thay đổi bởi CR-20261104-001, CR-20261104-003)**
+*   **Acceptance Criteria:**
+    *   **AC17.1:** Chỉ GĐK của khối thấy nút vàng "Duyệt mã bảo hành" ở đầu trang khi có yêu cầu *Chờ HOD duyệt*. Bấm mở popup (mã sẽ cấp, PM chỉ xem, người / lúc yêu cầu, ô ý kiến, Huỷ · Từ chối · Duyệt) *(BR24)* **[Mới]**.
+    *   **AC17.2:** Duyệt ⇒ cấp `[Mã tổng].3`, mã IMIS `.3` **Open** + Jira tạo dự án, tạo sẵn **Nháp V(n+1)**, dự án chuyển **Bảo hành**; KD / SX / outsource giữ *Closed*; version dự án không tăng *(BR24, BR25)* **[Mới]**.
+    *   **AC17.3:** Từ chối bắt buộc có lý do (không chỉ khoảng trắng, tối đa 1.000 ký tự). Dự án giữ *Đóng*, ô tích về trống, SM / Kế toán tích lại được *(BR24)* **[Mới]**.
+    *   **AC17.4:** Khi yêu cầu đang chờ: không Mở lại dự án (E-048), không đổi PM bảo hành *(BR24, BR28)* **[Mới]**.
+
+### User Story 18: Giai đoạn Bảo hành và PAKD bảo hành — Là người lập PAKD, tôi muốn lập và gửi duyệt PAKD bảo hành V(n+1) để giai đoạn bảo hành chạy theo kế hoạch đã duyệt. **(Thay đổi bởi CR-20261104-003)**
+*   **Acceptance Criteria:**
+    *   **AC18.1:** Trạng thái *Bảo hành* có nhãn "Bảo hành" **cùng màu với nhãn *Đang thực hiện*** (chốt 05/11), có trong bộ lọc Trạng thái và Excel; cột "Hạn lập PAKD" hiện "—"; không nhắc hạn, không tự *Pending* *(BR25)* **[Mới]**.
+    *   **AC18.2:** Người lập (SM / AM được gán / người tạo / GĐK) lập PAKD bảo hành V(n+1) và gửi vào chuỗi **GĐ khối → Kế toán → BOD**. Bản đã gửi khoá với người lập; từ chối trả về cấp liền trước; ở mọi bước, kể cả bị từ chối, dự án giữ *Bảo hành* *(BR25)* **[Mới]**.
+    *   **AC18.3:** Bước duyệt cuối duyệt ⇒ V(n+1) thành bản áp dụng, dự án *Đang thực hiện*, hiện nhãn phụ "Giai đoạn bảo hành"; mã `.3` chuyển *In Progress*. Điều chỉnh PAKD sau đó như thường *(BR25)* **[Mới]**.
+    *   **AC18.4:** Ở *Bảo hành*: sửa được thông tin cơ bản, hợp đồng & tài liệu, PM bảo hành; không có nút Kết thúc, Mở lại; Mask Edit không ép vào / ra *Bảo hành* *(BR25)* **[Mới]**.
+    *   **AC18.5:** Kết thúc lần sau (sau giai đoạn bảo hành) ⇒ *Đóng* + mã `.3` *Closed* + Jira `pending`; ô tích mã bảo hành vẫn khoá, không tạo mã thứ hai *(BR23, BR27)* **[Mới]**.
+
+### User Story 19: Kết thúc đóng mã dự án IMIS và chặn thao tác trên mã đã đóng — Là GĐK / Kế toán, tôi muốn khi kết thúc dự án thì mọi mã của dự án được đóng và không ai chấm công, tạo đơn vào mã đó nữa. **(Thay đổi bởi CR-20261104-003)**
+> **[Đã thay — xem spec Đóng dự án]** Phần "GĐK / Kế toán / Admin bấm Kết thúc" (AC19.1, AC19.2) đã thay bởi luồng yêu cầu đóng: đóng mã IMIS khi **BOD duyệt** (spec `dong-du-an-kinh-doanh` FR-011, BR-009); chặn khi còn mã outsource chờ duyệt theo E-dong-du-an-kinh-doanh-004. AC19.3 → AC19.6 (mở lại, chặn mã Closed) vẫn hiệu lực.
+*   **Acceptance Criteria:**
+    *   **AC19.1:** Kết thúc ⇒ dự án *Đóng* và mọi mã IMIS chưa Closed (KD, SX, outsource có hiệu lực, `.3` nếu có) ⇒ *Closed* + lưu **ngày đóng** (`Projects.ClosedDate`); mã Jira thành công nhận `pending`; mỗi mã một dòng lịch sử "Đóng dự án IMIS". Tất cả trong một thao tác, lỗi thì không mã nào đổi *(BR27)* **[Mới]**.
+    *   **AC19.2:** Còn mã outsource *Chờ HOD duyệt* ⇒ nút Kết thúc mờ kèm câu; lúc ghi kiểm lại, báo E-050, dự án giữ *Đang thực hiện*, không mã nào Closed *(BR27)* **[Mới]**.
+    *   **AC19.3:** Mở lại: **chưa có `.3`** ⇒ *Đang thực hiện*, KD / SX / outsource trả về, xoá ngày đóng, Jira `reopen` cho mã từng nhận `pending`; **đã có `.3`** ⇒ chỉ `.3` trả về, KD / SX / outsource giữ *Closed*. Có yêu cầu mã bảo hành chờ ⇒ chặn (E-048) *(BR28)* **[Mới]**.
+    *   **AC19.4:** Mã Closed: không chọn được khi tạo mới; chặn tạo mới / sửa / gửi ở màn hình lẫn lúc ghi (E-049). Công / đơn có ngày **không quá ngày đóng** (≤ ngày đóng, chốt 04/11) vẫn duyệt / từ chối được, công còn mở khoá (Timesheet V2), gửi giải trình được; ngày **sau** ngày đóng chỉ từ chối / huỷ. Đơn nhiều ngày so theo ngày bắt đầu. Từ chối / huỷ đơn chờ luôn được. Import sổ kế toán chỉ cảnh báo *(BR29)* **[Mới]**.
+    *   **AC19.5:** Mã Closed không có ngày đóng (dữ liệu cũ): công / đơn đã duyệt giữ nguyên, đơn chờ vẫn duyệt / từ chối được, mở khoá / giải trình được, không log / tạo mới *(BR29)* **[Mới]**.
+    *   **AC19.6:** Mã SX đã Closed ⇒ chặn tạo / duyệt mã outsource mới; mã đang chờ vẫn từ chối được *(BR26)* **[Mới]**.
 
 ---
 
@@ -403,9 +455,9 @@ sequenceDiagram
 *   **BR1 (Ma trận quyền):** Quyền của từng vai trò trên Form và Chi tiết dự án theo bảng *Ma trận quyền* ở mục 1. Nút nào người dùng không có quyền thì không hiển thị. Vai trò lấy theo tài khoản (SRS_DanhSachDuAn BR1). **[Mới]**
 *   **BR2 (Phạm vi dự án):**
     *   Người dùng chỉ mở được Chi tiết của dự án nằm trong phạm vi xem (SRS_DanhSachDuAn BR2).
-    *   GĐK chỉ tạo dự án, duyệt mã và kết thúc dự án cho khối của mình.
+    *   GĐK chỉ tạo dự án, duyệt mã và gửi / duyệt yêu cầu đóng dự án cho khối của mình (spec `dong-du-an-kinh-doanh` BR-001, -004).
     *   "Dự án của mình" với AM / SM là dự án do mình tạo, hoặc mình được assign làm thành viên. **[Mới]**
-*   **BR3 (Khoá ở Pending và Close):** Dự án *Pending* hoặc *Close* không cho sửa thông tin dự án, PAKD, mã outsource, hợp đồng hay tài liệu. Thao tác còn lại duy nhất là mở lại (SRS_DanhSachDuAn BR10). **[Mới]**
+*   **BR3 (Khoá ở Pending và Đóng):** Dự án *Pending* hoặc *Đóng* không cho sửa thông tin dự án, PAKD, mã outsource, hợp đồng hay tài liệu. Thao tác còn lại duy nhất là mở lại (SRS_DanhSachDuAn BR10). **[Mới]** **(Thay đổi bởi CR-20261104-003)** *Close* nay gọi là *Kết thúc* — từ v04 gọi là **Đóng** (D-24); thêm trạng thái *Bảo hành* mở Sửa thông tin cơ bản, hợp đồng & tài liệu, PM bảo hành như *PAKD chờ duyệt* (BR25).
 
 **Nhóm 2 — Tạo dự án, duyệt mã, thông tin bắt buộc**
 
@@ -442,7 +494,7 @@ sequenceDiagram
 *   **BR9 (Version dự án):**
     *   Version dự án (`project_version`) tăng 1 khi lưu thay đổi thông tin dự án, hoặc khi **một bản hợp đồng được CFO duyệt** (SRS_DanhSachDuAn BR35). Gửi hợp đồng chờ duyệt chưa tăng version.
     *   Version cũng tăng 1 khi **một mã outsource có hiệu lực**, tức là khi GĐK duyệt, hoặc khi GĐK tự tạo. **[Mới]**
-    *   Các thao tác sau **không** tăng version: thêm / xoá tài liệu, tạo mã outsource đang chờ duyệt, từ chối / xoá / đổi PM mã outsource, duyệt mã dự án, các thao tác PAKD, kết thúc, mở lại.
+    *   Các thao tác sau **không** tăng version: thêm / xoá tài liệu, tạo mã outsource đang chờ duyệt, từ chối / xoá / đổi PM mã outsource, duyệt mã dự án, các thao tác PAKD, đóng dự án (gửi / duyệt / từ chối yêu cầu đóng — `dong-du-an-kinh-doanh` BR-018), mở lại.
 *   **BR10 (Version dự án khác phiên bản PAKD):**
     *   Version dự án và phiên bản PAKD (V1, V2…) là hai chuỗi số độc lập.
     *   Sửa thông tin dự án không tạo phiên bản PAKD.
@@ -450,13 +502,13 @@ sequenceDiagram
 
 **Nhóm 4 — Mã outsource**
 
-*   **BR11 (Cấu trúc và số lượng):**
+*   **BR11 (Cấu trúc và số lượng):** **[Retired một phần]** **(Thay đổi bởi CR-20261104-001)** ~~"lớn nhất đã dùng + 1", "không dùng lại số", "tối đa 5 mã trong suốt vòng đời"~~ — thay bởi BR26 (số nhỏ nhất còn trống 1..5; xoá trả số; từ chối chiếm số).
     *   Mã outsource được sinh **từ mã sản xuất**: Mã outsource = Mã SX + `.<số thứ tự>`, số thứ tự từ 1 đến **5**. Ví dụ: dự án `022.061` có Mã SX `022.061.2`, các mã outsource là `022.061.2.1` … `022.061.2.5` (SRS_DanhSachDuAn BR12).
     *   Chỉ tạo được khi dự án đã có mã.
     *   Mã mới lấy số thứ tự **lớn nhất đã dùng + 1**. Số đã dùng gồm cả mã đã xoá và mã bị từ chối.
     *   Số thứ tự đã dùng **không được dùng lại**, để tránh lẫn số liệu kế toán đã hạch toán theo mã cũ. Vì vậy mỗi dự án sinh được tối đa 5 mã outsource trong suốt vòng đời, kể cả mã đã xoá / bị từ chối. **[Mới]**
-*   **BR12 (Tạo, duyệt và quản lý mã outsource):** giống luồng tạo mã dự án ban đầu.
-    *   **Tạo:** GĐK của khối hoặc Admin tạo, khi dự án không ở *Pending* / *Close*. PM phụ trách mặc định là **PM outsource** của dự án (BR17), đổi được.
+*   **BR12 (Tạo, duyệt và quản lý mã outsource):** giống luồng tạo mã dự án ban đầu. **[Retired một phần]** **(Thay đổi bởi CR-20261104-001, CR-20261104-003)** ~~Admin tạo ⇒ chờ; version +1 khi duyệt; không tạo khi Pending / Close~~ — thay bởi BR26.
+    *   **Tạo:** GĐK của khối hoặc Admin tạo, khi dự án không ở *Pending* / *Đóng*. PM phụ trách mặc định là **PM outsource** của dự án (BR17), đổi được.
         *   GĐK tạo thì mã có hiệu lực ngay.
         *   Admin tạo thì mã ở trạng thái **Chờ duyệt**.
     *   **Duyệt / từ chối:** GĐK của khối duyệt hoặc từ chối mã đang chờ.
@@ -466,15 +518,15 @@ sequenceDiagram
     *   **Đổi PM, xoá:** GĐK hoặc Admin đổi PM hoặc xoá mã. Mã bị xoá chuyển **Đã xoá** (xoá mềm).
     *   **Lịch sử:** mỗi thao tác đều ghi lịch sử: *Tạo mã outsource*, *Duyệt mã outsource*, *Từ chối mã outsource*, *Cập nhật PM outsource*, *Xoá mã outsource*. **[Mới]**
 
-**Nhóm 5 — Kết thúc, mở lại, xoá**
+**Nhóm 5 — Đóng, mở lại, xoá**
 
-*   **BR13 (Kết thúc dự án):**
+*   **BR13 (Kết thúc dự án — một bước):** **[Retired — thay bởi BR27]** **[Đã thay — xem spec Đóng dự án]** BR27 cũng đã thay bởi luồng yêu cầu đóng: spec `dong-du-an-kinh-doanh` BR-001 → -005, -009, -010, -015, -018 (FR-025, D-24). **(Thay đổi bởi CR-20261104-003)**
     *   Chỉ GĐK của khối, chỉ khi dự án *Đang thực hiện*, và không còn phiên bản PAKD điều chỉnh chờ CFO duyệt.
     *   GĐK phải xác nhận "Kết thúc dự án “{tên}”?".
-    *   Kết thúc thì dự án chuyển *Close*, ghi `closed_at` và lịch sử *Kết thúc dự án* (SRS_DanhSachDuAn BR11). **[Mới]**
-*   **BR14 (Mở lại dự án):** CFO hoặc Admin mở lại dự án theo SRS_DanhSachDuAn BR9:
+    *   Kết thúc thì dự án chuyển *Đóng*, ghi `closed_at` và lịch sử *Kết thúc dự án* (SRS_DanhSachDuAn BR11). **[Mới]**
+*   **BR14 (Mở lại dự án):** CFO hoặc Admin mở lại dự án theo SRS_DanhSachDuAn BR9: **[Retired một phần — thay bởi BR28]** **(Thay đổi bởi CR-20261104-003)**
     *   Pending: về trạng thái trước Pending, hạn mới = ngày mở lại + 30 ngày.
-    *   Close: về *Đang thực hiện*.
+    *   Đóng: về *Đang thực hiện*.
 
     Mỗi lần mở lại đều ghi lịch sử *Mở lại dự án*, kèm hạn mới (nếu có).
 *   **BR15 (Xoá dự án):**
@@ -486,7 +538,7 @@ sequenceDiagram
 
 *   **BR16 (Tài liệu đính kèm của dự án):**
     *   Đính kèm được nhiều tệp lúc tạo dự án và trên màn Chi tiết.
-    *   Người có quyền sửa thông tin dự án (BR1) thì thêm / xoá được tệp, khi dự án không ở *Pending* / *Close*.
+    *   Người có quyền sửa thông tin dự án (BR1) thì thêm / xoá được tệp, khi dự án không ở *Pending* / *Đóng*.
     *   Mỗi lần thêm / xoá ghi lịch sử *Cập nhật tài liệu đính kèm*, kèm tên tệp.
 *   **BR17 (Người phụ trách):**
     *   GĐKD, GĐK, AM (nhiều người), PM kinh doanh, PM sản xuất, **PM outsource** chọn từ danh mục nhân sự của hệ thống, lưu ở `biz_project_member` theo vai trò.
@@ -496,7 +548,7 @@ sequenceDiagram
     *   Danh mục nhân sự của hệ thống thay cho danh sách lấy từ các dự án cũ như prototype. **[Mới]**
 *   **BR18 (Lịch sử dự án):**
     *   Mọi thao tác ghi một dòng lịch sử: thời gian, người thực hiện (hoặc "Hệ thống"), thao tác, ghi chú, version dự án tại thời điểm đó.
-    *   Các thao tác được ghi: *Tạo dự án, Cập nhật, Duyệt mã dự án, GĐK từ chối yêu cầu mở mã, Lưu nháp PAKD, Nộp PAKD, CFO duyệt / từ chối PAKD, Gửi hợp đồng chờ duyệt, CFO duyệt / từ chối hợp đồng, Cập nhật tài liệu đính kèm, Tạo / Duyệt / Từ chối / Cập nhật PM / Xoá mã outsource, Chuyển Pending, Mở lại dự án, Kết thúc dự án, Chuyển đổi dữ liệu*.
+    *   Các thao tác được ghi: *Tạo dự án, Cập nhật, Duyệt mã dự án, GĐK từ chối yêu cầu mở mã, Lưu nháp PAKD, Nộp PAKD, CFO duyệt / từ chối PAKD, Gửi hợp đồng chờ duyệt, CFO duyệt / từ chối hợp đồng, Cập nhật tài liệu đính kèm, Tạo / Duyệt / Từ chối / Cập nhật PM / Xoá mã outsource, Chuyển Pending, Mở lại dự án, Kết thúc dự án, Chuyển đổi dữ liệu*. Thao tác *Kết thúc dự án* **[Đã thay — xem spec Đóng dự án]**: lịch sử đóng dự án theo `dong-du-an-kinh-doanh` BR-018 (*Yêu cầu đóng dự án*, *{GĐ khối / Kế toán} duyệt đóng dự án*, *{bước} từ chối đóng dự án*, *BOD duyệt đóng dự án*, *Đóng dự án IMIS*, *Huỷ bản điều chỉnh PAKD (Đóng dự án)*, *Đồng bộ Jira*).
     *   Lịch sử chỉ được thêm, không được sửa hay xoá. Hiển thị mới nhất lên đầu.
 
 **Nhóm 7 — Thanh thao tác, khu Mã dự án và màn Sửa dự án**
@@ -512,14 +564,14 @@ sequenceDiagram
     | Pending | CFO, Admin: "Dự án Pending từ dd/mm/yyyy do quá 30 ngày chưa có PAKD được duyệt" + nút **Mở lại dự án** | "Đang chờ Kế toán (CFO) hoặc Admin mở lại dự án" |
     | Có hợp đồng chờ duyệt (song song với các dòng trên) | CFO: "Hợp đồng {số HĐ} đang chờ Kế toán (CFO) duyệt" + nút **Duyệt / Từ chối hợp đồng** | Người gửi: "Hợp đồng đang chờ Kế toán (CFO) duyệt" |
     | Có mã outsource chờ duyệt (song song với các dòng trên) | GĐK của khối: "Mã outsource {mã} đang chờ duyệt" + nút **Duyệt** / **Từ chối** | Không hiển thị |
-    | Close | CFO, Admin: "Dự án đã kết thúc ngày dd/mm/yyyy" + nút **Mở lại dự án** | Không hiển thị |
-    | Đang thực hiện, không có bản điều chỉnh | GĐK, SM: "Dự án đang thực hiện. Giám đốc khối / SM có thể sửa PAKD — Kế toán duyệt lại." + nút **Sửa PAKD** (mở màn Sửa dự án, tab PAKD). GĐK có thêm nút **Kết thúc dự án** | Không hiển thị |
+    | Đóng | **[Đã thay — xem spec Đóng dự án]** Câu và nút theo `dong-du-an-kinh-doanh` FR-004 (e): "Dự án đã **Đóng** — …" + nút **Tổng kết dự án**, **Mở lại dự án**. (Cũ: CFO, Admin: "Dự án đã kết thúc ngày dd/mm/yyyy" + nút **Mở lại dự án**) | Không hiển thị |
+    | Đang thực hiện, không có bản điều chỉnh | GĐK, SM: "Dự án đang thực hiện. Giám đốc khối / SM có thể sửa PAKD — Kế toán duyệt lại." + nút **Sửa PAKD** (mở màn Sửa dự án, tab PAKD). ~~GĐK có thêm nút **Kết thúc dự án**~~ **[Đã thay — xem spec Đóng dự án]** AM / SM / GĐK có nút **Đóng dự án**, vai khác có **Xem tổng kết** (`dong-du-an-kinh-doanh` FR-004 (c)) | Không hiển thị |
     | Đang thực hiện, có bản điều chỉnh đang soạn / bị từ chối | GĐK, SM: "Có bản điều chỉnh PAKD đang soạn / bị Kế toán từ chối — sửa tiếp và gửi Kế toán duyệt lại." + nút **Tiếp tục sửa PAKD** | Không hiển thị |
 
     *   AM không thấy nội dung về PAKD. Với các tình huống PAKD, AM thấy "Đang chờ khối cập nhật PAKD".
     *   Bỏ câu "Đổi “Vai trò” ở góc trên…" vì vai trò lấy theo tài khoản. **[Mới]**
 *   **BR20 (Tiến trình dự án, không còn ngăn Quy trình):** **[Mới]**
-    *   Ngăn *Quy trình* bên phải bị bỏ khỏi màn Chi tiết. Tiến trình dự án theo các bước: Lập yêu cầu mở mã → GĐK phê duyệt → Khối lập PAKD → Kế toán (CFO) duyệt PAKD → Thực hiện dự án → Kết thúc.
+    *   Ngăn *Quy trình* bên phải bị bỏ khỏi màn Chi tiết. Tiến trình dự án theo các bước: Lập yêu cầu mở mã → GĐK phê duyệt → Khối lập PAKD → Kế toán (CFO) duyệt PAKD → Thực hiện dự án → Đóng.
     *   Bước hiện tại và người đang được chờ hiển thị trên **thanh thao tác** (BR19). Người thực hiện, thời điểm, ghi chú của các bước đã làm tra cứu ở **tab Lịch sử** (BR18).
     *   Danh sách phiên bản PAKD đặt dưới form PAKD (SRS Lập PAKD mục 5).
 *   **BR21 (Khu Mã dự án):** **[Mới]**
@@ -531,7 +583,19 @@ sequenceDiagram
     *   Mở bằng nút *Sửa* (tab *Thông tin cơ bản*) hoặc *Sửa PAKD* (tab *PAKD*). Là màn hình riêng, không phải popup.
     *   **Tab Thông tin cơ bản:** AM / SM / GĐK của dự án sửa các trường của Form cấp mã (BR6–BR8, BR17). *Lưu thay đổi* thì version dự án tăng 1, toast "Đã cập nhật thông tin cơ bản — Version {n}".
     *   **Tab Phương án kinh doanh (PAKD):** GĐK / SM điều chỉnh PAKD khi dự án *Đang thực hiện* (SRS Lập PAKD BR21). Vai trò khác chỉ xem. Dự án *Chờ duyệt mã* thì hiển thị "PAKD được lập sau khi Giám đốc khối duyệt dự án."
-    *   Dự án *Pending* / *Close*: màn mở ở chế độ chỉ xem (BR3).
+    *   Dự án *Pending* / *Đóng*: màn mở ở chế độ chỉ xem (BR3).
+
+
+**Nhóm 8 — Mã bảo hành, trạng thái Bảo hành, đóng mã IMIS** **(Thay đổi bởi CR-20261104-001, CR-20261104-003)**
+
+*   **BR23 (Điều kiện mã bảo hành):** Mã bảo hành là mã con `[Mã tổng].3`, **không** là dự án riêng; tối đa 1 suốt đời dự án. Chỉ tạo khi dự án *Đóng*, có mã tổng, chưa có mã / yêu cầu bảo hành, không phải dự án `.BH` cũ (giữ nguyên, chỉ xem). Đã tích không bỏ được; mã đã cấp không xoá. ~~FR-053 bỏ tích ⇒ huỷ / xoá mềm; tạo ở mọi trạng thái sau khi có mã~~ — Retired. **[Mới]**
+*   **BR24 (Duyệt mã bảo hành):** SM / Kế toán tích ⇒ *Chờ HOD duyệt*; GĐK của khối tích ⇒ cấp ngay. Chỉ GĐK của khối (quyền duyệt mã) duyệt / từ chối; từ chối bắt buộc lý do ≤ 1.000 ký tự, dự án giữ *Đóng*, tích lại được. Duyệt ⇒ `.3` + mã IMIS Open + Jira create + Nháp V(n+1) + dự án *Bảo hành*; không tăng version. Lịch sử: *Yêu cầu mã bảo hành*, *Duyệt mã bảo hành*, *Từ chối mã bảo hành*, *Cập nhật PM bảo hành*. **[Mới]**
+*   **BR25 (Trạng thái Bảo hành):** Chỉ vào bằng cấp mã `.3`; ra khỏi chỉ khi bước duyệt cuối duyệt PAKD bảo hành ⇒ *Đang thực hiện* (+ nhãn phụ "Giai đoạn bảo hành"). Luồng PAKD như bản đầu (GĐ khối → Kế toán → BOD), **không** hạn 30 ngày. Sửa thông tin cơ bản, hợp đồng & tài liệu, PM bảo hành như *PAKD chờ duyệt*. Không Kết thúc / Mở lại từ *Bảo hành*. Mask Edit không ép vào / ra. **[Mới]**
+*   **BR26 (Mã outsource theo code):** Mã = `[Mã SX].N`, N là số nhỏ nhất còn trống trong 1..5; mã xoá trả lại số, mã bị từ chối chiếm số; popup có "Nội dung thuê ngoài" bắt buộc (≤ 265 ký tự), PM tuỳ chọn (trống ⇒ GĐ khối). GĐK của dự án tạo ⇒ có hiệu lực; người khác (SM, Kế toán, Admin) ⇒ *Chờ HOD duyệt*; chỉ GĐK duyệt / từ chối (ý kiến bắt buộc khi từ chối, áp cho mọi mã chờ). Không đổi version. Mã SX *Closed* ⇒ chặn tạo / duyệt mã mới, vẫn từ chối được. **[Mới]**
+*   **BR27 (Kết thúc dự án):** **[Đã thay — xem spec Đóng dự án]** Ai đóng, điều kiện, hộp xác nhận: thay bởi spec `dong-du-an-kinh-doanh` BR-001 → -005, -009, -015 (FR-025, D-24). Phần đóng mã IMIS giữ, kích hoạt khi BOD duyệt. GĐK của khối / Kế toán / Admin, dự án *Đang thực hiện*, không có bản điều chỉnh chờ, **không còn mã outsource *Chờ HOD duyệt*** (E-050). Đóng mọi mã IMIS chưa Closed + ngày đóng + Jira `pending` + lịch sử "Đóng dự án IMIS"; hộp xác nhận nêu "Các mã dự án đang mở sẽ chuyển Closed". Áp cả lần Kết thúc sau giai đoạn bảo hành (đóng `.3`). **[Mới]**
+*   **BR28 (Mở lại dự án Đóng):** Có quyền "Mở lại" và là Kế toán / SM (GĐKD) của dự án / GĐK của khối / quản trị (Admin được Mở lại, chốt 05/11). Lý do bắt buộc ≤ 1.000 ký tự. Có yêu cầu mã bảo hành chờ ⇒ chặn (E-048). Trả mã IMIS theo AC19.3. **[Mới]**
+*   **BR29 (Mã IMIS Closed):** Theo AC19.4, AC19.5, mốc là `Projects.ClosedDate` (ngày ≤ ClosedDate: duyệt / mở khoá / giải trình được; ngày > ClosedDate: chỉ từ chối / huỷ; so theo ngày giờ Việt Nam; đơn nhiều ngày theo ngày bắt đầu). Lỗi E-049. **[Mới]**
+*   **BR30 (Quyền và PM bảo hành):** Quyền riêng "Mã bảo hành" (mặc định SM, GĐK, Kế toán, quản trị). PM bảo hành chọn ở hộp xác nhận (trống = GĐ khối); khi *Chờ HOD duyệt* không đổi được; từ khi cấp mã đổi ở chế độ Sửa ("Update PM"), chỉ đẩy cho mã còn mở (`.3`). **[Mới]**
 
 ---
 
@@ -575,7 +639,7 @@ Ràng buộc duy nhất: `customer_code`.
 | `status` | Enum | Có | 6 trạng thái theo SRS_DanhSachDuAn mục 4.1. |
 | `project_version` | Number | Có | Version dự án, bắt đầu từ 1 (BR9). Khác phiên bản PAKD (BR10). |
 | `code_issued_at` | Date | Không | Ngày cấp mã (BR5). |
-| `closed_at` | Date | Không | Ngày kết thúc dự án, chuyển Close (BR13). |
+| `closed_at` | Date | Không | Ngày đóng dự án, chuyển Đóng (BR13 — nay: lúc BOD duyệt yêu cầu đóng, `dong-du-an-kinh-doanh` FR-011). |
 | `deleted_at` | DateTime | Không | Thời điểm xoá mềm (BR15). Dự án có giá trị này không hiển thị trên danh sách và báo cáo. |
 | `delete_reason` | String | Không | Lý do GĐK từ chối yêu cầu mở mã (BR5). Bắt buộc khi xoá do từ chối. |
 | `created_by_user_id` | Foreign Key | Có | Liên kết bảng `user`: người tạo (AM, SM hoặc GĐK). |
@@ -668,7 +732,7 @@ Chỉ được thêm, không được sửa hay xoá (BR18).
 *   **Khu Mã dự án:** luôn hiển thị phía trên thanh thao tác ở mọi tab (BR21) **[Mới]**.
 *   **Chi tiết khu Mã dự án:**
     *   2 cột: mã (font đơn cách, chữ đậm) bên trái; tên dự án, KEY và các PM bên phải.
-    *   Nút **Tạo mã outsource ({số đã dùng}/5)** ở góc khung, chỉ hiện với GĐK và Admin. Nút mờ khi đã dùng hết 5 số hoặc dự án Pending / Close, tooltip nêu lý do.
+    *   Nút **Tạo mã outsource ({số đã dùng}/5)** ở góc khung, chỉ hiện với GĐK và Admin. Nút mờ khi đã dùng hết 5 số hoặc dự án Pending / Đóng, tooltip nêu lý do.
     *   Mỗi dòng mã outsource có:
         *   Ô chọn PM ("— Chọn PM outsource —").
         *   Nhãn trạng thái: *Chờ duyệt* (vàng), *Có hiệu lực* (không có nhãn), *Từ chối* (đỏ, kèm lý do khi rê chuột).
@@ -684,7 +748,7 @@ Chỉ được thêm, không được sửa hay xoá (BR18).
 *   **Khung Thông tin hợp đồng:** chân khung ghi "Cập nhật bởi {người} lúc {thời gian}".
 *   **Tab Lịch sử:** bảng 5 cột (STT, Thời gian, Người thực hiện, Thao tác chữ đậm, Ghi chú), mới nhất ở trên. Không có ghi chú thì hiển thị "—".
 *   **Hộp xác nhận:**
-    *   Kết thúc dự án: "Kết thúc dự án “{tên}”?". Nếu còn PAKD điều chỉnh chờ CFO thì hiện báo lỗi thay cho hộp xác nhận: "Chưa kết thúc được — PAKD V{n} đang chờ Kế toán (CFO) duyệt" **[Mới]**.
+    *   **[Đã thay — xem spec Đóng dự án]** Hộp xác nhận một bước đã gỡ (FR-dong-du-an-kinh-doanh-025); bấm **Đóng dự án** mở popup P-08 "Tổng kết & đóng dự án" (FR-dong-du-an-kinh-doanh-005 → -021). Cũ: Kết thúc dự án: "Kết thúc dự án “{tên}”?". Nếu còn PAKD điều chỉnh chờ CFO thì hiện báo lỗi thay cho hộp xác nhận: "Chưa kết thúc được — PAKD V{n} đang chờ Kế toán (CFO) duyệt" **[Mới]**.
     *   Xoá dự án: "Xoá dự án “{tên}”?".
     *   Từ chối yêu cầu mở mã / từ chối mã outsource: popup có ô *Lý do* bắt buộc. Nút *Xác nhận từ chối* chỉ dùng được khi lý do khác khoảng trắng **[Mới]**.
 
@@ -703,6 +767,6 @@ Chỉ được thêm, không được sửa hay xoá (BR18).
 *   "Đã từ chối yêu cầu mở mã “{tên}”" **[Mới]**
 *   "Đã tạo mã outsource {mã}" (GĐK) / "Đã gửi mã outsource {mã} — chờ GĐK duyệt" (Admin) **[Mới]**
 *   "Đã duyệt mã outsource {mã}" / "Đã từ chối mã outsource {mã}" **[Mới]**
-*   "Đã mở lại dự án {mã} — hạn lập PAKD dd/mm/yyyy" (Pending) / "Đã mở lại dự án {mã}" (Close)
-*   "Đã kết thúc dự án"
+*   "Đã mở lại dự án {mã} — hạn lập PAKD dd/mm/yyyy" (Pending) / "Đã mở lại dự án {mã}" (Đóng)
+*   "Đã kết thúc dự án" **[Đã thay — xem spec Đóng dự án]** thông báo của luồng đóng mới theo `dong-du-an-kinh-doanh` FR-007, -009 → -011
 *   "Đã xoá dự án"

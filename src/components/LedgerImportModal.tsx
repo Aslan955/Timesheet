@@ -26,7 +26,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { AlertTriangle, Briefcase, CheckCircle2, Download, Eraser, FileSpreadsheet, Landmark, ListOrdered, PieChart, Receipt, RotateCcw, Search, Trash2, TrendingUp, UploadCloud, X } from 'lucide-react';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
-import { AllocEntry, BizProject, CashInEntry, CostEntry, LEDGER_LABEL, LedgerEntry, LedgerKind, VhcSheet, allocateVhc, monthCostOf, entryAmounts, entryTotal, isCostLike, matchProject, ownsCode, useBusinessProjects } from '../business/BusinessProjectContext';
+import { AllocEntry, BizProject, CashInEntry, CostEntry, LEDGER_LABEL, LedgerEntry, LedgerKind, VhcSheet, allocateVhc, monthCostOf, entryAmounts, entryTotal, isCostLike, isReceivableCash, matchProject, ownsCode, useBusinessProjects } from '../business/BusinessProjectContext';
 import { Btn, FolderTabs, Tag, erp } from './erp/Erp';
 
 const norm = (s: unknown) =>
@@ -305,6 +305,7 @@ const parseWorkbook = (wb: XLSX.WorkBook, fileName: string, projects: BizProject
   const detected = detectKind(aoa, kind);
   if (!detected)
     return fail('Không nhận ra cấu trúc file. Cần dòng tiêu đề "Ngày hạch toán | Diễn giải | Số tiền | …" (doanh thu / dòng tiền thu), "Mã công trình | Diễn giải | Sản xuất | CP bán hàng" (chi thực tế) hoặc "Mã công trình | Diễn giải | Số tiền" (chi phí vận hành / quản lý). Hãy dùng file mẫu.');
+  // Doanh thu thực tế không import từ sổ kế toán nữa — lấy từ Công nợ phải thu (mỗi công nợ = 1 dòng doanh thu)
   if (detected !== kind) return fail(`File này là sổ "${LEDGER_LABEL[detected]}", không phải "${LEDGER_LABEL[kind]}". Chuyển sang tab "${LEDGER_LABEL[detected]}" để import.`, detected);
 
   const entries: LedgerEntry[] = [];
@@ -442,6 +443,9 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
   const { projects, ledger, importLedger, importVhc, nextLedgerVer } = useBusinessProjects();
   const inputRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<LedgerKind>(initialKind);
+  /** Doanh thu thực tế + Dòng tiền thu: gồm dòng kế toán import + dòng đồng bộ từ Công nợ phải thu (nhãn "Công nợ"). */
+  const withRec = kind === 'revenue' || kind === 'cashIn';
+  const nRec = withRec ? (ledger[kind] as LedgerEntry[]).filter(isReceivableCash).length : 0;
   const [view, setView] = useState<'import' | 'list'>('import');
   const nLines = ledger[kind].length;
   const [file, setFile] = useState<File | null>(null);
@@ -485,8 +489,10 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
   const oldLines = parsed
     ? parsed.vhc
       ? ledger.opex.filter((e) => e.month === parsed.vhc!.month && (e.division ? e.division === parsed.vhc!.division : parsed.vhc!.alloc.some((a) => a.projectCode.trim().toLowerCase() === e.projectCode.trim().toLowerCase()))).length
-      : (ledger[kind] as LedgerEntry[]).filter((e) => parsed.months.includes(e.month)).length
+      : (ledger[kind] as LedgerEntry[]).filter((e) => parsed.months.includes(e.month) && !isReceivableCash(e)).length
     : 0;
+  // Dòng từ Công nợ phải thu trong các tháng của file — giữ nguyên khi import
+  const keptRec = parsed && !parsed.vhc && withRec ? (ledger[kind] as LedgerEntry[]).filter((e) => parsed.months.includes(e.month) && isReceivableCash(e)).length : 0;
   const lastImport = ledger.imports.find((i) => i.kind === kind);
 
   const apply = () => {
@@ -529,7 +535,7 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
           <div className="pb-1.5 shrink-0">
             {view === 'import' ? (
               <Btn icon={ListOrdered} className="h-7" onClick={() => setView('list')}>
-                Dữ liệu đã import ({nLines} dòng)
+                Dữ liệu sổ ({nLines} dòng{nRec ? `, ${nRec} từ Công nợ` : ''})
               </Btn>
             ) : (
               <Btn variant="primary" icon={UploadCloud} className="h-7" onClick={() => setView('import')}>
@@ -539,6 +545,23 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
           </div>
         </div>
 
+        {withRec && (
+          <div className="mx-3 mt-2 flex items-start gap-2 px-3 py-1.5 rounded-[3px] border border-sky-200 bg-sky-50 text-[12px] text-sky-900" data-testid={kind === 'revenue' ? 'revenue-from-receivable' : 'cash-from-receivable'}>
+            {kind === 'revenue' ? <TrendingUp size={14} className="mt-0.5 shrink-0" /> : <Landmark size={14} className="mt-0.5 shrink-0" />}
+            <span>
+              {kind === 'revenue' ? (
+                <>
+                  Sổ <b>Doanh thu thực tế</b> = dòng kế toán import + <b>{nRec}</b> dòng tự đồng bộ từ <b>Công nợ phải thu</b> (mỗi công nợ, trừ Dự thu = 1 dòng; nhãn "Công nợ").
+                </>
+              ) : (
+                <>
+                  Sổ <b>Dòng tiền thu</b> = dòng kế toán import + <b>{nRec}</b> dòng tự đồng bộ từ <b>Công nợ phải thu</b> (mỗi lần Thu tiền = 1 dòng; nhãn "Công nợ").
+                </>
+              )}{' '}
+              Import lại tháng nào chỉ thay dòng import của tháng đó, không đụng dòng từ Công nợ — không import trùng khoản đã có trên Công nợ.
+            </span>
+          </div>
+        )}
         {view === 'list' ? (
           <LedgerList key={kind} kind={kind} projects={projects} by={by} />
         ) : (
@@ -707,7 +730,12 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
                   <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-[3px] px-3 py-2">
                     {parsed.vhc
                       ? `Khối ${parsed.vhc.division} tháng ${fmtMonth(parsed.vhc.month)} đã có ${oldLines} dòng phân bổ chi phí vận hành chung — sẽ được thay bằng file này.`
-                      : `Sổ ${LEDGER_LABEL[kind]} đang có ${oldLines} dòng ở tháng ${parsed.months.map(fmtMonth).join(', ')} — sẽ được thay bằng dữ liệu trong file này.`}
+                      : `Sổ ${LEDGER_LABEL[kind]} đang có ${oldLines} dòng kế toán import ở tháng ${parsed.months.map(fmtMonth).join(', ')} — sẽ được thay bằng dữ liệu trong file này.`}
+                  </p>
+                )}
+                {keptRec > 0 && (
+                  <p className="text-[12px] text-sky-900 bg-sky-50 border border-sky-200 rounded-[3px] px-3 py-2" data-testid="import-kept-rec">
+                    {keptRec} dòng từ Công nợ phải thu ở các tháng này được giữ nguyên (không bị thay). Kiểm tra file không có lại các khoản đã ghi trên Công nợ để tránh cộng trùng.
                   </p>
                 )}
               </div>
@@ -743,7 +771,7 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
 // ==========================================================================
 // Danh sách dữ liệu đã import (theo sổ đang chọn) — lọc theo phiên bản / tháng / tìm kiếm, xoá từng dòng
 // ==========================================================================
-const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: string }> = ({ kind, projects, by }) => {
+const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: string; readOnly?: boolean }> = ({ kind, projects, by, readOnly }) => {
   const { ledger, removeLedgerEntry, removeLedgerVersion } = useBusinessProjects();
   const [ver, setVer] = useState('all');
   const [delOpen, setDelOpen] = useState(false);
@@ -792,7 +820,7 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
     const g: Record<string, (r: Row) => string> = {};
     cols.forEach((c) => (g[c.h] = (r) => (c.num ? fmt(Number(c.get(r))) : String(c.get(r) || ''))));
     g['Tháng'] = (r) => fmtMonth(r.e.month);
-    g['Ver'] = (r) => `v${r.e.ver}`;
+    g['Ver'] = (r) => (isReceivableCash(r.e) ? 'Công nợ' : `v${r.e.ver}`);
     return g;
   }, [kind, projects]); // eslint-disable-line react-hooks/exhaustive-deps
   const colF = useColumnFilters<Row>(baseRows, getters);
@@ -821,7 +849,7 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
             <option value="all">Tất cả</option>
             {vers.map((v) => (
               <option key={v} value={v}>
-                v{v}
+                {v === 0 ? 'Từ Công nợ' : `v${v}`}
               </option>
             ))}
           </select>
@@ -844,14 +872,16 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
         <span className="ml-auto text-slate-600">
           <b className="text-slate-800">{rows.length}</b> dòng · Tổng <b className="text-slate-800 tabular-nums">{fmt(total)}</b>
         </span>
-        <Btn variant="danger" icon={Eraser} className="h-7" disabled={!logs.length} onClick={() => setDelOpen(true)}>
-          Xoá theo lần import
-        </Btn>
+        {!readOnly && (
+          <Btn variant="danger" icon={Eraser} className="h-7" disabled={!logs.length} onClick={() => setDelOpen(true)}>
+            Xoá theo lần import
+          </Btn>
+        )}
       </div>
       {delOpen && (
         <DeleteVersionDialog
           kind={kind}
-          entries={all}
+          entries={all.filter((e) => !isReceivableCash(e))}
           logs={logs}
           projects={projects}
           initialVer={ver === 'all' ? undefined : +ver}
@@ -863,7 +893,7 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
           }}
         />
       )}
-      {logs.length > 0 && (
+      {!readOnly && logs.length > 0 && (
         <p className="text-[11.5px] text-slate-500">
           Các lần import {LEDGER_LABEL[kind].toLowerCase()}:{' '}
           {logs.map((l) => (
@@ -923,10 +953,16 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
                 )}
                 <td className={`${erp.td} text-center tabular-nums whitespace-nowrap`}>{fmtMonth(e.month)}</td>
                 <td className={`${erp.td} text-center`}>
-                  <Tag cls="bg-slate-100 text-slate-700 border-slate-300">v{e.ver}</Tag>
+                  {isReceivableCash(e) ? (
+                    <Tag cls="bg-emerald-50 text-emerald-800 border-emerald-300">Công nợ</Tag>
+                  ) : (
+                    <Tag cls="bg-slate-100 text-slate-700 border-slate-300">v{e.ver}</Tag>
+                  )}
                 </td>
                 <td className={`${erp.td} text-center border-r-0 whitespace-nowrap`}>
-                  {confirm === e.id ? (
+                  {readOnly || isReceivableCash(e) ? (
+                    <span className="text-slate-300" title="Sửa / xoá ở màn Công nợ phải thu">—</span>
+                  ) : confirm === e.id ? (
                     <span className="inline-flex gap-1">
                       <Btn variant="danger" className="h-6 px-2 text-[11px]" onClick={() => (removeLedgerEntry(kind, e.id, by), setConfirm(null))}>
                         Xoá
@@ -976,7 +1012,11 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
           )}
         </table>
       </div>
+      {readOnly ? (
+        <p className="text-[11.5px] text-slate-500">Mỗi dòng = 1 công nợ (trừ Dự thu) ở màn Công nợ phải thu — chỉ xem; sửa / xoá ở màn Công nợ phải thu, báo cáo tự cập nhật. Bấm biểu tượng phễu ở tiêu đề cột để lọc; dòng Tổng cộng tính theo kết quả đang lọc.</p>
+      ) : (
       <p className="text-[11.5px] text-slate-500">Cột đúng theo file import, thêm Tháng và Ver. Mã công trình màu xanh = đã khớp dự án, màu cam = chưa khớp. Bấm biểu tượng phễu ở tiêu đề cột để lọc theo giá trị (có ô tìm, chọn nhiều); dòng Tổng cộng tính theo kết quả đang lọc. Mỗi lần import 1 file là 1 phiên bản (v1, v2…); import lại tháng nào thì dòng cũ của tháng đó được thay bằng file mới.</p>
+      )}
     </div>
   );
 };

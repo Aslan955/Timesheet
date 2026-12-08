@@ -7,7 +7,9 @@
  *  - Cancel Onboard: trạng thái Employee chuyển 'Cancel Onboard' → không vào đợt Welcome nào, không gửi mail Welcome;
  *    vẫn liệt kê riêng ở khung "Cancel Onboard" của đợt dự kiến để MarCom biết. Mọi thay đổi ghi vào nhật ký.
  *  - Hạn chốt gửi MarCom (đề xuất): 17:00 thứ 2 trước đợt; sau hạn vẫn cập nhật, thay đổi được đánh dấu.
- *  - Mail Welcome gửi đúng NGÀY ONBOARD lúc 10:00 (độc lập với đợt Welcome).
+ *  - Mail Welcome gửi đúng NGÀY ONBOARD lúc 10:00 (độc lập với đợt Welcome). Cột trạng thái mail luôn hiện (Q&A #33, #42):
+ *    chỉ "Đã gửi" khi có log Thành công; ngày đã qua mà không có log → "Không gửi"; job chưa deploy → "Chưa kích hoạt".
+ *  - Khung Cancel gồm cả người nghỉ việc / rút trước ngày onboard (Q&A #34).
  * Giao diện: khung ERP (src/components/erp/Erp.tsx) như màn Báo cáo hiệu quả dự án.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +21,7 @@ import { useMarcomLang } from '../../marcom/i18n';
 import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Tag, erp } from '../erp/Erp';
 import {
   BatchPhase, DIVISIONS, MarcomEmployee, addDays, batchDeadline, batchPhase, batchTuesdayOf, batchWindow, downloadPhoto,
-  fmtDate, fmtDateTime, fmtDayMonth, fmtTime, fromKey, inWelcomeBatch, isCancelOnboard, isPastTimeToday, startOfDay, toKey, welcomeBatchMembers,
+  NOTE_NO_EMAIL, WELCOME_JOB_LIVE, fmtDate, fmtDateTime, fmtDayMonth, fmtTime, fromKey, inWelcomeBatch, isWithdrawnNewHire, isPastTimeToday, startOfDay, toKey, welcomeBatchMembers,
 } from '../../marcom/marcomData';
 
 const PHASE: Record<BatchPhase, { text: string; en: string; cls: string }> = {
@@ -57,8 +59,8 @@ export const WelcomeOnboardPage: React.FC = () => {
   const rows = batchAll
     .filter((e) => division === 'all' || e.division === division);
   const nextBatch = newHires.filter((e) => inWelcomeBatch(e) && batchOf(e) === nextTue.getTime());
-  /** Cancel Onboard có ngày onboard dự kiến rơi vào kỳ của đợt đang xem — không tính vào đợt. */
-  const cancelled = newHires.filter((e) => isCancelOnboard(e) && batchOf(e) === tue.getTime());
+  /** Cancel Onboard / nghỉ việc trước onboard có ngày dự kiến rơi vào kỳ của đợt đang xem — không tính vào đợt. */
+  const cancelled = newHires.filter((e) => isWithdrawnNewHire(e) && batchOf(e) === tue.getTime());
   const lockedChanges = changes.filter((c) => {
     const touches = batchTuesdayOf(c.from).getTime() === tue.getTime() || batchTuesdayOf(c.to).getTime() === tue.getTime();
     return touches && new Date(c.at) >= deadline;
@@ -67,12 +69,14 @@ export const WelcomeOnboardPage: React.FC = () => {
   const countOfBatch = (t: Date) => newHires.filter((e) => inWelcomeBatch(e) && batchOf(e) === t.getTime()).length;
 
   const mailStatus = (e: MarcomEmployee) => {
+    if (!WELCOME_JOB_LIVE) return <Tag cls={TAG.slate}>{tr('Chưa kích hoạt', 'Not activated')}</Tag>;
     const d = fromKey(e.onboardDate);
+    // log mới nhất (gửi lại đứng trước), bỏ gửi thử
     const log = logs.find((l) => l.kind === 'welcome' && l.employeeId === e.id && l.status !== 'test');
-    if (log?.status === 'sent') return <Tag cls={TAG.green}>{tr('Đã gửi', 'Sent')} {fmtDayMonth(d)} {fmtTime(log.sentAt)}</Tag>;
-    if (log?.status === 'failed') return <Tag cls={TAG.rose}>{tr('Gửi lỗi', 'Failed')}</Tag>;
+    if (log?.status === 'sent') return <Tag cls={TAG.green}>{tr('Đã gửi', 'Sent')} {fmtDayMonth(new Date(log.sentAt))} {fmtTime(log.sentAt)}</Tag>;
+    if (log?.status === 'failed') return <Tag cls={TAG.rose}>{log.note === NOTE_NO_EMAIL ? tr('Thiếu email', 'No email') : tr('Gửi lỗi', 'Failed')}</Tag>;
     const isToday = d.getTime() === today.getTime();
-    if (d < today || (isToday && isPastTimeToday(config.welcome.sendTime))) return <Tag cls={TAG.green}>{tr('Đã gửi', 'Sent')}</Tag>;
+    if (d < today || (isToday && isPastTimeToday(config.welcome.sendTime))) return <Tag cls={TAG.slate}>{tr('Không gửi', 'Not sent')}</Tag>;
     if (!config.welcome.enabled) return <Tag cls={TAG.slate}>{tr('Tắt tự động', 'Auto-send off')}</Tag>;
     return <Tag cls={isToday ? TAG.amber : TAG.blue}>{isToday ? `${tr('Chờ gửi', 'Pending')} ${config.welcome.sendTime}` : `${tr('Lên lịch', 'Scheduled')} ${fmtDayMonth(d)} ${config.welcome.sendTime}`}</Tag>;
   };
@@ -255,7 +259,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className={erp.td}>{e.email}</td>
+                    <td className={erp.td}>{e.email || <Tag cls={TAG.amber}>{tr('Chưa có email', 'No email')}</Tag>}</td>
                     <td className={erp.td}>{mailStatus(e)}</td>
                     <td className={`${erp.td} text-center whitespace-nowrap`}>
                       <button type="button" className={iconBtn} disabled={!e.photoUrl} onClick={() => downloadPhoto(e)} title={e.photoUrl ? tr('Tải ảnh (từ hồ sơ Employee)', 'Download photo (from Employee profile)') : tr('Hồ sơ Employee chưa có ảnh', 'Employee profile has no photo')}>
@@ -273,12 +277,12 @@ export const WelcomeOnboardPage: React.FC = () => {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
         <div className="space-y-3 min-w-0">
         <Panel
-          title={tr('Cancel Onboard · không vào đợt Welcome', 'Cancel Onboard · excluded from Welcome')}
+          title={tr('Cancel Onboard / nghỉ trước onboard · không vào đợt Welcome', 'Cancel Onboard / resigned before onboard · excluded from Welcome')}
           icon={UserX}
           noPad
           footer={tr(
-            'Trạng thái Employee = Cancel Onboard → không xếp vào đợt Welcome nào và không gửi mail Welcome',
-            'Employee status = Cancel Onboard → not assigned to any Welcome batch and no Welcome mail is sent',
+            'Trạng thái Employee = Cancel Onboard hoặc nghỉ việc trước ngày onboard → không xếp vào đợt Welcome nào và không gửi mail Welcome',
+            'Employee status = Cancel Onboard or resigned before the onboard date → not assigned to any Welcome batch and no Welcome mail is sent',
           )}
         >
           <table className={erp.table}>

@@ -2,24 +2,19 @@
  * BizTargetPage — "Mục tiêu kinh doanh" (module Quản trị dự án & Tài chính). Đồng bộ logic với code thật
  * (BusinessProjectTargetService / Calculator, màn /BusinessProjects/Target).
  *
- * Màn ngoài = DANH SÁCH kế hoạch mục tiêu (mỗi dòng 1 kế hoạch theo kỳ của 1 khối):
- *   Ô tổng quan: số kế hoạch theo trạng thái · chờ tôi duyệt · mục tiêu năm nay (đã duyệt) · đã ký HĐ năm nay + % so mục tiêu.
- *   Bộ lọc: Khối (GĐK chỉ khối mình), Trạng thái (+ "Chờ tôi duyệt" cho CFO / BOD), Kỳ có năm, tìm kiếm.
- *   Cột: Khối, Kỳ kế hoạch, Số tháng, Trạng thái — phiên bản, Số dự án, Giá trị mục tiêu, % LN gộp, LN gộp,
- *        Giá trị theo từng năm (Σ dòng có Ký HĐ trong năm), Đã ký trong kỳ (Danh sách dự án), % hoàn thành (÷ mục tiêu đã duyệt),
- *        Người lập, Cập nhật, Duyệt / Xem; dòng Tổng. GĐK thấy cả Bản nháp; CFO / BOD không thấy Nháp chưa gửi
- *        (Nháp đã có bản duyệt ⇒ hiện bản đã duyệt).
- *   Bấm 1 dòng ⇒ màn CHI TIẾT (nút "Danh sách kế hoạch" để quay lại); nút "Lập kế hoạch kỳ mới" (GĐK); nút "Xem tổng hợp theo khoảng thời gian".
- * Màn chi tiết:
- *      Kỳ = Từ tháng – Đến tháng (MM/YYYY, có thể nhiều năm); các kỳ của cùng 1 khối KHÔNG được chồng nhau. Kỳ mới mặc định
- *      nối tiếp kỳ cuối, 24 tháng; sửa được kỳ khi đang soạn (ghi lịch sử, lên phiên bản mới như sửa dòng).
- *      Dòng: Khách hàng, Tên dự án, Ra thầu (được trước kỳ, ≤ Ký HĐ, ≤ cuối kỳ), Ký HĐ (thuộc kỳ), Giá trị (VNĐ),
- *      % LN gộp mục tiêu (số nguyên, được âm — ô nhập), LN gộp (tự tính = Giá trị × %), Cơ sở đăng ký.
- *      Khung "Mục tiêu theo năm trong kỳ": mỗi năm = Σ các dòng có Ký HĐ trong năm đó.
- *      GĐK: [Lưu nháp] [Gửi duyệt] · đang chờ duyệt ⇒ khoá, chỉ [Rút hồ sơ] (lý do bắt buộc).
- *      CFO (hồ sơ Chờ CFO duyệt) / BOD (Chờ BOD duyệt): khung Phê duyệt hồ sơ [Phê duyệt] [Từ chối]; còn lại chỉ xem.
- * Xem tổng hợp theo khoảng thời gian: Khối (kể cả Tất cả) + Từ tháng – Đến tháng (lọc theo tháng Ký HĐ) + Trạng thái; chỉ xem;
- *      bấm khối ⇒ mở chi tiết kế hoạch.
+ * 2 tab:
+ *   1. GĐK lập mục tiêu — 2 chế độ:
+ *      • Lập kế hoạch theo kỳ (nhiều năm): Khối + Kỳ kế hoạch (chọn kế hoạch có sẵn của khối hoặc "+ Kế hoạch kỳ mới").
+ *        Kỳ TỰ TÍNH = 01/<năm Ký HĐ nhỏ nhất> – 12/<năm Ký HĐ lớn nhất> của các dòng, không có ô nhập kỳ (BR-048).
+ *        Các kỳ của cùng 1 khối ĐƯỢC chồng nhau (D-12); mục tiêu năm cộng mọi kế hoạch. Kỳ mới mặc định nối tiếp kỳ cuối, 24 tháng (nhãn tạm).
+ *        Nhiều kế hoạch chứa tháng hiện tại ⇒ mặc định mở kế hoạch cập nhật gần nhất (D-22). Mã kế hoạch TP-<khối>-<NN> (D-14).
+ *        Dòng: Khách hàng (chọn danh mục "Mã - Tên", không gõ tự do — BR-019), Tên dự án, Ra thầu (≤ Ký HĐ), Ký HĐ (tháng bất kỳ),
+ *        Giá trị (VNĐ), % LN gộp mục tiêu (số nguyên, được âm — ô nhập), LN gộp (tự tính = Giá trị × %), Cơ sở đăng ký.
+ *        Khung "Mục tiêu theo năm trong kỳ": mỗi năm = Σ các dòng có Ký HĐ trong năm đó.
+ *        [Lưu nháp] [Gửi duyệt] · đang chờ duyệt ⇒ khoá, GĐK chỉ [Rút hồ sơ] (lý do bắt buộc).
+ *        [Xoá kế hoạch] chỉ với kế hoạch Bản nháp chưa từng gửi duyệt (D-21, D-23).
+ *      • Xem theo khoảng thời gian: Khối (kể cả Tất cả) + Từ tháng – Đến tháng (lọc theo tháng Ký HĐ) + Trạng thái; chỉ xem.
+ *   2. Phê duyệt — chỉ hồ sơ ĐẾN LƯỢT người xem: CFO ⇒ "Chờ CFO duyệt", BOD ⇒ "Chờ BOD duyệt"; có cùng bộ lọc khoảng tháng Ký HĐ.
  *
  * Luồng: GĐK gửi ⇒ Chờ CFO ⇒ CFO duyệt ⇒ Chờ BOD ⇒ BOD duyệt ⇒ Đã duyệt (ghi mục tiêu chính thức TỪNG NĂM của khối = Σ Giá trị các dòng
  *        có Ký HĐ trong năm, trên mọi kế hoạch đã duyệt của khối, vào Sổ theo dõi dự án / Tổng quan / Lập kế hoạch khối).
@@ -29,9 +24,9 @@
  * Vai trò (GĐK / CFO / BOD) chỉ là công tắc thử nghiệm của bản prototype — hệ thống thật phân quyền theo quyền + Organization.HODID.
  */
 import React, { createContext, useContext, useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Flag, History, LogOut, Pencil, PenLine, Plus, RotateCcw, Save, Send, Target, Upload, X, XCircle } from 'lucide-react';
-import { DIVISIONS, signedDate, signedValue, useBusinessProjects } from '../business/BusinessProjectContext';
-import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Segmented, Tag, erp } from './erp/Erp';
+import { AlertCircle, ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Flag, History, LogOut, Pencil, PenLine, Plus, RotateCcw, Save, Send, Target, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { DIVISIONS, useBusinessProjects } from '../business/BusinessProjectContext';
+import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, erp } from './erp/Erp';
 import { MonthPickerButton } from './erp/MonthPicker';
 
 const CURRENT_USER = 'namnv';
@@ -64,7 +59,7 @@ export interface TargetLog {
 export interface TargetPlan {
   id: string;
   division: string;
-  /** Kỳ kế hoạch (nhiều năm): Từ tháng – Đến tháng, YYYY-MM. Các kỳ của cùng 1 khối không được chồng nhau. */
+  /** Kỳ kế hoạch (nhiều năm): Từ tháng – Đến tháng, YYYY-MM, tự tính theo năm Ký HĐ. Các kỳ của cùng 1 khối được chồng nhau. */
   from: string;
   to: string;
   author: string;
@@ -106,8 +101,10 @@ const r = (customer: string, project: string, tender: string, sign: string, valu
 };
 
 // ==========================================================================
-// Dữ liệu mẫu — mỗi khối 1 kế hoạch kỳ 01/2026 – 12/2027 (gộp hồ sơ năm 2026 đã duyệt + đăng ký năm 2027).
-// Phiên bản đã duyệt (kỳ 01/2026 – 12/2026) vẫn là mục tiêu chính thức tới khi bản điều chỉnh được BOD duyệt.
+// Dữ liệu mẫu — mỗi khối 1 kế hoạch kỳ (mã TP-<khối>-01). G1–G4: bản đã duyệt kỳ 01/2026 – 12/2026, bản điều chỉnh thêm dòng 2027
+// ⇒ kỳ tự giãn 01/2026 – 12/2027. BFSI, GPDV: chỉ có dòng 2026 ⇒ kỳ 01/2026 – 12/2026.
+// Phiên bản đã duyệt vẫn là mục tiêu chính thức tới khi bản điều chỉnh được BOD duyệt.
+// G1 có thêm TP-G1-02 (Bản nháp chưa từng gửi, kỳ 2027 chồng TP-G1-01) — thử kỳ chồng (D-12) và nút Xoá kế hoạch (D-21).
 // ==========================================================================
 const log = (at: string, by: string, action: string, version: number, extra: Partial<TargetLog> = {}): TargetLog => ({ at, by, action, version, ...extra });
 const APPROVE = 'BOD phê duyệt — ghi nhận kế hoạch chính thức';
@@ -121,10 +118,10 @@ const firstRound = (d: string, created: string, sent: string, ok: string, note?:
 const EXTEND = 'Kỳ kế hoạch 01/2026 – 12/2026 → 01/2026 – 12/2027';
 /** Kế hoạch kỳ 01/2026 – 12/2027 của khối: `y26` = các dòng năm 2026 (phiên bản đã duyệt `effV`), `y27` = dòng năm 2027 đăng ký thêm ở bản điều chỉnh. */
 const plan = (division: string, effV: number, y26: TargetRow[], y27: TargetRow[], extra: Partial<TargetPlan>, history: TargetLog[]): TargetPlan => ({
-  id: `TP-${division}-2026-01`,
+  id: `TP-${division}-01`,
   division,
   from: '2026-01',
-  to: '2027-12',
+  to: y27.length ? '2027-12' : '2026-12',
   author: `GĐK ${division}`,
   version: y27.length ? effV + 1 : effV,
   status: 'Đã duyệt',
@@ -132,7 +129,7 @@ const plan = (division: string, effV: number, y26: TargetRow[], y27: TargetRow[]
   effectiveVersion: effV,
   effectiveRows: y26.map((x) => ({ ...x })),
   effectiveFrom: '2026-01',
-  effectiveTo: y27.length ? '2026-12' : '2027-12',
+  effectiveTo: '2026-12',
   decisionBy: 'BOD',
   history,
   ...extra,
@@ -230,7 +227,7 @@ const SEED: TargetPlan[] = [
       log('2026-10-22T03:00:00.000Z', 'GĐK G4', 'Rút hồ sơ', 3, { note: 'Khách hàng chưa chốt ngân sách, cần cập nhật lại giá trị.' }),
     ],
   ),
-  // BFSI: kỳ 01/2026 – 12/2027 đã duyệt V2 (mới đăng ký dự án năm 2026)
+  // BFSI: kỳ 01/2026 – 12/2026 đã duyệt V2
   plan(
     'BFSI',
     2,
@@ -244,7 +241,7 @@ const SEED: TargetPlan[] = [
     [],
     {},
     [
-      log('2025-12-02T02:00:00.000Z', 'GĐK BFSI', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2027'] }),
+      log('2025-12-02T02:00:00.000Z', 'GĐK BFSI', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2026'] }),
       log('2025-12-12T09:00:00.000Z', 'GĐK BFSI', 'Gửi duyệt', 1),
       log('2025-12-12T15:00:00.000Z', 'CFO', CFO_APPROVE, 1),
       log('2025-12-18T08:30:00.000Z', 'BOD', 'BOD từ chối — trả về CFO', 1, { note: 'Bổ sung thuyết minh cho Core Banking Mobile Upgrade; LN gộp chấm điểm tín dụng cần đạt tối thiểu 25%.' }),
@@ -254,7 +251,7 @@ const SEED: TargetPlan[] = [
       log('2025-12-26T08:30:00.000Z', 'BOD', APPROVE, 2),
     ],
   ),
-  // GPDV: kỳ 01/2026 – 12/2027 đã duyệt V1
+  // GPDV: kỳ 01/2026 – 12/2026 đã duyệt V1
   plan(
     'GPDV',
     1,
@@ -266,19 +263,43 @@ const SEED: TargetPlan[] = [
     [],
     {},
     [
-      log('2025-12-09T02:00:00.000Z', 'GĐK GPDV', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2027'] }),
+      log('2025-12-09T02:00:00.000Z', 'GĐK GPDV', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2026'] }),
       log('2025-12-18T09:00:00.000Z', 'GĐK GPDV', 'Gửi duyệt', 1),
       log('2025-12-18T15:00:00.000Z', 'CFO', CFO_APPROVE, 1),
       log('2025-12-24T08:30:00.000Z', 'BOD', APPROVE, 1),
     ],
   ),
+  // G1: kế hoạch thứ 2, Bản nháp chưa từng gửi — kỳ 01/2027 – 12/2027 chồng TP-G1-01 (được phép — D-12); xoá được (D-21).
+  {
+    id: 'TP-G1-02',
+    division: 'G1',
+    from: '2027-01',
+    to: '2027-12',
+    author: 'GĐK G1',
+    version: 1,
+    status: 'Bản nháp',
+    rows: [
+      r('Khách hàng F', 'Nền tảng dữ liệu y tế', '2027-02', '2027-05', 2600, 650, 'Cơ hội mới, đang khảo sát'),
+      r('Sở Tài chính 022', 'Cổng thanh toán điện tử GĐ2', '2027-06', '2027-09', 900, 230),
+    ],
+    history: [log('2026-11-25T03:00:00.000Z', 'GĐK G1', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2027 – 12/2027'] })],
+  },
 ];
+
+/** Danh mục khách hàng (bản thử) — hiển thị "Mã - Tên", sắp A-Z (BR-019). Mã sinh theo tên, không phải mã thật. */
+const CUSTOMER_NAMES = [...new Set([...SEED.flatMap((p) => [...p.rows, ...(p.effectiveRows || [])].map((x) => x.customer)), 'Khách hàng F', 'Khách hàng G'])].sort((a, b) => a.localeCompare(b));
+const CUSTOMER_CATALOG = CUSTOMER_NAMES.map((n, i) => `KH${String(i + 1).padStart(3, '0')} - ${n}`);
+/** Tên khách hàng ⇒ "Mã - Tên" trong danh mục. */
+const cust = (name: string) => CUSTOMER_CATALOG[CUSTOMER_NAMES.indexOf(name)] || name;
+SEED.forEach((p) => [p.rows, p.effectiveRows || []].forEach((rows) => rows.forEach((x) => (x.customer = cust(x.customer)))));
 
 interface Ctx {
   plans: TargetPlan[];
-  /** Trả "" nếu thành công, ngược lại là thông báo lỗi nghiệp vụ. */
-  savePlan: (p: TargetPlan, by: string, submit: boolean) => string;
+  /** `error` rỗng nếu thành công; `version` = phiên bản sau khi lưu / gửi. */
+  savePlan: (p: TargetPlan, by: string, submit: boolean) => { error: string; version?: number };
   withdraw: (id: string, reason: string, by: string) => void;
+  /** Xoá kế hoạch Bản nháp chưa từng gửi duyệt (D-21); trả "" nếu thành công, ngược lại E-042. */
+  removePlan: (id: string) => string;
   decide: (id: string, approve: boolean, note: string, by: string, role: 'CFO' | 'BOD') => void;
 }
 const TargetCtx = createContext<Ctx | null>(null);
@@ -289,16 +310,19 @@ const TargetCtx = createContext<Ctx | null>(null);
 const monthValid = (ym: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(ym);
 /** Kỳ kế hoạch Từ tháng – Đến tháng (YYYY-MM). */
 export type Period = { from: string; to: string };
-const monthInPeriod = (ym: string, p: Period) => monthValid(ym) && ym >= p.from && ym <= p.to;
 const tenderAfterSign = (x: TargetRow) => !!x.tenderMonth && !!x.signMonth && x.tenderMonth > x.signMonth;
-/** Ra thầu được trước kỳ kế hoạch, nhưng không sau tháng cuối của kỳ. */
-const tenderOutOfRange = (ym: string, p: Period) => !monthValid(ym) || ym > p.to;
-const tenderInvalid = (x: TargetRow, p: Period) => !!x.tenderMonth && (tenderOutOfRange(x.tenderMonth, p) || tenderAfterSign(x));
-const signInvalid = (x: TargetRow, p: Period) => !!x.signMonth && (!monthInPeriod(x.signMonth, p) || tenderAfterSign(x));
+// Kỳ kế hoạch tự theo năm Ký HĐ của các dòng (autoPeriod) ⇒ không còn kiểm "tháng phải thuộc kỳ"; chỉ kiểm tháng hợp lệ + Ra thầu ≤ Ký HĐ.
+const tenderInvalid = (x: TargetRow, _p?: Period) => !!x.tenderMonth && (!monthValid(x.tenderMonth) || tenderAfterSign(x));
+const signInvalid = (x: TargetRow, _p?: Period) => !!x.signMonth && (!monthValid(x.signMonth) || tenderAfterSign(x));
+/** Kỳ kế hoạch tự nhảy theo năm Ký HĐ của các dòng: 01/<năm nhỏ nhất> – 12/<năm lớn nhất>; chưa dòng nào có tháng Ký HĐ ⇒ giữ kỳ hiện tại. */
+const autoPeriod = (rows: TargetRow[], cur: Period): Period => {
+  const ys = rows.map((x) => x.signMonth).filter(monthValid).map((m) => +m.slice(0, 4));
+  return ys.length ? { from: `${Math.min(...ys)}-01`, to: `${Math.max(...ys)}-12` } : { from: cur.from, to: cur.to };
+};
 const rateValid = (rate: number | null) => rate == null || (Number.isInteger(rate) && Math.abs(rate) <= MAX_RATE);
-const monthError = (x: TargetRow, i: number, p: Period) => {
-  if (x.signMonth && !monthInPeriod(x.signMonth, p)) return `Dòng ${i + 1}: tháng ký HĐ phải thuộc kỳ kế hoạch ${periodText(p)}.`;
-  if (x.tenderMonth && tenderOutOfRange(x.tenderMonth, p)) return `Dòng ${i + 1}: tháng ra thầu không được sau ${my(p.to)} (cuối kỳ kế hoạch).`;
+const monthError = (x: TargetRow, i: number, _p: Period) => {
+  if (x.signMonth && !monthValid(x.signMonth)) return `Dòng ${i + 1}: tháng ký HĐ không hợp lệ (MM/YYYY).`;
+  if (x.tenderMonth && !monthValid(x.tenderMonth)) return `Dòng ${i + 1}: tháng ra thầu không hợp lệ (MM/YYYY).`;
   if (tenderAfterSign(x)) return `Dòng ${i + 1}: tháng ra thầu phải trước hoặc bằng tháng ký HĐ.`;
   return '';
 };
@@ -330,14 +354,9 @@ const validateSubmit = (rows: TargetRow[], year: Period) => {
   }
   return '';
 };
-/** Kỳ kế hoạch hợp lệ: đủ Từ – Đến, Từ ≤ Đến, không chồng kỳ khác của cùng khối. */
-const periodError = (p: TargetPlan, plans: TargetPlan[]) => {
-  if (!monthValid(p.from) || !monthValid(p.to)) return 'Nhập đủ kỳ kế hoạch Từ tháng – Đến tháng (MM/YYYY).';
-  if (p.from > p.to) return 'Kỳ kế hoạch: Từ tháng phải nhỏ hơn hoặc bằng Đến tháng.';
-  const hit = plans.find((x) => x.id !== p.id && x.division === p.division && overlaps(x, p));
-  return hit ? `Kỳ ${periodText(p)} chồng với kế hoạch ${periodText(hit)} của khối ${p.division} — mỗi tháng chỉ thuộc 1 kế hoạch; hãy điều chỉnh kế hoạch đó hoặc chọn kỳ khác.` : '';
-};
-const overlaps = (a: Period, b: Period) => a.from <= b.to && b.from <= a.to;
+/** Kế hoạch đã từng gửi duyệt (có thao tác Gửi duyệt trong lịch sử) — không xoá được (D-21). */
+const everSubmitted = (p: TargetPlan) => p.history.some((h) => h.action === 'Gửi duyệt');
+const canRemove = (p: TargetPlan) => p.status === 'Bản nháp' && !everSubmitted(p);
 const rowsChanged = (before: TargetRow[], after: TargetRow[]) => {
   if (before.length !== after.length) return true;
   const b = new Map(before.map((x) => [x.id, x]));
@@ -374,19 +393,19 @@ export const BizTargetProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [plans, setPlans] = useState<TargetPlan[]>(SEED);
   const { targets, setYearTargets } = useBusinessProjects();
 
-  const savePlan = (p: TargetPlan, by: string, submit: boolean): string => {
+  const savePlan = (p: TargetPlan, by: string, submit: boolean): { error: string; version?: number } => {
+    const fail = (error: string) => ({ error });
     const old = plans.find((x) => x.id === p.id);
     const rows = p.rows.map((x) => ({ ...x, grossProfit: computeGp(x.value, x.grossProfitRate) }));
     // BR6: đang chờ duyệt (CFO / BOD) thì không lưu / gửi lại được — chỉ rút.
-    if (old && isPending(old.status)) return 'Hồ sơ đang chờ duyệt — không sửa hoặc gửi lại được. Rút hồ sơ nếu cần điều chỉnh.';
-    const pErr = periodError(p, plans);
-    if (pErr) return pErr;
+    if (old && isPending(old.status)) return fail('Hồ sơ đang chờ duyệt — không sửa hoặc gửi lại được. Rút hồ sơ nếu cần điều chỉnh.');
+    // Kỳ tự tính, các kỳ của cùng khối được chồng nhau (D-12) ⇒ không kiểm kỳ.
     const periodChanged = !!old && (old.from !== p.from || old.to !== p.to);
     const changed = old ? rowsChanged(old.rows, rows) || periodChanged : true;
     // Gửi lại nguyên phiên bản đã duyệt là vô nghĩa.
-    if (old && !changed && submit && old.status === 'Đã duyệt') return 'Nội dung chưa thay đổi so với phiên bản đã duyệt — không cần gửi lại.';
+    if (old && !changed && submit && old.status === 'Đã duyệt') return fail('Nội dung chưa thay đổi so với phiên bản đã duyệt — không cần gửi lại.');
     // Lưu nháp không có thay đổi ⇒ không ghi nhận gì (không log, không đổi trạng thái).
-    if (old && !changed && !submit) return '';
+    if (old && !changed && !submit) return { error: '', version: old.version };
     // BR12: phiên bản đã có quyết định (BOD duyệt / từ chối, CFO từ chối) không bị ghi đè — sửa nội dung sang phiên bản mới.
     const decided = !!old && old.history.some((h) => h.version === old.version && DECISION_ACTIONS.includes(h.action));
     const version = !old ? 1 : !changed ? old.version : decided || old.status === 'Đã duyệt' || old.status === 'Từ chối' ? old.version + 1 : old.version;
@@ -408,6 +427,13 @@ export const BizTargetProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       history: [...(old?.history || []), ...logs],
     };
     setPlans((prev) => (old ? prev.map((x) => (x.id === p.id ? next : x)) : [next, ...prev]));
+    return { error: '', version };
+  };
+
+  const removePlan = (id: string) => {
+    const p = plans.find((x) => x.id === id);
+    if (!p || !canRemove(p)) return 'Chỉ xoá được kế hoạch chưa từng gửi duyệt.';
+    setPlans((prev) => prev.filter((x) => x.id !== id));
     return '';
   };
 
@@ -454,12 +480,14 @@ export const BizTargetProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (status === 'Đã duyệt') {
       const nextPlans = plans.map((x) => (x.id === id ? { ...x, effectiveRows: x.rows } : x));
       const byYear = yearTargetsOf(nextPlans, p.division);
-      const years = new Set<string>([...Object.keys(byYear), ...yearsOf(p).map(String), ...(p.effectiveRows || []).map((x) => x.signMonth.slice(0, 4)).filter(Boolean)]);
+      // BR-045: năm cần ghi = năm thuộc kỳ vừa duyệt ∪ năm thuộc kỳ hiệu lực trước; năm không còn dòng ⇒ 0.
+      const prevPeriod = p.effectiveFrom && p.effectiveTo ? yearsOf({ from: p.effectiveFrom, to: p.effectiveTo }) : [];
+      const years = new Set<string>([...yearsOf(p), ...prevPeriod].map(String));
       years.forEach((y) => setYearTargets(y, { ...(targets[y] || {}), [p.division]: byYear[y] || 0 }));
     }
   };
 
-  return <TargetCtx.Provider value={{ plans, savePlan, withdraw, decide }}>{children}</TargetCtx.Provider>;
+  return <TargetCtx.Provider value={{ plans, savePlan, withdraw, decide, removePlan }}>{children}</TargetCtx.Provider>;
 };
 export const useBizTargets = () => {
   const c = useContext(TargetCtx);
@@ -677,7 +705,7 @@ const Dialog: React.FC<{ title: string; onClose: () => void; footer: React.React
 );
 
 /** Khung thông tin hồ sơ + ghi chú theo trạng thái (chỉ hiển thị). */
-const PlanHeader: React.FC<{ p: TargetPlan; onPeriod?: (pr: Period) => void; periodErr?: string }> = ({ p, onPeriod, periodErr }) => {
+const PlanHeader: React.FC<{ p: TargetPlan; autoPeriod?: boolean }> = ({ p, autoPeriod: auto }) => {
   const [reason, setReason] = useState(false);
   const byCfo = p.decisionBy === 'CFO';
   const eff = p.effectiveVersion != null && p.effectiveVersion !== p.version && p.effectiveRows;
@@ -689,15 +717,11 @@ const PlanHeader: React.FC<{ p: TargetPlan; onPeriod?: (pr: Period) => void; per
           ['Người lập', p.author],
           [
             'Kỳ kế hoạch',
-            onPeriod ? (
-              <span className="flex items-center gap-1.5 font-normal" data-testid="plan-period-edit">
-                <span className="relative w-28">
-                  <MonthInput value={p.from} onChange={(ym) => onPeriod({ from: ym, to: p.to })} className={`${erp.input} !w-full`} invalid={!!periodErr} />
-                </span>
-                –
-                <span className="relative w-28">
-                  <MonthInput value={p.to} onChange={(ym) => onPeriod({ from: p.from, to: ym })} className={`${erp.input} !w-full`} invalid={!!periodErr} />
-                </span>
+            auto ? (
+              <span className="block" data-testid="plan-period-edit">
+                <span>{p.rows.some((x) => monthValid(x.signMonth)) ? periodText(p) : '—'}</span>{' '}
+                <span className="font-normal text-slate-500">{p.rows.some((x) => monthValid(x.signMonth)) ? `· ${periodMonths(p)} tháng` : ''}</span>
+                <span className="block text-[11px] font-normal text-slate-400">Tự theo năm Ký HĐ của các dòng bên dưới</span>
               </span>
             ) : (
               <span data-testid="plan-period">
@@ -745,7 +769,6 @@ const PlanHeader: React.FC<{ p: TargetPlan; onPeriod?: (pr: Period) => void; per
           {p.effectiveFrom && p.effectiveTo ? ` (kỳ ${periodText({ from: p.effectiveFrom, to: p.effectiveTo })})` : ''}: {fmt(totals(p.effectiveRows!).value)} VNĐ · LN gộp {fmt(totals(p.effectiveRows!).grossProfit)} VNĐ
         </p>
       )}
-      {periodErr && <p className="mt-2 flex items-center gap-1 text-[12px] text-rose-600 font-semibold"><AlertCircle size={13} /> {periodErr}</p>}
       {reason && (
         <Dialog
           title={byCfo ? 'Lý do từ chối của CFO' : 'Lý do từ chối của BOD'}
@@ -847,7 +870,6 @@ const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> 
     const to = `${y}-12` > period.to ? period.to : `${y}-12`;
     return { y, from, to, n: yr.length, ...totals(yr) };
   });
-  const outside = rows.filter((x) => x.signMonth && !(ok && monthInPeriod(x.signMonth, period)));
   return (
     <Panel title="Mục tiêu theo năm trong kỳ" icon={Target} noPad footer={note || 'Mục tiêu năm = tổng Giá trị các dòng có tháng Ký HĐ trong năm đó. Khi kế hoạch được BOD duyệt, mục tiêu từng năm được ghi cho Tổng quan, Lập kế hoạch khối và Sổ theo dõi dự án.'}>
       <table className={erp.table} data-testid="year-split">
@@ -874,13 +896,6 @@ const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> 
               <td className={`${erp.td} ${erp.num} border-r-0`}>{all.value ? pct(d.value / all.value) : '—'}</td>
             </tr>
           ))}
-          {!data.length && (
-            <tr>
-              <td colSpan={7} className={`${erp.td} border-x-0 py-4 text-center text-slate-400`}>
-                Nhập kỳ kế hoạch hợp lệ để xem mục tiêu theo năm.
-              </td>
-            </tr>
-          )}
         </tbody>
         {data.length > 0 && (
           <tfoot>
@@ -897,7 +912,6 @@ const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> 
           </tfoot>
         )}
       </table>
-      {outside.length > 0 && <p className="px-3 py-1.5 border-t border-rose-200 bg-rose-50 text-[12px] text-rose-700">{outside.length} dòng có tháng Ký HĐ nằm ngoài kỳ — sửa tháng Ký HĐ hoặc kỳ kế hoạch trước khi lưu.</p>}
     </Panel>
   );
 };
@@ -973,9 +987,80 @@ const MonthInput: React.FC<{ value: string; onChange: (ym: string) => void; clas
   );
 };
 
+/** Ô Khách hàng: chọn từ danh mục "Mã - Tên", có tìm kiếm, không gõ tự do (BR-019). Danh sách mở dạng fixed để không bị bảng cuộn ngang cắt. */
+const CustomerSelect: React.FC<{ value: string; onChange: (v: string) => void; options: string[]; className: string }> = ({ value, onChange, options, className }) => {
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [q, setQ] = useState('');
+  const hits = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()));
+  const close = () => (setPos(null), setQ(''));
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          setPos({ left: b.left, top: b.bottom, width: Math.max(b.width, 280) });
+        }}
+        className={`${className} text-left truncate ${value ? '' : 'text-slate-400'}`}
+        title={value || 'Chọn khách hàng từ danh mục'}
+      >
+        {value || 'Chọn khách hàng…'}
+      </button>
+      {pos && (
+        <div className="fixed inset-0 z-[115]" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+          <div className="absolute bg-white border border-slate-300 rounded-[4px] shadow-lg" style={{ left: pos.left, top: pos.top, width: pos.width }}>
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && close()} placeholder="Tìm mã hoặc tên khách hàng…" className={`${erp.inputFull} !rounded-none !border-x-0 !border-t-0`} />
+            <ul className="max-h-56 overflow-y-auto text-[12.5px]">
+              {hits.map((o) => (
+                <li key={o}>
+                  <button type="button" onClick={() => (onChange(o), close())} className={`w-full text-left px-2.5 py-1.5 hover:bg-[#eaf2fc] ${o === value ? 'font-semibold text-[#1f5fa8]' : ''}`}>
+                    {o}
+                  </button>
+                </li>
+              ))}
+              {!hits.length && <li className="px-2.5 py-2 text-slate-400">Không tìm thấy khách hàng.</li>}
+            </ul>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+const PAGE_SIZE = 10;
+/** Phân trang 10 dòng / trang (FR-011, FR-017). `jumpEndOnGrow`: số dòng tăng (thêm dòng / import) ⇒ nhảy trang cuối. */
+const usePager = (len: number, jumpEndOnGrow = false) => {
+  const pages = Math.max(1, Math.ceil(len / PAGE_SIZE));
+  const [page, setPage] = useState(0);
+  const [lastLen, setLastLen] = useState(len);
+  if (lastLen !== len) {
+    setLastLen(len);
+    if (jumpEndOnGrow && len > lastLen) setPage(pages - 1);
+  }
+  const cur = Math.min(page, pages - 1);
+  return { pages, cur, start: cur * PAGE_SIZE, setPage };
+};
+const Pager: React.FC<{ len: number; pages: number; cur: number; setPage: (n: number) => void }> = ({ len, pages, cur, setPage }) =>
+  pages > 1 ? (
+    <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200 text-[12px] text-slate-600">
+      <span>
+        {cur * PAGE_SIZE + 1}–{Math.min(len, (cur + 1) * PAGE_SIZE)} / {len} dòng
+      </span>
+      <Btn className="h-7 !px-2" disabled={cur === 0} onClick={() => setPage(cur - 1)}>
+        ‹ Trước
+      </Btn>
+      <span>
+        Trang {cur + 1}/{pages}
+      </span>
+      <Btn className="h-7 !px-2" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>
+        Sau ›
+      </Btn>
+    </div>
+  ) : null;
+
 /**
  * `editable`: cho sửa nội dung các ô. `actions`: hiện cột Xoá (mờ kèm lý do `lockReason` khi không sửa được).
- * Nút Edit / Import / Thêm dòng nằm ở thanh tiêu đề của khung chứa bảng.
+ * Nút Import / Thêm dòng nằm ở thanh tiêu đề của khung chứa bảng; nút Edit ở thanh lọc phía trên (bên phải).
  */
 const RowsTable: React.FC<{
   rows: TargetRow[];
@@ -993,6 +1078,8 @@ const RowsTable: React.FC<{
 }> = ({ rows, editable, actions = editable, lockReason, onChange, customers = [], period, sourceOf, totalLabel = 'TỔNG MỤC TIÊU KHỐI', emptyText }) => {
   const extra = sourceOf ? 1 : 0;
   const t = totals(rows);
+  const pg = usePager(rows.length, editable);
+  const shown = rows.slice(pg.start, pg.start + PAGE_SIZE);
   const set = (id: string, patch: Partial<TargetRow>) =>
     onChange?.(
       rows.map((x) => {
@@ -1041,14 +1128,14 @@ const RowsTable: React.FC<{
           </tr>
         </thead>
         <tbody>
-          {rows.map((x, i) => (
+          {shown.map((x, i) => (
             <tr key={x.id} className={erp.tr}>
-              <td className={`${erp.td} text-center text-slate-500 border-l-0 w-12`}>{i + 1}</td>
+              <td className={`${erp.td} text-center text-slate-500 border-l-0 w-12`}>{pg.start + i + 1}</td>
               {sourceOf && <td className={`${erp.td} whitespace-nowrap font-semibold text-[#1e3a5f]`}>{sourceOf(x)}</td>}
               {editable ? (
                 <>
                   <td className="border border-slate-200 p-0 w-44">
-                    <input value={x.customer} onChange={(e) => set(x.id, { customer: e.target.value })} list="target-customers" placeholder="Chọn khách hàng…" className={cell} />
+                    <CustomerSelect value={x.customer} onChange={(v) => set(x.id, { customer: v })} options={customers} className={cell} />
                   </td>
                   <td className="border border-slate-200 p-0 w-52">
                     <input value={x.project} onChange={(e) => set(x.id, { project: e.target.value })} placeholder="Tên dự án" className={cell} />
@@ -1128,18 +1215,14 @@ const RowsTable: React.FC<{
           </tr>
         </tfoot>
       </table>
-      {editable && (
-        <datalist id="target-customers">
-          {customers.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      )}
+      <Pager len={rows.length} {...pg} />
     </div>
   );
 };
 
-const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => (
+const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => {
+  const pg = usePager(p.history.length);
+  return (
   <Panel title={`Lịch sử điều chỉnh (${p.history.length})`} icon={History} noPad>
     <table className={erp.table}>
       <thead>
@@ -1152,7 +1235,7 @@ const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => (
         </tr>
       </thead>
       <tbody>
-        {[...p.history].reverse().map((h, i) => (
+        {[...p.history].reverse().slice(pg.start, pg.start + PAGE_SIZE).map((h, i) => (
           <tr key={i} className={erp.tr}>
             <td className={`${erp.td} whitespace-nowrap border-l-0`}>{dt(h.at)}</td>
             <td className={erp.td}>{h.by}</td>
@@ -1169,8 +1252,10 @@ const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => (
         ))}
       </tbody>
     </table>
+    <Pager len={p.history.length} {...pg} />
   </Panel>
-);
+  );
+};
 
 const FlowNote = () => <span className="text-[12px] text-slate-600">GĐK lập hồ sơ → CFO duyệt → BOD phê duyệt → Ghi nhận kế hoạch chính thức</span>;
 
@@ -1275,49 +1360,52 @@ const ALL_DIV = '__ALL__';
 /** Khối của GĐK/HOD đang đăng nhập (bản thử; hệ thống thật theo Organization.HODID). */
 const OWN_DIVISION = 'G1';
 
-type DetailInit = { mode: 'edit' | 'view'; division?: string; planId?: string };
-/** Màn chi tiết 1 kế hoạch (mode edit) hoặc xem tổng hợp theo khoảng thời gian (mode view) — mở từ màn danh sách, có nút Quay lại. */
-const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: () => void; onOpenPlan?: (division: string, planId: string) => void }> = ({ flash, role, init, onBack, onOpenPlan }) => {
-  const { plans, savePlan, withdraw } = useBizTargets();
-  const { projects } = useBusinessProjects();
+const GdkTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
+  const { plans, savePlan, withdraw, removePlan } = useBizTargets();
   const today = new Date();
   const thisMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-  const [mode, setMode] = useState<'edit' | 'view'>(init?.mode || 'edit');
-  const [division, setDivision] = useState(init?.division || (role === 'GĐK' ? OWN_DIVISION : ALL_DIV)); // CFO / BOD mặc định "Tất cả (cả công ty)" như code thật
-  // Kế hoạch theo kỳ (nhiều năm): chọn 1 kế hoạch của khối hoặc "Kế hoạch kỳ mới".
+  const [mode, setMode] = useState<'edit' | 'view'>('edit');
+  const [division, setDivision] = useState(role === 'GĐK' ? OWN_DIVISION : ALL_DIV); // CFO / BOD mặc định "Tất cả (cả công ty)" như code thật
+  const canEdit = role === 'GĐK';
+  // Kế hoạch theo kỳ (nhiều năm): chọn 1 kế hoạch của khối hoặc "+ Kế hoạch kỳ mới".
   const NEW = '__new__';
-  const divPlans = useMemo(() => plans.filter((p) => p.division === division).sort((a, b) => a.from.localeCompare(b.from)), [plans, division]);
-  /** Mặc định: kế hoạch chứa tháng hiện tại, không có thì kế hoạch mới nhất, chưa có thì kỳ mới. */
-  const defPlanId = (d: string) => {
-    const ps = plans.filter((p) => p.division === d).sort((a, b) => a.from.localeCompare(b.from));
-    return (ps.find((p) => p.from <= thisMonth && thisMonth <= p.to) || ps[ps.length - 1])?.id || NEW;
+  /** D-17: người chỉ xem không thấy kế hoạch Bản nháp chưa có bản hiệu lực; Bản nháp có bản hiệu lực ⇒ kỳ của bản hiệu lực. */
+  const visibleOf = (d: string, list = plans) => list.filter((p) => p.division === d && (canEdit || p.status !== 'Bản nháp' || !!p.effectiveRows)).sort((a, b) => a.from.localeCompare(b.from));
+  const shownPeriod = (p: TargetPlan): Period => (!canEdit && p.status === 'Bản nháp' ? { from: p.effectiveFrom || p.from, to: p.effectiveTo || p.to } : p);
+  const divPlans = useMemo(() => visibleOf(division), [plans, division, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** BR-050: kế hoạch chứa tháng hiện tại (nhiều cái ⇒ cập nhật gần nhất — D-22) → kế hoạch có Từ tháng lớn nhất → kỳ mới. */
+  const defPlanId = (d: string, list = plans) => {
+    const ps = visibleOf(d, list);
+    const hit = ps.filter((p) => shownPeriod(p).from <= thisMonth && thisMonth <= shownPeriod(p).to).sort((a, b) => lastUpdate(b).localeCompare(lastUpdate(a)))[0];
+    return (hit || ps[ps.length - 1])?.id || NEW;
   };
-  const [planId, setPlanId] = useState(() => init?.planId || defPlanId(init?.division || (role === 'GĐK' ? OWN_DIVISION : ALL_DIV)));
+  const [planId, setPlanId] = useState(() => defPlanId(role === 'GĐK' ? OWN_DIVISION : ALL_DIV));
   // Chế độ xem: lọc theo khoảng tháng Ký HĐ (xuyên năm), không dùng Năm kế hoạch.
   const [viewDivision, setViewDivision] = useState(ALL_DIV);
   const [from, setFrom] = useState(yearRange(today.getFullYear()).from);
   const [to, setTo] = useState(yearRange(today.getFullYear()).to);
   const [statusFilter, setStatusFilter] = useState<'ALL' | TargetStatus>('ALL');
 
-  const canEdit = role === 'GĐK';
   const found = planId === NEW ? undefined : plans.find((p) => p.id === planId);
   // D2 (chốt 04/11): người không sửa được khối không thấy nội dung Nháp — Nháp có bản hiệu lực ⇒ hiện bản hiệu lực (Đã duyệt); chưa gửi lần nào ⇒ khung trống.
   const saved: TargetPlan | undefined =
     !canEdit && found?.status === 'Bản nháp'
       ? found.effectiveRows
-        ? { ...found, status: 'Đã duyệt', version: found.effectiveVersion || found.version, rows: found.effectiveRows, history: found.history.filter((h) => h.version <= (found.effectiveVersion || found.version)) }
+        ? { ...found, ...shownPeriod(found), status: 'Đã duyệt', version: found.effectiveVersion || found.version, rows: found.effectiveRows, history: found.history.filter((h) => h.version <= (found.effectiveVersion || found.version)) }
         : undefined
       : found;
-  /** Kỳ mới: nối tiếp sau kế hoạch cuối của khối (hoặc từ tháng 01 năm nay), mặc định 24 tháng. */
+  /** Kỳ mới (nhãn tạm): nối tiếp kỳ cuối của khối (Đến tháng lớn nhất + 1, hoặc từ 01 năm nay), 24 tháng. Mã TP-<khối>-<NN> theo thứ tự tạo (D-14). */
   const blank = (): TargetPlan => {
-    const last = divPlans[divPlans.length - 1];
-    const from = last ? addMonth(last.to, 1) : `${today.getFullYear()}-01`;
-    return { id: `TP-${division}-${from}-${uid()}`, division, from, to: addMonth(from, 23), author: `GĐK ${division}`, version: 1, status: 'Bản nháp', rows: [], history: [] };
+    const own = plans.filter((p) => p.division === division);
+    const lastTo = own.map((p) => p.to).sort().pop();
+    const from = lastTo ? addMonth(lastTo, 1) : `${today.getFullYear()}-01`;
+    const nn = Math.max(0, ...own.map((p) => +(p.id.match(/-(\d+)$/)?.[1] || 0))) + 1;
+    return { id: `TP-${division}-${String(nn).padStart(2, '0')}`, division, from, to: addMonth(from, 23), author: `GĐK ${division}`, version: 1, status: 'Bản nháp', rows: [], history: [] };
   };
   const [draft, setDraft] = useState<TargetPlan>(() => saved || blank());
   const [editing, setEditing] = useState(false); // nút "Edit": hồ sơ đã có dòng chỉ xem cho tới khi bấm Edit
   const [err, setErr] = useState('');
-  const [dlg, setDlg] = useState<null | 'submit' | 'withdraw' | 'discard' | 'import'>(null);
+  const [dlg, setDlg] = useState<null | 'submit' | 'withdraw' | 'discard' | 'import' | 'delete'>(null);
   const [onDiscard, setOnDiscard] = useState<(() => void) | null>(null);
   const [reason, setReason] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -1337,23 +1425,31 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
   const editable = canEdit && !waiting && (editing || noSaved);
   const lockReason = waiting ? (saved!.status === 'Chờ CFO duyệt' ? 'Hồ sơ đang chờ CFO duyệt — rút hồ sơ hoặc chờ CFO quyết định để sửa' : 'Hồ sơ đang chờ BOD duyệt — rút hồ sơ hoặc chờ BOD quyết định để sửa') : undefined;
   const dirty = JSON.stringify(saved?.rows || []) !== JSON.stringify(draft.rows) || (!!saved && (saved.from !== draft.from || saved.to !== draft.to));
-  const periodErr = editable ? periodError(draft, plans) : '';
   const by = `${CURRENT_USER} (GĐK ${division})`;
-  const customers = useMemo(() => [...new Set([...projects.map((p) => p.customerName), ...plans.flatMap((p) => p.rows.map((x) => x.customer))].filter(Boolean))].sort(), [projects, plans]);
+  const customers = CUSTOMER_CATALOG;
+  const removable = canEdit && !!found && canRemove(found);
   const addRow = () => editable && setDraft((d) => ({ ...d, rows: [...d.rows, { id: uid(), customer: '', project: '', tenderMonth: '', signMonth: '', value: 0, grossProfitRate: null, grossProfit: 0, basis: '' }] }));
   // Có thay đổi chưa lưu ⇒ hỏi trước khi bỏ.
   const guard = (go: () => void) => (dirty ? (setOnDiscard(() => go), setDlg('discard')) : go());
 
   const doSave = (submit: boolean) => {
-    const msg = savePlan({ ...draft }, by, submit);
-    if (msg) return setErr(msg), flash(msg, 'error');
+    const res = savePlan({ ...draft }, by, submit);
+    if (res.error) return setErr(res.error), flash(res.error, 'error');
     setErr('');
     setEditing(false);
     if (planId === NEW) (setLoadedKey(`${division}-${draft.id}`), setPlanId(draft.id));
-    flash(submit ? `Đã gửi duyệt mục tiêu ${division} kỳ ${periodText(draft)}` : 'Đã lưu nháp');
+    flash(submit ? `Đã gửi duyệt mục tiêu ${division} kỳ ${periodText(draft)} — phiên bản ${String(res.version).padStart(2, '0')}` : 'Đã lưu nháp');
+  };
+  const doRemove = () => {
+    if (!found) return;
+    setDlg(null);
+    const e = removePlan(found.id);
+    if (e) return flash(e, 'error');
+    setPlanId(defPlanId(division, plans.filter((p) => p.id !== found.id)));
+    flash(`Đã xoá kế hoạch ${division} kỳ ${periodText(found)}`);
   };
   const save = (submit: boolean) => {
-    const e = periodError(draft, plans) || (submit ? validateSubmit(draft.rows, draft) : validateDraft(draft.rows, draft, !noSaved));
+    const e = submit ? validateSubmit(draft.rows, draft) : validateDraft(draft.rows, draft, !noSaved);
     setErr(e);
     if (e) return flash(e, 'error');
     if (submit) setDlg('submit');
@@ -1368,10 +1464,10 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
     if (!/\.(xlsx|xls)$/i.test(file.name)) return setFileErr('Chỉ nhận file Excel (.xlsx, .xls).');
     // Bản thử: không đọc file thật — thêm 2 dòng mẫu hợp lệ vào bảng (chỉ lưu khi Lưu nháp / Gửi duyệt).
     const demo: TargetRow[] = [
-      { ...r('Khách hàng A', 'Dự án import 1', addMonth(draft.from, -1), addMonth(draft.from, 2), 1_200, 300, 'Từ file import'), id: uid() },
-      { ...r('Khách hàng B', 'Dự án import 2', addMonth(draft.from, 13), addMonth(draft.from, 17), 800, 160, 'Từ file import'), id: uid() },
+      { ...r(cust('Khách hàng A'), 'Dự án import 1', addMonth(draft.from, -1), addMonth(draft.from, 2), 1_200, 300, 'Từ file import'), id: uid() },
+      { ...r(cust('Khách hàng B'), 'Dự án import 2', addMonth(draft.from, 13), addMonth(draft.from, 17), 800, 160, 'Từ file import'), id: uid() },
     ];
-    setDraft((d) => ({ ...d, rows: [...d.rows, ...demo] }));
+    setDraft((d) => ({ ...d, rows: [...d.rows, ...demo], ...autoPeriod([...d.rows, ...demo], d) }));
     setDlg(null);
     setFile(null);
     setFileErr('');
@@ -1387,31 +1483,15 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
   return (
     <>
       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&>*]:shrink-0">
-        {onBack && (
-          <Btn icon={ArrowLeft} className="h-8" onClick={() => guard(onBack)} data-testid="target-back">
-            Danh sách kế hoạch
-          </Btn>
-        )}
-        {!onBack && (
-          <Segmented
-            options={[
-              { key: 'edit', label: 'Lập kế hoạch theo kỳ' },
-              { key: 'view', label: 'Xem theo khoảng thời gian' },
-            ]}
-            value={mode}
-            onChange={(m) => (m === 'view' ? guard(() => setMode('view')) : setMode('edit'))}
-          />
-        )}
-        {onBack && !isView ? (
-          <span className="flex items-center gap-2 text-[13px] font-bold text-[#1e3a5f]" data-testid="target-detail-title">
-            Khối {division} · {planId === NEW ? `Kế hoạch kỳ mới (${periodText(draft)})` : `Kỳ ${periodText(draft)}`}
-            {!canEdit && (
-              <span className="flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border border-sky-200 bg-sky-50 text-[12px] font-semibold text-sky-800">
-                <Eye size={13} /> Vai trò {role}: chỉ xem; duyệt ở khung Phê duyệt bên dưới
-              </span>
-            )}
-          </span>
-        ) : isView ? (
+        <Segmented
+          options={[
+            { key: 'edit', label: 'Lập kế hoạch theo kỳ' },
+            { key: 'view', label: 'Xem theo khoảng thời gian' },
+          ]}
+          value={mode}
+          onChange={(m) => (m === 'view' ? guard(() => setMode('view')) : setMode('edit'))}
+        />
+        {isView ? (
           <>
             <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
               Khối
@@ -1448,17 +1528,31 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
             {division !== ALL_DIV && (
               <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
                 Kỳ kế hoạch
-                <select value={planId} onChange={(e) => guard(() => setPlanId(e.target.value))} className={`${erp.input} w-72`} data-testid="plan-select">
-                  {divPlans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {periodText(p)} · {canEdit || p.status !== 'Bản nháp' ? p.status : 'Đã duyệt'}
-                    </option>
-                  ))}
-                  {canEdit && <option value={NEW}>+ Kế hoạch kỳ mới…</option>}
+                <select value={planId} onChange={(e) => guard(() => setPlanId(e.target.value))} className={`${erp.input} w-[330px]`} data-testid="plan-select">
+                  {/* Nhãn kỳ đi theo khoảng thời gian lập kế hoạch bên dưới: kế hoạch đang mở lấy kỳ của bản đang sửa (đổi Từ – Đến là đổi ngay);
+                      người chỉ xem gặp Bản nháp ⇒ kỳ của bản đã duyệt. */}
+                  {divPlans.map((p) => {
+                    const cur = canEdit && p.id === planId;
+                    const pr = cur ? draft : shownPeriod(p);
+                    const changed = cur && (draft.from !== p.from || draft.to !== p.to);
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {periodText(pr)} · {canEdit || p.status !== 'Bản nháp' ? p.status : 'Đã duyệt'}
+                        {changed ? ' (kỳ chưa lưu)' : ''}
+                      </option>
+                    );
+                  })}
+                  {canEdit && <option value={NEW}>{planId === NEW ? `Kế hoạch kỳ mới: ${periodText(draft)} (chưa lưu)` : '+ Kế hoạch kỳ mới…'}</option>}
                   {!canEdit && !divPlans.length && <option value={NEW}>Chưa có kế hoạch</option>}
                 </select>
               </label>
             )}
+            {division !== ALL_DIV && removable && (
+              <Btn icon={Trash2} className="h-8 !text-rose-700 !border-rose-300 hover:!bg-rose-50" title="Xoá kế hoạch chưa từng gửi duyệt" onClick={() => setDlg('delete')} data-testid="plan-delete">
+                Xoá kế hoạch
+              </Btn>
+            )}
+            {companyEdit && <RangeFilter from={from} to={to} onChange={(f, t) => (setFrom(f), setTo(t))} />}
             {companyEdit && (
               <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
                 Trạng thái
@@ -1477,6 +1571,36 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
             )}
           </>
         )}
+        {/* Thanh lọc, bên phải: chưa sửa ⇒ [Edit]; đang Edit chưa đổi gì ⇒ [Thoát Edit]; đã có thay đổi ⇒ [Huỷ thay đổi] [Lưu nháp] [Gửi duyệt]
+            (sửa bản Đã duyệt / Từ chối ⇒ lưu thành phiên bản mới, bản đã duyệt vẫn là mục tiêu chính thức tới khi BOD duyệt bản mới). */}
+        {!isView && !companyEdit && canEdit && !noSaved && (
+          <span className="ml-auto flex items-center gap-2" data-testid="target-edit">
+            {editing && dirty ? (
+              <>
+                {(saved?.status === 'Đã duyệt' || saved?.status === 'Từ chối') && (
+                  <span className="text-[11.5px] text-slate-500" title="Bản đã duyệt vẫn là mục tiêu chính thức cho tới khi BOD duyệt bản mới">
+                    Sửa bản {saved.status.toLowerCase()} ⇒ lưu thành phiên bản {String(saved.version + 1).padStart(2, '0')}
+                  </span>
+                )}
+                <Btn className="h-8" title="Bỏ các thay đổi chưa lưu, quay về chế độ xem" onClick={toggleEdit}>
+                  Huỷ thay đổi
+                </Btn>
+                <Btn icon={Save} className="h-8" onClick={() => save(false)} data-testid="target-save">
+                  Lưu nháp
+                </Btn>
+                <Btn variant="success" icon={Send} className="h-8" onClick={() => save(true)} data-testid="target-submit">
+                  Gửi duyệt
+                </Btn>
+              </>
+            ) : (
+              <span title={waiting ? lockReason : editing ? 'Thoát chế độ chỉnh sửa, quay về chế độ xem' : 'Bật chế độ chỉnh sửa kế hoạch'}>
+                <Btn icon={editing ? LogOut : Pencil} variant={editing ? 'default' : 'primary'} className="h-8" disabled={waiting} onClick={toggleEdit}>
+                  {editing ? 'Thoát Edit' : 'Edit'}
+                </Btn>
+              </span>
+            )}
+          </span>
+        )}
       </div>
 
       {isView || companyEdit ? (
@@ -1488,7 +1612,6 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
           to={to}
           statusFilter={statusFilter}
           onOpen={(d, id) => {
-            if (onOpenPlan) return onOpenPlan(d, id);
             setDivision(d);
             setPlanId(id);
             setMode('edit');
@@ -1497,7 +1620,7 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
       ) : (
         <>
           <Panel title="Mục tiêu kinh doanh" icon={Target}>
-            <PlanHeader p={{ ...view, from: draft.from, to: draft.to }} onPeriod={editable ? (pr) => setDraft((d) => ({ ...d, ...pr })) : undefined} periodErr={periodErr} />
+            <PlanHeader p={{ ...view, from: draft.from, to: draft.to }} autoPeriod={editable} />
           </Panel>
 
           <PlanSummary rows={draft.rows} divisionOf={() => division} defaultBy="customer" />
@@ -1510,13 +1633,6 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
             noPad
             actions={
               <>
-                {canEdit && !noSaved && (
-                  <span title={waiting ? lockReason : editing ? 'Thoát chế độ chỉnh sửa, quay về chế độ xem' : 'Bật chế độ chỉnh sửa bảng đăng ký mục tiêu'}>
-                    <Btn icon={editing ? LogOut : Pencil} className="h-7" disabled={waiting} onClick={toggleEdit}>
-                      {editing ? 'Thoát Edit' : 'Edit'}
-                    </Btn>
-                  </span>
-                )}
                 {editable && (
                   <Btn icon={Upload} className="h-7" title="Import dòng đăng ký từ file Excel" onClick={() => (setFile(null), setFileErr(''), setDlg('import'))}>
                     Import
@@ -1555,7 +1671,7 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
               </div>
             }
           >
-            <RowsTable rows={draft.rows} editable={editable} actions lockReason={lockReason} customers={customers} period={draft} onChange={(rows) => setDraft((d) => ({ ...d, rows }))} />
+            <RowsTable rows={draft.rows} editable={editable} actions lockReason={lockReason} customers={customers} period={draft} onChange={(rows) => setDraft((d) => ({ ...d, rows, ...autoPeriod(rows, d) }))} />
           </Panel>
 
           {/* Người duyệt xem hồ sơ chờ đúng bước của mình ở khối / năm đang chọn ⇒ quyết định ngay tại tab này. */}
@@ -1628,6 +1744,22 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Nhập lý do rút hồ sơ…" className={`${erp.inputFull} h-auto py-1.5`} />
         </Dialog>
       )}
+      {dlg === 'delete' && found && (
+        <Dialog
+          title="Xoá kế hoạch"
+          onClose={() => setDlg(null)}
+          footer={
+            <>
+              <Btn onClick={() => setDlg(null)}>Huỷ</Btn>
+              <Btn variant="danger" icon={Trash2} onClick={doRemove}>
+                Xoá
+              </Btn>
+            </>
+          }
+        >
+          Xoá kế hoạch {division} kỳ {periodText(found)}? Kế hoạch chưa từng gửi duyệt sẽ bị xoá hẳn, không khôi phục được.
+        </Dialog>
+      )}
       {dlg === 'import' && (
         <Dialog
           title="Import dữ liệu đăng ký mục tiêu"
@@ -1644,7 +1776,7 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
         >
           <p className="font-semibold text-[#1e3a5f] mb-1">1. Tải file mẫu</p>
           <p className="text-[12px] text-slate-600 mb-2">
-            Bắt buộc: Khách hàng, Tên dự án, Ra thầu, Ký HĐ, Giá trị, % LN gộp và Cơ sở đăng ký. Khách hàng: nhập Mã khách hàng hoặc "Mã - Tên" như danh sách trên màn. Ký HĐ: tháng MM/YYYY thuộc kỳ kế hoạch {periodText(draft)}. Ra thầu: tháng MM/YYYY, được trước kỳ nhưng không sau tháng Ký HĐ. % LN gộp: số nguyên (được âm).
+            Bắt buộc: Khách hàng, Tên dự án, Ra thầu, Ký HĐ, Giá trị, % LN gộp và Cơ sở đăng ký. Khách hàng: nhập Mã khách hàng hoặc "Mã - Tên" như danh sách trên màn. Ký HĐ: tháng MM/YYYY — kỳ kế hoạch tự giãn theo năm Ký HĐ. Ra thầu: tháng MM/YYYY, không sau tháng Ký HĐ. % LN gộp: số nguyên (có thể bằng 0, âm hoặc lớn hơn 100).
           </p>
           <Btn icon={Upload}>Tải file mẫu</Btn>
           <p className="font-semibold text-[#1e3a5f] mt-4 mb-1">2. Tải file lên</p>
@@ -1663,8 +1795,13 @@ const GdkTab: React.FC<{ flash: Flash; role: Role; init?: DetailInit; onBack?: (
 // Xem theo khoảng thời gian (khối "Tất cả" của code thật + lọc Từ tháng – Đến tháng theo Ký HĐ) — chỉ xem, không sửa
 // ==========================================================================
 /** Hồ sơ hiện ở chế độ xem tổng hợp: mọi trạng thái trừ Bản nháp; bản đã duyệt đang điều chỉnh (Nháp) tính theo phiên bản đã duyệt như "Đã duyệt". */
-const asCompanyView = (p: TargetPlan): { status: TargetStatus; version: number; rows: TargetRow[] } | null =>
-  p.status === 'Bản nháp' ? (p.effectiveRows ? { status: 'Đã duyệt', version: p.effectiveVersion || p.version, rows: p.effectiveRows } : null) : { status: p.status, version: p.version, rows: p.rows };
+type ViewOf = { status: TargetStatus; version: number; rows: TargetRow[]; period: Period };
+const asCompanyView = (p: TargetPlan): ViewOf | null =>
+  p.status === 'Bản nháp'
+    ? p.effectiveRows
+      ? { status: 'Đã duyệt', version: p.effectiveVersion || p.version, rows: p.effectiveRows, period: { from: p.effectiveFrom || p.from, to: p.effectiveTo || p.to } }
+      : null
+    : { status: p.status, version: p.version, rows: p.rows, period: p };
 
 const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: string; from: string; to: string; statusFilter: 'ALL' | TargetStatus; onOpen: (division: string, planId: string) => void }> = ({
   plans,
@@ -1684,18 +1821,18 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
     : plans
         .filter((p) => divs.includes(p.division))
         // HOD/GĐK: khối của mình, mọi trạng thái kể cả Bản nháp (nội dung đang lưu). CFO/BOD: dữ liệu mới nhất của từng hồ sơ, không có Nháp.
-        .map((p) => ({ p, v: role === 'GĐK' ? { status: p.status, version: p.version, rows: p.rows } : asCompanyView(p) }))
-        .filter((x): x is { p: TargetPlan; v: { status: TargetStatus; version: number; rows: TargetRow[] } } => !!x.v)
+        .map((p) => ({ p, v: role === 'GĐK' ? ({ status: p.status, version: p.version, rows: p.rows, period: p } as ViewOf) : asCompanyView(p) }))
+        .filter((x): x is { p: TargetPlan; v: ViewOf } => !!x.v)
         .filter((x) => statusFilter === 'ALL' || x.v.status === statusFilter)
         .map((x) => ({ ...x, inRange: rowsInRange(x.v.rows, from, to) }))
         .filter((x) => !filtered || x.inRange.length > 0);
-  const srcOf = new Map<string, string>(items.flatMap((x) => x.inRange.map((row) => [row.id, `${x.p.division} · ${periodText(x.p)}`] as [string, string])));
+  const srcOf = new Map<string, string>(items.flatMap((x) => x.inRange.map((row) => [row.id, `${x.p.division} · ${periodText(x.v.period)}`] as [string, string])));
   const divOf = new Map<string, string>(items.flatMap((x) => x.inRange.map((row) => [row.id, x.p.division] as [string, string])));
   const rows = items.flatMap((x) => x.inRange).sort((a, b) => (srcOf.get(a.id) || '').localeCompare(srcOf.get(b.id) || '') || a.signMonth.localeCompare(b.signMonth));
   const scopeText = allDiv ? `Cả công ty (${DIVISIONS.length} khối)` : `Khối ${division}`;
   const byStatus = ((role === 'GĐK' ? ['Bản nháp', 'Chờ CFO duyệt', 'Chờ BOD duyệt', 'Đã duyệt', 'Từ chối', 'Đã rút'] : ['Chờ CFO duyệt', 'Chờ BOD duyệt', 'Đã duyệt', 'Từ chối', 'Đã rút']) as TargetStatus[]).map((st) => [st, items.filter((x) => x.v.status === st).length] as const).filter(([, n]) => n);
   const label = allDiv ? 'công ty' : 'khối';
-  const list = [...items].sort((a, b) => b.p.from.localeCompare(a.p.from) || a.p.division.localeCompare(b.p.division));
+  const list = [...items].sort((a, b) => b.v.period.from.localeCompare(a.v.period.from) || a.p.division.localeCompare(b.p.division));
 
   return (
     <>
@@ -1727,7 +1864,7 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
           ))}
         </div>
         <p className="mt-3 flex items-start gap-1.5 px-3 py-2 rounded-[3px] bg-sky-50 border border-sky-200 text-[12px] text-sky-800">
-          <Flag size={14} className="mt-px shrink-0" /> {role === 'GĐK' ? 'Bạn xem được các khối của mình. Khối bạn sửa được hiện mọi trạng thái kể cả Bản nháp (nội dung đang lưu); khối chỉ xem hiện dữ liệu mới nhất trừ Bản nháp. ' : 'Chỉ CFO và BOD xem được cả công ty. Mỗi hồ sơ (Khối · Năm) chỉ hiện dữ liệu mới nhất của nó, không có Bản nháp: hồ sơ chưa gửi duyệt lần nào không hiện; hồ sơ đã duyệt đang sửa dở hiện phiên bản đã duyệt. '}Mỗi kế hoạch (Khối · Kỳ) giữ trạng thái và phiên bản riêng; các kỳ của cùng 1 khối không chồng nhau. Tổng chỉ gồm các dòng có tháng Ký HĐ trong khoảng đã chọn (có thể xuyên nhiều năm) — không phải mục tiêu chính thức của cả kỳ; tháng Ra thầu không dùng để lọc.
+          <Flag size={14} className="mt-px shrink-0" /> {role === 'GĐK' ? 'Bạn xem được các khối của mình. Khối bạn sửa được hiện mọi trạng thái kể cả Bản nháp (nội dung đang lưu); khối chỉ xem hiện dữ liệu mới nhất trừ Bản nháp. ' : 'Chỉ CFO và BOD xem được cả công ty. Mỗi hồ sơ (Khối · Kỳ) chỉ hiện dữ liệu mới nhất của nó, không có Bản nháp: hồ sơ chưa gửi duyệt lần nào không hiện; hồ sơ đã duyệt đang sửa dở hiện phiên bản đã duyệt. '}Mỗi kế hoạch (Khối · Kỳ) giữ trạng thái và phiên bản riêng; các kỳ của cùng 1 khối có thể chồng nhau. Tổng chỉ gồm các dòng có tháng Ký HĐ trong khoảng đã chọn (có thể xuyên nhiều năm) — không phải mục tiêu chính thức của năm; tháng Ra thầu không dùng để lọc.
         </p>
         {invalid && <p className="mt-2 text-[12px] text-rose-600 font-semibold">{invalid}</p>}
       </Panel>
@@ -1756,7 +1893,7 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
             {list.map((x) => (
               <tr key={x.p.id} className={erp.tr}>
                 <td className={`${erp.td} font-semibold border-l-0`}>{x.p.division}</td>
-                <td className={`${erp.td} text-center`}>{periodText(x.p)}</td>
+                <td className={`${erp.td} text-center`}>{periodText(x.v.period)}</td>
                 <td className={erp.td}>
                   <Tag cls={STATUS_CLS[x.v.status]}>{`${x.v.status} — Phiên bản ${String(x.v.version).padStart(2, '0')}`}</Tag>
                 </td>
@@ -1781,229 +1918,133 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
 };
 
 // ==========================================================================
-// Màn danh sách kế hoạch mục tiêu (màn ngoài) — bấm 1 dòng để mở chi tiết
+// Tab 2: Phê duyệt (CFO / BOD) — chỉ hồ sơ chờ đúng bước của người xem
 // ==========================================================================
 const lastUpdate = (p: TargetPlan) => (p.history.length ? p.history[p.history.length - 1].at : '');
-type ListItem = { p: TargetPlan; status: TargetStatus; version: number; rows: TargetRow[]; period: Period };
-/** Dữ liệu 1 kế hoạch theo người xem: GĐK thấy bản đang lưu (kể cả Nháp); CFO / BOD thấy dữ liệu mới nhất trừ Nháp (Nháp có bản đã duyệt ⇒ bản đã duyệt + kỳ của nó). */
-const listItemOf = (p: TargetPlan, role: Role): ListItem | null => {
-  if (role === 'GĐK') return { p, status: p.status, version: p.version, rows: p.rows, period: p };
-  const v = asCompanyView(p);
-  if (!v) return null;
-  const eff = p.status === 'Bản nháp';
-  return { p, ...v, period: eff ? { from: p.effectiveFrom || p.from, to: p.effectiveTo || p.to } : p };
-};
 
-const TargetList: React.FC<{ role: Role; onOpen: (division: string, planId: string) => void; onNew: () => void; onRange: () => void }> = ({ role, onOpen, onNew, onRange }) => {
+const BodTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
   const { plans } = useBizTargets();
-  const { projects } = useBusinessProjects();
-  const thisYear = String(new Date().getFullYear());
-  const canEdit = role === 'GĐK';
-  const [division, setDivision] = useState(ALL_DIV);
-  const [status, setStatus] = useState<'ALL' | 'MINE' | TargetStatus>('ALL');
-  const [year, setYear] = useState('ALL');
-  const [q, setQ] = useState('');
-  const all = plans
-    .filter((p) => !canEdit || p.division === OWN_DIVISION)
-    .map((p) => listItemOf(p, role))
-    .filter((x): x is ListItem => !!x);
-  const years: number[] = [...new Set<number>(all.flatMap((x) => yearsOf(x.period)))].sort((a, b) => a - b);
-  const mine = all.filter((x) => canDecide(x.p.status, role));
-  const needle = q.trim().toLowerCase();
-  const list = all
-    .filter((x) => division === ALL_DIV || x.p.division === division)
-    .filter((x) => (status === 'ALL' ? true : status === 'MINE' ? canDecide(x.p.status, role) : x.status === status))
-    .filter((x) => year === 'ALL' || yearsOf(x.period).includes(+year))
-    .filter((x) => !needle || [x.p.division, x.p.author, periodText(x.period), ...x.rows.map((r) => `${r.customer} ${r.project}`)].some((v) => v.toLowerCase().includes(needle)))
-    .sort((a, b) => a.p.division.localeCompare(b.p.division) || b.period.from.localeCompare(a.period.from));
-  const shownYears: number[] = [...new Set<number>(list.flatMap((x) => yearsOf(x.period)))].sort((a, b) => a - b);
-  /** HĐ đã ký thực tế của khối trong kỳ (Danh sách dự án: ngày ký HĐ thuộc kỳ). */
-  const signedIn = (div: string, pr: Period) =>
-    projects.filter((p) => p.division === div && p.contractSigned && signedDate(p) && inRange(signedDate(p).slice(0, 7), pr.from, pr.to)).reduce((s0, p) => s0 + (signedValue(p) || 0), 0);
-  const yearVal = (rows: TargetRow[], y: number) => rows.filter((r) => r.signMonth.startsWith(`${y}-`)).reduce((s0, r) => s0 + (r.value || 0), 0);
-  const approvedOf = (p: TargetPlan) => (p.effectiveRows ? totals(p.effectiveRows).value : null);
-  // Ô tổng quan: mục tiêu năm nay (đã duyệt) và HĐ đã ký năm nay của các khối trong phạm vi
-  const divs = canEdit ? [OWN_DIVISION] : division === ALL_DIV ? DIVISIONS : [division];
-  const targetYear = divs.reduce((s0, d) => s0 + (yearTargetsOf(plans, d)[thisYear] || 0), 0);
-  const signedYear = divs.reduce((s0, d) => s0 + signedIn(d, yearRange(+thisYear)), 0);
-  const byStatus = (['Bản nháp', 'Chờ CFO duyệt', 'Chờ BOD duyệt', 'Đã duyệt', 'Từ chối', 'Đã rút'] as TargetStatus[]).map((st) => [st, all.filter((x) => x.status === st).length] as const).filter(([, n]) => n);
-  const sum = (f: (x: ListItem) => number) => list.reduce((s0, x) => s0 + f(x), 0);
-  const th = `${erp.th} border-t-0 whitespace-nowrap`;
-  return (
-    <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Kế hoạch mục tiêu" value={all.length} sub={byStatus.map(([st, n]) => `${st} ${n}`).join(' · ') || '—'} />
-        <KpiBox
-          label={canEdit ? 'Đang chờ duyệt' : `Chờ ${role} duyệt`}
-          value={<span className={(canEdit ? all.filter((x) => isPending(x.status)).length : mine.length) ? 'text-amber-600' : ''}>{canEdit ? all.filter((x) => isPending(x.status)).length : mine.length}</span>}
-          sub={canEdit ? 'Hồ sơ đã gửi, chờ CFO / BOD' : 'Bấm để lọc các kế hoạch đến lượt bạn duyệt'}
-          onClick={canEdit ? undefined : () => setStatus('MINE')}
-        />
-        <KpiBox label={`Mục tiêu năm ${thisYear} (đã duyệt)`} value={fmt(targetYear)} valueText={fmt(targetYear)} sub={`${canEdit ? `Khối ${OWN_DIVISION}` : division === ALL_DIV ? 'Cả công ty' : `Khối ${division}`} · Σ dòng Ký HĐ năm ${thisYear}`} />
-        <KpiBox
-          label={`Đã ký HĐ năm ${thisYear}`}
-          value={fmt(signedYear)}
-          valueText={fmt(signedYear)}
-          badge={targetYear ? pct(signedYear / targetYear) : undefined}
-          tone={targetYear && signedYear >= targetYear ? 'good' : 'neutral'}
-          sub="Theo Danh sách dự án · % so với mục tiêu năm đã duyệt"
-        />
-      </div>
+  const [openId, setOpenId] = useState<string | null>(null);
+  const p = plans.find((x) => x.id === openId);
+  // Lọc theo khoảng tháng Ký HĐ — mặc định KHÔNG lọc (D4, chốt 04/11): thấy mọi hồ sơ chờ mình; đặt lọc thì chỉ hồ sơ có ≥ 1 dòng trong khoảng.
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const filtered = !!(from || to);
+  const invalid = rangeError(from, to);
+  // Nguồn danh sách: hồ sơ ĐẾN LƯỢT người xem duyệt (CFO ⇒ Chờ CFO, BOD ⇒ Chờ BOD).
+  const mine = plans.filter((x) => canDecide(x.status, role));
+  const matched = invalid ? [] : mine.filter((x) => !filtered || rowsInRange(x.rows, from, to).length > 0);
+  const hiddenWaiting = mine.length - matched.length;
+  const list = [...matched].sort((a, b) => lastUpdate(b).localeCompare(lastUpdate(a)));
 
-      <Panel
-        title="Danh sách kế hoạch mục tiêu kinh doanh"
-        icon={Target}
-        noPad
-        actions={
-          <>
-            <Btn icon={Eye} className="h-7" onClick={onRange}>
-              Xem tổng hợp theo khoảng thời gian
-            </Btn>
-            {canEdit && (
-              <Btn variant="primary" icon={Plus} className="h-7" onClick={onNew} data-testid="target-new">
-                Lập kế hoạch kỳ mới
-              </Btn>
-            )}
-          </>
-        }
-        footer="Bấm vào một dòng để xem chi tiết, sửa, gửi duyệt hoặc phê duyệt. Giá trị theo năm = Σ các dòng có Ký HĐ trong năm. Đã ký = HĐ đã ký của khối có ngày ký trong kỳ (Danh sách dự án); % hoàn thành so với mục tiêu đã duyệt của kỳ. ĐVT: VNĐ."
-      >
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
-          <label className="flex items-center gap-1.5 text-slate-600">
-            Khối
-            <select value={canEdit ? OWN_DIVISION : division} disabled={canEdit} onChange={(e) => setDivision(e.target.value)} className={`${erp.input} h-7 w-36`}>
-              {!canEdit && <option value={ALL_DIV}>Tất cả</option>}
-              {(canEdit ? [OWN_DIVISION] : DIVISIONS).map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-slate-600">
-            Trạng thái
-            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={`${erp.input} h-7 w-44`} data-testid="target-status-filter">
-              <option value="ALL">Tất cả</option>
-              {!canEdit && <option value="MINE">Chờ tôi duyệt ({mine.length})</option>}
-              {(['Bản nháp', 'Chờ CFO duyệt', 'Chờ BOD duyệt', 'Đã duyệt', 'Từ chối', 'Đã rút'] as TargetStatus[])
-                .filter((st) => canEdit || st !== 'Bản nháp')
-                .map((st) => (
-                  <option key={st}>{st}</option>
-                ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-slate-600">
-            Kỳ có năm
-            <select value={year} onChange={(e) => setYear(e.target.value)} className={`${erp.input} h-7 w-28`}>
-              <option value="ALL">Tất cả</option>
-              {years.map((y) => (
-                <option key={y}>{y}</option>
-              ))}
-            </select>
-          </label>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm khối, người lập, khách hàng, dự án…" className={`${erp.input} h-7 w-64`} />
-          <span className="ml-auto text-slate-500">{list.length} kế hoạch</span>
+  if (!p)
+    return (
+      <>
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&>*]:shrink-0">
+          <RangeFilter from={from} to={to} onChange={(f, t) => (setFrom(f), setTo(t))} />
         </div>
-        <div className="overflow-x-auto">
-          <table className={erp.table} data-testid="target-list">
+        <Panel
+          title="Hồ sơ mục tiêu kinh doanh"
+          icon={ClipboardCheck}
+          noPad
+          footer={
+            <span>
+              Bấm vào một hồ sơ để xem và phê duyệt. ĐVT: VNĐ.
+              {filtered && ` Số dự án và giá trị chỉ tính các dòng có Ký HĐ trong ${rangeText(from, to)}; mở hồ sơ để xem đầy đủ.`}
+              {hiddenWaiting > 0 && <b className="text-rose-600"> Có {hiddenWaiting} hồ sơ chờ bạn duyệt nằm ngoài khoảng lọc — bấm “Xoá lọc” để xem.</b>}
+            </span>
+          }
+        >
+          <table className={erp.table}>
             <thead>
               <tr>
-                <th rowSpan={2} className={`${th} border-l-0 text-left`}>Khối</th>
-                <th rowSpan={2} className={`${th} text-center`}>Kỳ kế hoạch</th>
-                <th rowSpan={2} className={`${th} text-center`}>Số tháng</th>
-                <th rowSpan={2} className={`${th} text-left`}>Trạng thái — phiên bản</th>
-                <th rowSpan={2} className={`${th} text-center`}>Số dự án</th>
-                <th rowSpan={2} className={`${th} text-right`}>Giá trị mục tiêu</th>
-                <th rowSpan={2} className={`${th} text-right`}>% LN gộp</th>
-                <th rowSpan={2} className={`${th} text-right`}>LN gộp</th>
-                {shownYears.length > 0 && (
-                  <th colSpan={shownYears.length} className={`${th} text-center`}>
-                    Giá trị mục tiêu theo năm
-                  </th>
-                )}
-                <th rowSpan={2} className={`${th} text-right`}>Đã ký trong kỳ</th>
-                <th rowSpan={2} className={`${th} text-right`} title="Đã ký trong kỳ ÷ Giá trị mục tiêu đã duyệt của kỳ">
-                  % hoàn thành
-                </th>
-                <th rowSpan={2} className={`${th} text-left`}>Người lập</th>
-                <th rowSpan={2} className={`${th} text-left`}>Cập nhật</th>
-                <th rowSpan={2} className={`${th} border-r-0`} />
-              </tr>
-              <tr>
-                {shownYears.map((y) => (
-                  <th key={y} className={`${erp.th} text-right font-medium`}>
-                    {y}
+                {['Khối', 'Kỳ kế hoạch', 'Người lập', 'Trạng thái hồ sơ', filtered ? 'Số dự án trong kỳ' : 'Số dự án', filtered ? 'Giá trị mục tiêu trong kỳ' : 'Tổng giá trị mục tiêu', '% LN gộp', 'LN gộp', 'Cập nhật', ''].map((h, i) => (
+                  <th key={i} className={`${erp.th} text-center border-t-0 first:border-l-0 last:border-r-0`}>
+                    {h}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
+              {list.length === 0 && (
+                <tr>
+                  <td colSpan={10} className={`${erp.td} text-center text-slate-500 border-l-0 border-r-0`}>
+                    {invalid ? 'Khoảng thời gian không hợp lệ.' : role === 'GĐK' ? 'Vai trò GĐK không có hồ sơ cần duyệt — đổi sang CFO hoặc BOD để thử phê duyệt.' : 'Không có hồ sơ nào chờ bạn duyệt trong khoảng đã chọn.'}
+                  </td>
+                </tr>
+              )}
               {list.map((x) => {
-                const t = totals(x.rows);
-                const signed = signedIn(x.p.division, x.period);
-                const appr = approvedOf(x.p);
-                const done = appr ? signed / appr : null;
-                const at = lastUpdate(x.p);
-                const decide = canDecide(x.p.status, role);
+                const xr = rowsInRange(x.rows, from, to);
+                const t = totals(xr);
+                const at = lastUpdate(x);
                 return (
-                  <tr key={x.p.id} className={`${erp.tr} cursor-pointer`} onClick={() => onOpen(x.p.division, x.p.id)} data-testid={`target-row-${x.p.division}`}>
-                    <td className={`${erp.td} border-l-0 font-semibold text-[#1e3a5f]`}>{x.p.division}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>{periodText(x.period)}</td>
-                    <td className={`${erp.td} text-center`}>{periodMonths(x.period)}</td>
+                  <tr key={x.id} className={`${erp.tr} cursor-pointer`} onClick={() => setOpenId(x.id)}>
+                    <td className={`${erp.td} font-semibold border-l-0`}>{x.division}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`}>{periodText(x)}</td>
+                    <td className={erp.td}>{x.author}</td>
                     <td className={erp.td}>
-                      <Tag cls={STATUS_CLS[x.status]}>{`${x.status} — V${String(x.version).padStart(2, '0')}`}</Tag>
+                      <Tag cls={STATUS_CLS[x.status]}>{statusText(x)}</Tag>
                     </td>
-                    <td className={`${erp.td} text-center`}>{x.rows.length}</td>
-                    <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(t.value)}</td>
+                    <td className={`${erp.td} text-center`}>{xr.length}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmt(t.value)}</td>
                     <td className={`${erp.td} ${erp.num}`}>{t.value ? pct(t.rate) : '—'}</td>
-                    <td className={`${erp.td} ${erp.num} ${t.grossProfit < 0 ? 'text-rose-700' : ''}`}>{fmt(t.grossProfit)}</td>
-                    {shownYears.map((y) => (
-                      <td key={y} className={`${erp.td} ${erp.num} ${yearsOf(x.period).includes(y) ? '' : 'bg-slate-50 text-slate-300'}`}>
-                        {yearsOf(x.period).includes(y) ? fmt(yearVal(x.rows, y)) : '—'}
-                      </td>
-                    ))}
-                    <td className={`${erp.td} ${erp.num}`}>{fmt(signed)}</td>
-                    <td className={`${erp.td} ${erp.num} font-semibold ${done == null ? 'text-slate-400' : done >= 1 ? 'text-emerald-700' : 'text-amber-700'}`} title={appr != null ? `Mục tiêu đã duyệt ${fmt(appr)}` : 'Chưa có phiên bản được duyệt'}>
-                      {done == null ? '—' : pct(done)}
-                    </td>
-                    <td className={`${erp.td} whitespace-nowrap`}>{x.p.author}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmt(t.grossProfit)}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>{at ? dt(at) : '—'}</td>
-                    <td className={`${erp.td} text-center border-r-0 whitespace-nowrap`}>
-                      <span className={`underline font-semibold ${decide ? 'text-rose-600' : 'text-[#1f5fa8]'}`}>{decide ? 'Duyệt' : 'Xem'}</span>
+                    <td className={`${erp.td} text-center border-r-0`}>
+                      <span className="underline text-rose-600 font-bold">Duyệt</span>
                     </td>
                   </tr>
                 );
               })}
-              {!list.length && (
-                <tr>
-                  <td colSpan={13 + shownYears.length} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                    Không có kế hoạch nào phù hợp bộ lọc.
-                  </td>
-                </tr>
-              )}
             </tbody>
-            {list.length > 0 && (
-              <tfoot>
-                <tr className={erp.totalRow}>
-                  <td colSpan={4} className={`${erp.td} border-l-0`}>
-                    TỔNG ({list.length} kế hoạch)
-                  </td>
-                  <td className={`${erp.td} text-center`}>{sum((x) => x.rows.length)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(sum((x) => totals(x.rows).value))}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{sum((x) => totals(x.rows).value) ? pct(sum((x) => totals(x.rows).grossProfit) / sum((x) => totals(x.rows).value)) : '—'}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(sum((x) => totals(x.rows).grossProfit))}</td>
-                  {shownYears.map((y) => (
-                    <td key={y} className={`${erp.td} ${erp.num}`}>
-                      {fmt(sum((x) => (yearsOf(x.period).includes(y) ? yearVal(x.rows, y) : 0)))}
-                    </td>
-                  ))}
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(sum((x) => signedIn(x.p.division, x.period)))}</td>
-                  <td className={erp.td} />
-                  <td className={erp.td} colSpan={3} />
-                </tr>
-              </tfoot>
-            )}
           </table>
-        </div>
+        </Panel>
+      </>
+    );
+
+  const decidable = canDecide(p.status, role);
+  const stateNote = () => {
+    if (p.status === 'Đã rút') return p.withdrawReason ? ` — lý do rút: “${p.withdrawReason}”` : '';
+    if (!p.bodNote) return '';
+    // Đang chờ duyệt: ý kiến cũ còn lưu — chỉ hiện khi BOD vừa trả về CFO.
+    if (isPending(p.status) && !(p.status === 'Chờ CFO duyệt' && p.returnedByBod)) return '';
+    return ` — ý kiến ${p.decisionBy === 'CFO' ? 'CFO' : 'BOD'}: “${p.bodNote}”`;
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20 bg-white border border-slate-300 rounded-[4px] px-3 py-2">
+        <span className="flex items-center gap-3">
+          <Btn icon={ArrowLeft} className="h-8" onClick={() => setOpenId(null)}>
+            Quay lại danh sách
+          </Btn>
+          <h2 className="text-[14px] font-bold text-[#1e3a5f]">
+            {p.division} · {periodText(p)}
+          </h2>
+        </span>
+        {decidable && (
+          <span className="flex items-center gap-2">
+            <DecisionButtons plan={p} role={role} flash={flash} />
+          </span>
+        )}
+      </div>
+      <Panel title="Mục tiêu kinh doanh" icon={Target}>
+        <PlanHeader p={p} />
       </Panel>
+      <PlanSummary rows={p.rows} divisionOf={() => p.division} defaultBy="customer" />
+      <YearSplit rows={p.rows} period={p} />
+      <Panel title="Đăng ký mục tiêu theo khách hàng / dự án" icon={PenLine} noPad>
+        <RowsTable rows={p.rows} period={p} />
+      </Panel>
+      {!decidable && (
+        <Panel title="Ý kiến phê duyệt — bắt buộc nếu từ chối" icon={ClipboardCheck}>
+          <p className="text-[12.5px] text-slate-600">
+            Hồ sơ đang ở trạng thái <b>{p.status}</b>
+            {stateNote()}.
+          </p>
+        </Panel>
+      )}
+      <HistoryPanel p={p} />
     </>
   );
 };
@@ -2012,17 +2053,16 @@ const TargetList: React.FC<{ role: Role; onOpen: (division: string, planId: stri
 // Trang
 // ==========================================================================
 export const BizTargetPage: React.FC = () => {
-  // Màn ngoài = danh sách kế hoạch; bấm 1 dòng ⇒ chi tiết (lập / sửa / gửi / rút / phê duyệt); hoặc xem tổng hợp theo khoảng thời gian.
-  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'detail'; division: string; planId?: string } | { k: 'range' }>({ k: 'list' });
+  const [tab, setTab] = useState<'gdk' | 'bod'>('gdk');
   // Bản thử nghiệm (chưa có đăng nhập / phân quyền thật): chọn vai trò để thử luồng GĐK → CFO → BOD.
   const [role, setRole] = useState<Role>('GĐK');
+  const { plans } = useBizTargets();
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
     setTimeout(() => setToast(null), 2600);
   };
-  const back = () => setScreen({ k: 'list' });
-  const open = (division: string, planId: string) => setScreen({ k: 'detail', division, planId });
+  const waiting = plans.filter((p) => canDecide(p.status, role)).length;
   return (
     <ErpPage>
       {toast && (
@@ -2030,7 +2070,7 @@ export const BizTargetPage: React.FC = () => {
           {toast.kind === 'error' ? <AlertCircle size={14} className="shrink-0" /> : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />} {toast.msg}
         </div>
       )}
-      <ErpTitleBar crumbs={CRUMBS} title={screen.k === 'list' ? 'Mục tiêu kinh doanh' : screen.k === 'range' ? 'Mục tiêu kinh doanh — xem theo khoảng thời gian' : 'Mục tiêu kinh doanh — chi tiết kế hoạch'} />
+      <ErpTitleBar crumbs={CRUMBS} title="Mục tiêu kinh doanh" />
       <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-600">
         Vai trò thử nghiệm
         <Segmented
@@ -2040,16 +2080,18 @@ export const BizTargetPage: React.FC = () => {
             { key: 'BOD', label: 'BOD (duyệt bước 2)' },
           ]}
           value={role}
-          onChange={(r2) => (setRole(r2), setScreen({ k: 'list' }))}
+          onChange={(r2) => (setRole(r2), setTab(r2 === 'GĐK' ? 'gdk' : 'bod'))}
         />
       </div>
-      {screen.k === 'list' ? (
-        <TargetList role={role} onOpen={open} onNew={() => setScreen({ k: 'detail', division: OWN_DIVISION, planId: '__new__' })} onRange={() => setScreen({ k: 'range' })} />
-      ) : screen.k === 'range' ? (
-        <GdkTab key={`range-${role}`} flash={flash} role={role} init={{ mode: 'view' }} onBack={back} onOpenPlan={open} />
-      ) : (
-        <GdkTab key={`d-${screen.division}-${screen.planId}-${role}`} flash={flash} role={role} init={{ mode: 'edit', division: screen.division, planId: screen.planId }} onBack={back} onOpenPlan={open} />
-      )}
+      <FolderTabs
+        tabs={[
+          { key: 'gdk', label: 'GĐK lập mục tiêu', icon: PenLine },
+          { key: 'bod', label: `Phê duyệt${waiting ? ` (${waiting})` : ''}`, icon: ClipboardCheck },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === 'gdk' ? <GdkTab key={role} flash={flash} role={role} /> : <BodTab flash={flash} role={role} />}
     </ErpPage>
   );
 };

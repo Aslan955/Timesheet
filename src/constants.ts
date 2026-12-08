@@ -43,6 +43,11 @@ import {
   CalendarDays,
   Gift,
   ShieldCheck,
+  FolderKanban,
+  Search as SearchIcon,
+  GitCompare,
+  ListOrdered as ListOrderedIcon,
+  SquareKanban,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -61,12 +66,12 @@ export const PM_VISIBLE_SCREENS = [
   'Báo cáo hiệu quả dự án',
   'Lập kế hoạch khối',
   'Công nợ phải thu',
+  'Công nợ phải trả',
   'Dòng tiền',
   'Nhật ký dự án',
 ];
 /** Các màn bổ sung của Project Management (đang là khung trống). */
 export const PM_PLACEHOLDER_SCREENS: Record<string, string> = {
-  'Công nợ phải thu': 'Công nợ phải thu',
   'Dòng tiền': 'Dòng tiền',
   'Nhật ký dự án': 'Nhật ký dự án',
 };
@@ -140,6 +145,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'PM · Tổng quan', label: 'Tổng quan', icon: PieChart },
       { title: 'Mục tiêu kinh doanh', icon: Award },
       { title: 'Công nợ phải thu', icon: Wallet },
+      { title: 'Công nợ phải trả', icon: Wallet },
       { title: 'Dòng tiền', icon: BarChart3 },
       { title: 'Nhật ký dự án', icon: FileText },
       { title: 'Work Order', icon: ClipboardList },
@@ -159,6 +165,21 @@ export const NAVIGATION: NavItem[] = [
     title: 'Quản lý dự án',
     icon: Layers,
     children: [{ title: 'QLDA · Dự án', label: 'Dự án', icon: Briefcase }],
+  },
+  {
+    // iMIS Work — phân hệ Quản lý công việc thay Jira (MVP theo Master plan iMIS Work)
+    title: 'iMIS Work',
+    label: 'iMIS Work · Quản lý công việc',
+    icon: FolderKanban,
+    children: [
+      { title: 'Work · Việc của tôi', label: 'Việc của tôi', icon: Inbox },
+      { title: 'Work · Backlog', label: 'Backlog', icon: ListOrderedIcon },
+      { title: 'Work · Board', label: 'Board (Scrum / Kanban)', icon: SquareKanban },
+      { title: 'Work · Dự án & Board', label: 'Dự án & Board', icon: FolderKanban },
+      { title: 'Work · Tìm kiếm issue', label: 'Tìm kiếm issue', icon: SearchIcon },
+      { title: 'Work · Timesheet', label: 'Timesheet (thay Tempo)', icon: Clock },
+      { title: 'Work · So sánh Jira', label: 'So sánh với Jira', icon: GitCompare },
+    ],
   },
   {
     // Phân hệ Quy trình: Kế toán / Admin thiết lập quy trình phê duyệt (thanh toán, tạm ứng, phê duyệt dự án…)

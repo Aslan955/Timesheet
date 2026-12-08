@@ -2,11 +2,11 @@
  * PayRoll › Payroll (/Payroll) — mô phỏng ĐÚNG logic code hiện tại (nhánh plan/qa-ba-docs, 17/11/2026).
  * Nguồn: SalaryService.cs (SS), SalaryApprovalService.cs (SAS), MailService.cs (MS), Components/Salary/*.
  * Không đề xuất, không sửa bất thường — tái hiện nguyên hành vi. NGOẠI TRỪ onsite (ĐỀ XUẤT luồng mới):
- *  PC onsite lấy số các dòng đã chốt ở PayRoll › Báo cáo Onsite (Phụ lục 03, kho src/onsite/*) — HR bấm Chốt là vào ngay;
- *  Payroll không tự tính / gắn đơn. Duyệt kỳ lương ⇒ tháng onsite đó khoá, dòng chưa chốt chuyển sang kỳ sau.
+ *  PC onsite lấy số các dòng đã chốt ở PayRoll › Báo cáo Onsite (Phụ lục 03, kho src/onsite/*) tại thời điểm tính;
+ *  Payroll không tự tính / gắn đơn, không khoá onsite. Duyệt kỳ khi còn đơn chưa chốt ⇒ chỉ cảnh báo.
  * NV onsite ↔ NV payroll map theo mã NV (EMPLOYEES.code = UserProfile.StaffId). Tên người, email, ngân hàng là giả.
  */
-import { ClosingLine, EMPLOYEES, INIT_CLOSINGS, OnsiteClosing, closingIdOf, payrollFromClosing } from '../../onsite/onsiteData';
+import { ClosingLine, EMPLOYEES, INIT_CLOSINGS, OnsiteClosing, closingIdOf, onsiteMonthClosed, payrollFromClosing } from '../../onsite/onsiteData';
 
 // ═════════════════════════════ Số thập phân chính xác (thay cho decimal C#) ═════════════════════════════
 /** Số thập phân cố định 20 chữ số lẻ trên BigInt — đủ để làm tròn giống decimal C# (28 chữ số có nghĩa). */
@@ -306,10 +306,12 @@ export interface Salary {
   /** ĐỀ XUẤT: 6 trường onsite chép từ dòng kỳ chốt (ClosingLine) — số cuối, không tự tính. */
   OnsiteDays: number; // số ngày được hưởng tiền (gồm bổ sung tháng trước)
   OnsiteShiftsWithCoef1: number; // = units — "Ngày công onsite được hưởng"
-  OnsiteAllowance: number; // = amount (đã gồm bổ sung tháng trước)
+  OnsiteAllowance: number; // = amount (đã gồm bổ sung tháng trước, trừ truy thu — có thể âm)
   OnsiteUnitsLT30: number;
   OnsiteUnitsGE30: number;
   OnsiteCarryAmount: number;
+  /** ĐỀ XUẤT (D-46): truy thu tháng trước — số âm, đã trừ trong OnsiteAllowance. */
+  OnsiteClawAmount: number;
   DeviceAllowance: number;
   ParkingAllowance: number;
   OtherAllowances: number;
@@ -473,7 +475,7 @@ export const emptySalary = (): Salary => ({
   SalaryLevel: 0, BasicSalary: 0, LunchAllowance: 0, FuelAllowance: 0, PhoneAllowance: 0, HousingAllowance: 0, PerformanceBonusEstimated: 0,
   SalaryLevel2: 0, BasicSalary2: 0, LunchAllowance2: 0, FuelAllowance2: 0, PhoneAllowance2: 0, HousingAllowance2: 0, PerformanceBonusEstimated2: 0,
   SalaryBased1: 0, SalaryBased2: 0, WorkDaysInMonth: 0, WorkDaysType1: 0, WorkDaysType2: 0, TotalWorkDays: 0, SalaryBasedOnWorkDays: 0,
-  OvertimeHours: 0, OvertimePay: 0, OvertimePayPackage: 0, OnsiteDays: 0, OnsiteShiftsWithCoef1: 0, OnsiteAllowance: 0, OnsiteUnitsLT30: 0, OnsiteUnitsGE30: 0, OnsiteCarryAmount: 0,
+  OvertimeHours: 0, OvertimePay: 0, OvertimePayPackage: 0, OnsiteDays: 0, OnsiteShiftsWithCoef1: 0, OnsiteAllowance: 0, OnsiteUnitsLT30: 0, OnsiteUnitsGE30: 0, OnsiteCarryAmount: 0, OnsiteClawAmount: 0,
   DeviceAllowance: 0, ParkingAllowance: 0, OtherAllowances: 0, BusinessTripAllowance: 0, ProjectBonus: 0, BusinessBonus: 0, ReferralBonus: 0, TaxAdjustment: 0,
   OtherBonuses: 0, HolidayBonus: 0, BackPay: 0, AnnualLeavePay: 0, TotalIncome: 0, SocialInsurance: 0, TradeUnionFee: 0, DependentsCount: 0,
   TaxExemptIncome: 0, TaxingLunch: 0, TaxableIncome: 0, TaxCalculatedIncome: 0, PersonalIncomeTax: 0, NonTaxDeductions: 0, OtherDeductions: 0,
@@ -597,11 +599,31 @@ export interface OnsiteSourceInfo {
   /** Số người / tiền của các dòng đã chốt ở Báo cáo Onsite. */
   lines: number;
   total: number;
+  /** Số đơn HOD đã duyệt còn chốt được vào tháng này nhưng chưa chốt. */
+  unclosed: number;
+  /** Báo cáo Onsite tháng này đã bấm "Chốt kỳ tháng". */
+  locked: boolean;
 }
+/** Dòng onsite đã chốt của người không có trong bảng lương kỳ (đã nghỉ việc / chưa vào làm) — tiền không vào lương: dương ⇒ HCNS trả ngoài, âm (truy thu) ⇒ HCNS thu ngoài (D-55). */
+export function onsiteWithoutPayroll(db: SalaryDb, closings: OnsiteClosing[], y: number, m: number): { code: string; name: string; amount: number; resignedAt: string | null }[] {
+  const cand = new Set(salaryCandidates(db, y, m).map((u) => u.Id));
+  const { byUser } = mapClosingLines(db.users, payrollFromClosing(closings, y, m).lines);
+  return [...byUser.entries()].filter(([uid, l]) => !cand.has(uid) && l.amount !== 0).map(([uid, l]) => {
+    const u = db.users.find((x) => x.Id === uid)!;
+    return { code: u.StaffId || '', name: u.FullName, amount: l.amount, resignedAt: u.ResignationDate };
+  });
+}
+/** Cảnh báo khi DUYỆT kỳ lương mà Báo cáo Onsite cùng tháng chưa chốt kỳ (duyệt vẫn cho; khoá thì chặn — xem MSG.OnsiteNotClosed). */
+export function onsiteNotClosedWarn(ctx: { closings?: OnsiteClosing[] }, y: number, m: number): string {
+  return onsiteMonthClosed(closingsOf(ctx), y, m) ? '' : `⚠ Báo cáo Onsite ${pad(m)}/${y} chưa Chốt kỳ — quy trình là chốt onsite trước khi duyệt bảng lương; chưa chốt kỳ onsite thì không Khoá được kỳ lương. `;
+}
+/** ĐỀ XUẤT: chặn Khoá kỳ lương khi Báo cáo Onsite cùng tháng chưa chốt kỳ (tránh kẹt chuỗi chốt kỳ onsite). */
+export const onsiteLockBlock = (ctx: { closings?: OnsiteClosing[] }, y: number, m: number) =>
+  onsiteMonthClosed(closingsOf(ctx), y, m) ? null : `Báo cáo Onsite ${pad(m)}/${y} chưa Chốt kỳ — chốt kỳ onsite trước khi khoá bảng lương.`;
 /** Số onsite đã chốt của tháng (y, m) — hiển thị trên trang Detail. */
 export function onsiteSourceInfo(closings: OnsiteClosing[], y: number, m: number): OnsiteSourceInfo {
-  const { lines } = payrollFromClosing(closings, y, m);
-  return { closingId: closingIdOf(y, m), lines: lines.length, total: lines.reduce((t, l) => t + l.amount, 0) };
+  const { closing, lines } = payrollFromClosing(closings, y, m);
+  return { closingId: closingIdOf(y, m), lines: lines.length, total: lines.reduce((t, l) => t + l.amount, 0), unclosed: closing?.unclosedRecs ?? 0, locked: !!closing?.locked };
 }
 
 /** Ứng viên lương (QuerySalaryCandidates, SS:689-717). */
@@ -777,6 +799,7 @@ export function calcPeriod(db: SalaryDb, year: number, month: number, now: strin
     s.OnsiteUnitsLT30 = os?.unitsLT30 ?? 0;
     s.OnsiteUnitsGE30 = os?.unitsGE30 ?? 0;
     s.OnsiteCarryAmount = os?.carryAmount ?? 0;
+    s.OnsiteClawAmount = os?.clawAmount ?? 0;
     // B13
     recalculateSalary(s);
     // B14
@@ -842,6 +865,9 @@ export function createSalaryRecords(
   }
   const useFilter = !!listEmployee && listEmployee.length > 0 && (isReCollect || isSendMail);
   const { rows, mailRows, blocked, onsiteUnmapped } = calcPeriod(db, year, month, ctx.now, closingFor(ctx, year, month), useFilter ? listEmployee : null, isReCollect);
+  const noRow = onsiteWithoutPayroll(db, closingsOf(ctx), year, month);
+  if (noRow.length && (isApprove || isReCollect))
+    pushLog(db, ctx.now, `WARN onsite ${mStr}: ${noRow.length} người có onsite đã chốt nhưng không có trong bảng lương kỳ (đã nghỉ việc) — HCNS trả / thu ngoài: ${noRow.map((x) => `${x.code} ${x.amount.toLocaleString('vi-VN')} đ${x.amount < 0 ? ' (truy thu)' : ''}`).join(', ')}`);
   if (onsiteUnmapped.length && (isApprove || isReCollect))
     pushLog(db, ctx.now, `WARN onsite ${mStr}: ${onsiteUnmapped.length} dòng kỳ chốt không khớp mã NV payroll: ${onsiteUnmapped.map((l) => onsiteStaffIdOf(l.employeeId) ?? l.employeeId).join(', ')}`);
   if (blocked.length) pushLog(db, ctx.now, `WARN CreateSalaryRecordsAsync ${mStr}: bỏ qua ${blocked.length} nhân viên thiếu Mã NV/Khối: ${blocked.map((u) => u.FullName).join(', ')}`);
@@ -962,6 +988,8 @@ export function svcLock(db0: SalaryDb, ctx: Ctx, id: number): { db: SalaryDb; au
   ensureCanManage(ctx.profile);
   const e0 = db0.periods.find((x) => x.Id === id && !x.IsDeleted);
   if (!e0) return { db: db0, succeeded: false, message: MSG.PeriodNotFound, autoRejected: [] };
+  const ob = onsiteLockBlock(ctx, e0.Year, e0.Month);
+  if (ob) return { db: db0, succeeded: false, message: ob, autoRejected: [] };
   const db = clone(db0);
   const e = db.periods.find((x) => x.Id === id)!;
   e.IsLocked = true;
@@ -1069,11 +1097,15 @@ export interface DetailState {
   crash: string | null;
   /** ĐỀ XUẤT: tình trạng kỳ chốt Báo cáo Onsite cùng tháng. */
   onsite: OnsiteSourceInfo;
+  /** ĐỀ XUẤT: người có onsite đã chốt nhưng không có dòng lương kỳ này (đã nghỉ việc). */
+  onsiteNoPayroll: { code: string; name: string; amount: number; resignedAt: string | null }[];
+  /** ĐỀ XUẤT: kỳ đã duyệt mà tổng Tiền onsite đã lưu ≠ số đang chốt ở Báo cáo Onsite (chốt / bỏ chốt sau khi duyệt) — null khi khớp / không so được. */
+  onsiteDrift: { saved: number; closing: number } | null;
 }
 /** Trang B nạp dữ liệu (SSL:546-619). */
 export function loadDetail(db: SalaryDb, ctx: Ctx, year: number, month: number): DetailState {
   const per = getByPeriod(db, ctx, year, month);
-  const st: DetailState = { hasPeriod: !!per, status: per?.StatusId ?? null, isLocked: per ? per.IsLocked : true, periodId: per?.Id ?? null, source: 'none', rows: [], issues: [], crash: null, onsite: onsiteSourceInfo(closingsOf(ctx), year, month) };
+  const st: DetailState = { hasPeriod: !!per, status: per?.StatusId ?? null, isLocked: per ? per.IsLocked : true, periodId: per?.Id ?? null, source: 'none', rows: [], issues: [], crash: null, onsite: onsiteSourceInfo(closingsOf(ctx), year, month), onsiteNoPayroll: [], onsiteDrift: null };
   if (!uiFlags(ctx.profile).canRead) return st;
   try {
     if (!per || per.StatusId === PAY_APPROVED) {
@@ -1086,6 +1118,14 @@ export function loadDetail(db: SalaryDb, ctx: Ctx, year: number, month: number):
     }
   } catch (err) {
     st.crash = (err as Error).message;
+  }
+  if (uiFlags(ctx.profile).viewAll) {
+    st.onsiteNoPayroll = onsiteWithoutPayroll(db, closingsOf(ctx), year, month);
+    if (st.source === 'saved' && st.rows.length) {
+      const saved = st.rows.reduce((t, r) => t + r.OnsiteAllowance, 0);
+      const live = st.onsite.total - st.onsiteNoPayroll.reduce((t, x) => t + x.amount, 0);
+      if (saved !== live) st.onsiteDrift = { saved, closing: live };
+    }
   }
   st.issues = salaryDataIssues(db, ctx, year, month);
   return st;
@@ -1195,6 +1235,11 @@ export function uiApprove(db: SalaryDb, ctx: Ctx, id: number, _note: string): Ou
   try {
     const r = svcApprove(db, ctx, id);
     if (!r.ok) return { db, toast: { type: 'error', text: 'Approve Salary failed!' }, done: false };
+    const p = db.periods.find((x) => x.Id === id);
+    const os = p ? onsiteSourceInfo(closingsOf(ctx), p.Year, p.Month) : null;
+    // ĐỀ XUẤT: onsite chưa chốt kỳ / còn đơn chưa chốt ⇒ vẫn duyệt, chỉ cảnh báo
+    const warn = [os && !os.locked ? `Báo cáo Onsite ${periodLabel(p!.Year, p!.Month)} chưa Chốt kỳ` : '', os?.unclosed ? `còn ${os.unclosed} đơn onsite HOD đã duyệt chưa chốt — chưa vào lương kỳ này` : ''].filter(Boolean);
+    if (warn.length) return { db: r.db, toast: { type: 'warning', text: `Approve Salary successfully! Lưu ý: ${warn.join('; ')}.` }, done: true };
     return { db: r.db, toast: { type: 'success', text: 'Approve Salary successfully!' }, done: true };
   } catch (e) {
     return errOut(db, e);
@@ -1212,7 +1257,8 @@ export function uiReject(db: SalaryDb, ctx: Ctx, id: number, note: string): Outc
 export function uiLock(db: SalaryDb, ctx: Ctx, id: number): Outcome {
   try {
     const r = svcLock(db, ctx, id);
-    return r.succeeded ? { db: r.db, toast: { type: 'success', text: 'Lock successfully!' }, done: true } : { db, toast: { type: 'error', text: r.message }, done: false };
+    if (!r.succeeded) return { db, toast: { type: 'error', text: r.message }, done: false };
+    return { db: r.db, toast: { type: 'success', text: 'Lock successfully!' }, done: true };
   } catch (e) {
     return errOut(db, e);
   }

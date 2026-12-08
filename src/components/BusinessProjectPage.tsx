@@ -64,6 +64,7 @@ import {
   BizStatus,
   BIZ_STATUSES,
   bizStatusLabel,
+  CLOSE_OUTSOURCE_TIP,
   mainCodesClosed,
   inWarrantyPhase,
   codeRecordStatus,
@@ -471,7 +472,7 @@ const closeAction = (p: BizProject, role: BizRole): { label: string; strong?: bo
     if (canDecideClose(p, role)) return { label: 'Duyệt đóng', strong: true, tip: 'Xem bảng tổng kết và duyệt / từ chối đóng dự án' };
     if (isClosePending(p)) return { label: 'Xem tổng kết', tip: closeStateLabel(p.closeRequest) };
     if (canRequestClose(role))
-      return pendingOutsource(p).length ? { label: 'Đóng dự án', locked: 'Còn mã outsource chờ GĐ khối duyệt' } : { label: 'Đóng dự án', tip: 'Xem bảng tổng kết lãi / lỗ rồi gửi yêu cầu đóng' };
+      return pendingOutsource(p).length ? { label: 'Đóng dự án', locked: CLOSE_OUTSOURCE_TIP } : { label: 'Đóng dự án', tip: 'Xem bảng tổng kết lãi / lỗ rồi gửi yêu cầu đóng' };
     return null;
   }
   if (p.status === 'Kết thúc' || p.status === 'Bảo hành') return { label: 'Tổng kết', tip: 'Báo cáo tổng kết dự án' };
@@ -1570,7 +1571,7 @@ const WarrantyCell: React.FC<{ project: BizProject; role: BizRole; actor: string
   const code = warrantyCodeOf(p.masterCode);
   const hint = (t: string) => <span className="text-slate-400 italic text-[12.5px]">{t}</span>;
   if (!p.masterCode) return hint('Tạo sau khi được cấp mã');
-  if (!issued && !pending && !canRequestWarranty(p)) return hint('Chỉ tạo sau khi Kết thúc dự án');
+  if (!issued && !pending && !canRequestWarranty(p)) return hint('Chỉ tạo sau khi dự án Đóng');
   const canTick = canManageSubCodes(role) && !issued && !pending;
   const gdk = role === 'GĐK';
   const confirm = (pm: string) => {
@@ -1774,7 +1775,7 @@ const StepActionBar: React.FC<{
   let action: React.ReactNode = null;
   let waitingFor = '';
   // Đã chốt 04/11: còn mã outsource chờ duyệt ⇒ chưa kết thúc được.
-  const finishBlock = pendingOutsource(p).length ? 'Còn mã outsource chờ HOD duyệt — duyệt / từ chối trước khi đóng dự án' : undefined;
+  const finishBlock = pendingOutsource(p).length ? CLOSE_OUTSOURCE_TIP : undefined; // E-004 — nút mờ, không mở P-08 (D-22)
   // Đóng dự án: AM / GĐKD / GĐ khối mở bảng tổng kết rồi gửi yêu cầu (GĐ khối → Kế toán → BOD).
   const finishBtn = canRequestClose(role) ? (
     <Btn icon={Flag} onClick={onCloseReport} disabled={!!finishBlock} title={finishBlock || 'Xem bảng tổng kết lãi / lỗ và gửi yêu cầu đóng dự án'} data-testid="close-request-btn">
@@ -1846,6 +1847,19 @@ const StepActionBar: React.FC<{
         </>
       );
     } else waitingFor = wb ? 'người lập PAKD bảo hành' : `người lập PAKD (hạn ${dmy(p.pakdDeadline || '')})`;
+    // Bảo hành: nút "Tổng kết dự án" mở P-08 chế độ xem — số chốt lần đóng gần nhất (D-17, FR-004 (f))
+    if (wb) {
+      const reportBtn = (
+        <Btn icon={FileSpreadsheet} onClick={onCloseReport} title="Báo cáo tổng kết Kế hoạch – Thực tế" data-testid="warranty-report-btn">
+          Tổng kết dự án
+        </Btn>
+      );
+      action = action ? <span className="flex gap-2">{action}{reportBtn}</span> : reportBtn;
+      if (!text) {
+        text = <>{head}đang chờ <b>{waitingFor}</b>.{codeNote}</>;
+        waitingFor = '';
+      }
+    }
   } else if (p.status === 'Đang thực hiện' && isClosePending(p)) {
     const c = p.closeRequest!;
     const who = `${c.requestedBy} · ${dmy(c.requestedAt)}`;
@@ -2773,7 +2787,7 @@ const ProjectForm: React.FC<{
               label: 'Mã bảo hành',
               value: (
                 <span className="text-slate-400 italic text-[12.5px]">
-                  {isEdit ? `${warrantyText(initial!)} — tạo ở khối Mã dự án (chỉ khi dự án Đóng)` : 'Tạo sau khi Kết thúc dự án'}
+                  {isEdit ? `${warrantyText(initial!)} — tạo ở khối Mã dự án (chỉ khi dự án Đóng)` : 'Tạo sau khi dự án Đóng'}
                 </span>
               ),
             },

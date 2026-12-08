@@ -593,7 +593,7 @@ const MailEditor: React.FC<{ kind: MailKind; toast: (m: string) => void }> = ({ 
                           <span className="font-semibold">{e.name}</span>
                         </span>
                       </td>
-                      <td className={erp.td}>{e.email}</td>
+                      <td className={erp.td}>{e.email || <Tag cls={TAG.amber}>{tr('Thiếu email · ghi log Lỗi', 'No email · logged as Failed')}</Tag>}</td>
                       <td className={erp.td}>{fillTemplate(draft.subject, e)}</td>
                       <td className={erp.td}>{photoNote(e)}</td>
                     </tr>
@@ -608,12 +608,23 @@ const MailEditor: React.FC<{ kind: MailKind; toast: (m: string) => void }> = ({ 
             <div>
               •{' '}
               {tr(
-                `Chỉ gửi CBNV đang làm việc, có email nội bộ; mỗi người nhận 1 lần (${kind === 'birthday' ? 'mỗi năm' : 'duy nhất'}) — không gửi trùng.`,
-                `Only active employees with an internal email; each person receives it ${kind === 'birthday' ? 'once a year' : 'only once'} — no duplicates.`,
+                `Chỉ gửi CBNV đang làm việc, có email nội bộ; mỗi người nhận 1 lần (${kind === 'birthday' ? 'mỗi năm' : 'mỗi ngày onboard'}) — không gửi trùng.`,
+                `Only active employees with an internal email; each person receives it ${kind === 'birthday' ? 'once a year' : 'once per onboard date'} — no duplicates.`,
               )}
             </div>
-            {kind === 'birthday' ? <div>• {tr('Sinh nhật 29/02: năm không nhuận gửi vào 28/02.', 'Birthday on 29/02: sent on 28/02 in non-leap years.')}</div> : <div>• {tr('Cancel Onboard thì không gửi; đổi ngày onboard trên Employee thì lịch gửi tự dời theo.', 'Not sent on Cancel Onboard; changing the onboard date in Employee reschedules the email automatically.')}</div>}
-            {/* đồng bộ code iMIS 05/11 — retry 10/20/30 phút chỉ có ở mail sinh nhật; Welcome chỉ gửi lại thủ công */}
+            {kind === 'birthday' ? (
+              <div>• {tr('Sinh nhật 29/02: năm không nhuận gửi vào 28/02.', 'Birthday on 29/02: sent on 28/02 in non-leap years.')}</div>
+            ) : (
+              <>
+                {/* Q&A #25–#43 (26/11) */}
+                <div>• {tr('Gồm thực tập sinh, CTV. Cancel Onboard / nghỉ việc trước ngày onboard thì không gửi.', 'Includes interns and contractors. Not sent on Cancel Onboard or resignation before the onboard date.')}</div>
+                <div>• {tr('Đổi ngày onboard trên Employee trước khi gửi thì lịch gửi tự dời theo; đã gửi rồi thì không gửi lại. Nghỉ rồi quay lại (ngày onboard mới) thì nhận lại.', 'Changing the onboard date in Employee before sending reschedules the email; once sent it is not resent. Rehires (new onboard date) receive it again.')}</div>
+                <div>• {tr('Thiếu email công ty lúc gửi: không gửi, ghi log Lỗi “Thiếu email công ty” để MarCom Gửi lại khi đã có email.', 'No company email at send time: not sent, logged as Failed “No company email” so MarCom can resend once the email exists.')}</div>
+                <div>• {tr('Không CC. Người gửi giống mail sinh nhật. Một mẫu duy nhất — muốn song ngữ thì MarCom viết cả hai trong nội dung.', 'No CC. Same sender as the birthday email. One template — for bilingual content MarCom writes both languages in the body.')}</div>
+                <div>• {tr('Mail “[WELCOME ONBOARD]” cũ của HCNS (08:00, theo Yêu cầu onboarding đã duyệt) vẫn gửi song song.', 'HR’s legacy “[WELCOME ONBOARD]” email (08:00, from approved onboarding requests) is still sent in parallel.')}</div>
+              </>
+            )}
+            {/* đồng bộ code iMIS 05/11 + Q&A #29 — retry 10/20/30 phút chỉ có ở mail sinh nhật; Welcome chỉ gửi lại thủ công */}
             <div>
               •{' '}
               {kind === 'birthday'
@@ -1435,8 +1446,11 @@ const MailLogs: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                       className="h-7"
                       icon={Send}
                       onClick={() => {
-                        resend(l.id);
-                        toast(tr(`Đã gửi lại mail cho ${l.employeeName}`, `Email resent to ${l.employeeName}`));
+                        toast(
+                          resend(l.id)
+                            ? tr(`Đã gửi lại mail cho ${l.employeeName}`, `Email resent to ${l.employeeName}`)
+                            : tr(`${l.employeeName} vẫn chưa có email công ty trên Employee — chưa gửi được`, `${l.employeeName} still has no company email in Employee — not sent`),
+                        );
                       }}
                     >
                       {tr('Gửi lại', 'Resend')}

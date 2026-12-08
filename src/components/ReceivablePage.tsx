@@ -1,0 +1,1188 @@
+/**
+ * ReceivablePage — "Công nợ phải thu" (module Quản trị dự án & Tài chính), dựng theo file mẫu To Nam 2.xlsx (sheet "Phải thu").
+ *
+ * 2 màn:
+ *  1. Tổng hợp công nợ (mở từ menu): bảng đúng các cột của file Excel — Khối · Mã dự án · Tên dự án · Nội dung · Ngày hóa đơn
+ *     · Số hóa đơn · Loại tiền · Số tiền nguyên tệ · Tỷ giá · Doanh thu · Thuế · Tiền thuế · Tổng cộng · Đã TT · Còn phải TT · Hạn thanh toán theo quy định
+ *     · Ngày thanh toán thực tế · Số ngày chậm so với quy định · Ghi chú; dòng Tổng; phễu lọc từng cột; tìm kiếm; Xuất Excel;
+ *     Import dữ liệu cũ từ Excel (ReceivableImportModal).
+ *     Số ngày chậm = Ngày TT thực tế − Hạn TT; chưa thu đủ ⇒ đếm đến hôm nay (bộ đếm tăng mỗi ngày, đỏ khi quá hạn; chưa đến hạn ⇒ "còn n ngày").
+ *     Mỗi dòng: [Thu tiền] [Điều chỉnh lịch thanh toán]; bấm dòng ⇒ chi tiết.
+ *  2. Tạo công nợ / Chi tiết công nợ: nhập Mã dự án ⇒ tự lấy Tên dự án, Khối, Khách hàng, AM, Giám đốc khối (Danh sách dự án); Doanh thu = nguyên tệ × tỷ giá
+ *     (VND ⇒ tỷ giá 1); Thuế: Không chịu thuế / 0% / 8% / 10%; Tổng cộng = Doanh thu + Tiền thuế (số khách phải trả, Còn phải TT tính theo số này). Chi tiết có danh sách các lần thu và lịch sử (tạo, sửa, thu tiền, điều chỉnh lịch TT kèm lý do).
+ * ĐVT: VNĐ. Dữ liệu mẫu giả lập.
+ */
+import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { AlertCircle, BellRing, BookOpen, CalendarClock, Eye, CheckCircle2, Download, FileText, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { useBusinessProjects } from '../business/BusinessProjectContext';
+import {
+  Currency,
+  CurrencyDef,
+  currencyError,
+  Receivable,
+  actualPayDate,
+  revenueOf,
+  sourceOf,
+  needsInfo,
+  taxOf,
+  totalOf,
+  VAT_OPTIONS,
+  VatRate,
+  vatLabel,
+  lateInfo,
+  creditOf,
+  paidOf,
+  remainingOf,
+  stateOf,
+  todayIso,
+  useReceivables,
+} from '../business/ReceivableContext';
+import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
+import { ReceivableImportModal } from './ReceivableImportModal';
+import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
+import { RecMailHistory, ReminderScreen, RULE_CLS, ViewerSelect } from './ReceivableReminderPage';
+import { ROLE_SHORT, RULE_KEYS, RULE_LABEL, RemindRole, groupOf, matchRule, rolesIn } from '../business/receivableReminder';
+
+const USER = 'Kế toán công nợ';
+const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
+/** Cột ghim bên phải: viền + bóng bên trái để tách khỏi phần cuộn. */
+const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
+const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
+const fmtFx = (v: number, c: Currency) => (c === 'VND' || c === 'JPY' || c === 'KRW' ? fmt(v) : (v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '');
+/** Tên gọi công nợ: "hóa đơn 0000214" · dự thu / chưa có số HĐ ⇒ theo mã dự án + ngày. */
+const invName = (r: Pick<Receivable, 'invoiceNo' | 'forecast' | 'projectCode' | 'invoiceDate'>) =>
+  r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.forecast ? 'dự thu' : 'công nợ'} ${r.projectCode} · ${dmy(r.invoiceDate)}`;
+const dt = (iso: string) => {
+  const d = new Date(iso);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+/** "1,234,567.5" / "1.234.567" / "1234567" ⇒ số; rỗng / sai ⇒ null. */
+const parseNum = (s: string): number | null => {
+  const t = s.replace(/\s/g, '').replace(/,/g, '');
+  if (!t) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+};
+const STATE_CLS: Record<string, string> = {
+  'Đã thu đủ': 'bg-emerald-50 text-emerald-700 border-emerald-300',
+  'Thu một phần': 'bg-amber-50 text-amber-800 border-amber-300',
+  'Chưa thu': 'bg-slate-100 text-slate-600 border-slate-300',
+};
+
+type Flash = (msg: string, kind?: 'ok' | 'error') => void;
+
+/** Ô "Số ngày chậm so với quy định" — bộ đếm: đã thu đủ ⇒ số cố định; chưa thu đủ ⇒ đếm đến hôm nay. */
+const LateCell: React.FC<{ r: Receivable }> = ({ r }) => {
+  const { days, settled } = lateInfo(r);
+  if (settled)
+    return (
+      <span className={`font-semibold ${days > 0 ? 'text-rose-700' : 'text-emerald-700'}`} title={days > 0 ? `Thu đủ chậm ${days} ngày so với hạn` : days < 0 ? `Thu đủ sớm ${-days} ngày` : 'Thu đủ đúng hạn'}>
+        {days}
+      </span>
+    );
+  if (days > 0)
+    return (
+      <span className="inline-flex items-center gap-1 font-bold text-rose-700" title={`Chưa thu đủ, đã quá hạn ${days} ngày (đếm đến hôm nay)`}>
+        <CalendarClock size={12} /> {days}
+      </span>
+    );
+  return (
+    <span className="text-slate-500 text-[11.5px]" title="Chưa đến hạn thanh toán">
+      {days === 0 ? 'Đến hạn hôm nay' : `Còn ${-days} ngày`}
+    </span>
+  );
+};
+
+// ==========================================================================
+// Popup dùng chung
+// ==========================================================================
+const Modal: React.FC<{ title: string; icon: React.ElementType; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; width?: string }> = ({ title, icon: Icon, onClose, children, footer, width = 'max-w-lg' }) => (
+  <div className="fixed inset-0 z-[110] bg-slate-900/40 flex items-center justify-center p-4" onMouseDown={onClose}>
+    <div className={`bg-white rounded-[4px] shadow-xl w-full ${width} border border-slate-300`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[4px]">
+        <h3 className="text-[13px] font-bold flex items-center gap-2">
+          <Icon size={14} /> {title}
+        </h3>
+        <button onClick={onClose} className="text-white/80 hover:text-white">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="p-4 space-y-3 text-[12.5px]">{children}</div>
+      <div className="flex justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[4px]">{footer}</div>
+    </div>
+  </div>
+);
+
+const InfoLine: React.FC<{ r: Receivable }> = ({ r }) => (
+  <div className="grid grid-cols-2 gap-x-4 gap-y-1 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2 text-[12px]">
+    <span className="text-slate-500">Hóa đơn</span>
+    <span className="font-semibold">
+      {r.invoiceNo || (r.forecast ? 'Dự thu' : 'Chưa có số HĐ')} · {dmy(r.invoiceDate)}
+    </span>
+    <span className="text-slate-500">Dự án</span>
+    <span className="font-semibold truncate" title={r.projectName}>
+      {r.projectCode} — {r.projectName}
+    </span>
+    <span className="text-slate-500">Tổng cộng (gồm thuế)</span>
+    <span className="font-semibold tabular-nums">
+      {fmt(totalOf(r))} <span className="font-normal text-slate-500">= {fmt(revenueOf(r))} + thuế {vatLabel(r.vat)}</span>
+    </span>
+    <span className="text-slate-500">Đã TT / Còn phải TT</span>
+    <span className="font-semibold tabular-nums">
+      {fmt(paidOf(r))} / <span className="text-rose-700">{fmt(remainingOf(r))}</span>
+    </span>
+    <span className="text-slate-500">Hạn thanh toán</span>
+    <span className="font-semibold">{dmy(r.dueDate)}</span>
+  </div>
+);
+
+/** Ô số có đơn vị gắn bên phải (USD, VNĐ / USD…). */
+const AddonInput: React.FC<{ value: string; onChange?: (v: string) => void; onBlur?: () => void; unit: string; testid?: string; placeholder?: string; readOnly?: boolean }> = ({ value, onChange, onBlur, unit, testid, placeholder, readOnly }) => (
+  <span className={`flex h-8 items-stretch rounded-[3px] border border-slate-300 overflow-hidden ${readOnly ? 'bg-slate-100' : 'bg-white focus-within:border-[#1f5fa8] focus-within:ring-2 focus-within:ring-[#1f5fa8]/15'}`}>
+    <input
+      value={value}
+      readOnly={readOnly}
+      tabIndex={readOnly ? -1 : undefined}
+      onChange={(e) => onChange?.(e.target.value)}
+      onBlur={onBlur}
+      placeholder={placeholder}
+      className={`min-w-0 flex-1 bg-transparent px-2 text-right text-[13px] tabular-nums outline-none ${readOnly ? 'font-semibold text-slate-800 cursor-default' : 'text-slate-800'}`}
+      data-testid={testid}
+    />
+    <span className="flex w-[88px] shrink-0 items-center justify-center border-l border-slate-300 bg-slate-50 px-2 text-[12px] font-semibold text-slate-500">{unit}</span>
+  </span>
+);
+
+/** Popup "Thu tiền": ngày thu, loại tiền khách trả + số nguyên tệ × tỷ giá ngày thu = số VNĐ quy đổi (≤ còn phải TT), ghi chú. Thu nhiều lần.
+ *  Thu đúng loại ngoại tệ của hóa đơn: trừ công nợ theo tỷ giá hóa đơn, phần lệch do tỷ giá ngày thu ghi là "Chênh lệch tỷ giá". */
+const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash }> = ({ r, onClose, flash }) => {
+  const { collect, currencies } = useReceivables();
+  const rem = remainingOf(r);
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const fx2 = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const isSameFx = (c: Currency) => c !== 'VND' && c === r.currency && r.rate > 0;
+  const remFxOf = (c: Currency) => (isSameFx(c) ? r2(rem / r.rate) : 0);
+  const init = (c: Currency) => {
+    if (c === 'VND') return { fx: fmt(rem), rate: '1' };
+    const ref = currencies.find((x) => x.code === c)?.refRate || (isSameFx(c) ? r.rate : 0);
+    return { fx: isSameFx(c) ? fx2(remFxOf(c)) : ref ? fx2(r2(rem / ref)) : '', rate: ref ? fx2(ref) : '' };
+  };
+  const [date, setDate] = useState(todayIso());
+  const [cur, setCur] = useState<Currency>(r.currency || 'VND');
+  const [fxS, setFxS] = useState(() => init(r.currency || 'VND').fx);
+  const [rateS, setRateS] = useState(() => init(r.currency || 'VND').rate);
+  const [note, setNote] = useState('');
+  const isVnd = cur === 'VND';
+  const same = isSameFx(cur);
+  const remFx = remFxOf(cur);
+  const fx = parseNum(fxS);
+  const rate = isVnd ? 1 : parseNum(rateS);
+  const vnd = fx != null && rate != null ? Math.round(fx * rate) : null;
+  // Số trừ vào công nợ: cùng ngoại tệ hóa đơn ⇒ theo tỷ giá hóa đơn (thu hết nguyên tệ còn lại ⇒ tất toán đúng số còn phải TT).
+  // Khác loại tiền: lệch vài đồng do làm tròn nguyên tệ (≤ 0.01 đơn vị) ⇒ coi như thu đủ.
+  const credit = vnd == null || fx == null ? null : same ? (Math.abs(fx - remFx) < 0.005 ? rem : Math.round(fx * r.rate)) : !isVnd && Math.abs(vnd - rem) <= (rate || 0) * 0.01 ? rem : vnd;
+  const fxDiff = vnd != null && credit != null ? vnd - credit : 0;
+  const err = !date
+    ? 'Nhập ngày thu.'
+    : date < r.invoiceDate
+      ? 'Ngày thu không được trước ngày hóa đơn.'
+      : date > todayIso()
+        ? 'Ngày thu không được sau hôm nay.'
+        : fx == null || fx <= 0
+          ? `Nhập số tiền thu${isVnd ? '' : ' (nguyên tệ)'} lớn hơn 0.`
+          : !isVnd && (rate == null || rate <= 0)
+            ? 'Nhập tỷ giá ngày thu lớn hơn 0.'
+            : same && fx > remFx + 0.005
+              ? `Số nguyên tệ thu không được vượt số nguyên tệ còn phải TT (${fx2(remFx)} ${cur}).`
+              : credit! > rem
+                ? `Số tiền quy đổi không được vượt số còn phải TT (${fmt(rem)} VNĐ).`
+                : '';
+  const pickCur = (c: Currency) => {
+    const v = init(c);
+    setCur(c);
+    setFxS(v.fx);
+    setRateS(v.rate);
+  };
+  const ok = () => {
+    if (err) return flash(err, 'error');
+    collect(r.id, { date, amount: vnd!, currency: cur, amountFx: isVnd ? undefined : fx!, rate: isVnd ? undefined : rate!, fxDiff: fxDiff || undefined, note: note.trim() || undefined }, USER);
+    const after = rem - credit!;
+    flash(`${after === 0 ? `Đã thu đủ ${invName(r)}` : `Đã thu ${isVnd ? '' : `${fx2(fx!)} ${cur} = `}${fmt(vnd!)} VNĐ — còn phải TT ${fmt(after)} VNĐ`} · đã ghi 1 dòng Dòng tiền thu vào Báo cáo hiệu quả dự án`);
+    onClose();
+  };
+  return (
+    <Modal
+      title={`Thu tiền — ${invName(r)}`}
+      icon={HandCoins}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="success" icon={HandCoins} onClick={ok} disabled={!!err} data-testid="collect-ok">
+            Ghi nhận thu tiền
+          </Btn>
+        </>
+      }
+    >
+      <InfoLine r={r} />
+      <FormRow label="Ngày thu" required>
+        <input type="date" value={date} min={r.invoiceDate} max={todayIso()} onChange={(e) => setDate(e.target.value)} className={erp.inputFull} />
+      </FormRow>
+      <FormRow label="Loại tiền thu" required hint={r.currency !== cur ? `Hóa đơn ghi ${r.currency} — công nợ được trừ theo số VNĐ quy đổi.` : undefined}>
+        <select value={cur} onChange={(e) => pickCur(e.target.value)} className={erp.inputFull} data-testid="collect-currency">
+          {currencies.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} — {c.name}
+            </option>
+          ))}
+        </select>
+      </FormRow>
+      {isVnd ? (
+        <FormRow label="Số tiền thu" required hint="Mặc định = số còn phải TT; thu một phần thì sửa lại số tiền.">
+          <AddonInput value={fxS} onChange={setFxS} onBlur={() => fx != null && setFxS(fmt(fx))} unit="VNĐ" testid="collect-fx" />
+        </FormRow>
+      ) : (
+        <>
+          <FormRow label="Số tiền nguyên tệ" required hint={same ? `Còn phải TT ${fx2(remFx)} ${cur}` : undefined}>
+            <AddonInput value={fxS} onChange={setFxS} onBlur={() => fx != null && setFxS(fx2(fx))} unit={cur} testid="collect-fx" />
+          </FormRow>
+          <FormRow label="Tỷ giá ngày thu" required hint={same ? `Tỷ giá trên hóa đơn: ${fx2(r.rate)}` : undefined}>
+            <AddonInput value={rateS} onChange={setRateS} onBlur={() => rate != null && setRateS(fx2(rate))} unit={`VNĐ / ${cur}`} testid="collect-rate" placeholder="VD: 26,100" />
+          </FormRow>
+          <FormRow label="Số tiền quy đổi" hint={fx != null && rate != null ? `= ${fx2(fx)} ${cur} × ${fx2(rate)}` : 'Tự tính = Số tiền nguyên tệ × Tỷ giá ngày thu'}>
+            <AddonInput value={vnd != null ? fmt(vnd) : ''} unit="VNĐ" testid="collect-amount" readOnly />
+          </FormRow>
+        </>
+      )}
+      <FormRow label="Ghi chú / chứng từ">
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: UNC số 123 ngày …" className={erp.inputFull} />
+      </FormRow>
+      {!err && credit != null && (
+        <p className="text-[12px] text-slate-600">
+          {fxDiff !== 0 && (
+            <>
+              {same ? 'Trừ công nợ theo tỷ giá hóa đơn' : 'Trừ công nợ (làm tròn về số còn phải TT)'}: <b>{fmt(credit)}</b> · Chênh lệch tỷ giá{' '}
+              <b className={fxDiff > 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                {fxDiff > 0 ? '+' : ''}
+                {fmt(fxDiff)}
+              </b>{' '}
+              ({fxDiff > 0 ? 'lãi' : 'lỗ'} tỷ giá).{' '}
+            </>
+          )}
+          Sau khi thu: Đã TT <b>{fmt(paidOf(r) + credit)}</b> · Còn phải TT <b className={rem - credit ? 'text-rose-700' : 'text-emerald-700'}>{fmt(rem - credit)}</b>
+          {rem - credit === 0 && ' — hóa đơn chuyển "Đã thu đủ", Ngày thanh toán thực tế = ngày thu này.'}
+          <span className="block mt-1 text-slate-500">
+            Ghi nhận ⇒ tạo 1 dòng <b>Dòng tiền thu</b> {fmt(vnd!)} VNĐ ngày {dmy(date)} ở Báo cáo hiệu quả dự án (Thu thực tế tháng {date.slice(5, 7)}/{date.slice(0, 4)}).
+          </span>
+        </p>
+      )}
+      {err && (
+        <p className="flex items-center gap-1 text-rose-600 font-semibold text-[12px]">
+          <AlertCircle size={13} /> {err}
+        </p>
+      )}
+    </Modal>
+  );
+};
+
+/** Popup "Điều chỉnh lịch thanh toán": hạn mới + lý do (bắt buộc), lưu lịch sử. */
+const RescheduleModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash }> = ({ r, onClose, flash }) => {
+  const { reschedule } = useReceivables();
+  const [due, setDue] = useState(r.dueDate);
+  const [reason, setReason] = useState('');
+  const err = !due ? 'Nhập hạn thanh toán mới.' : due === r.dueDate ? 'Hạn mới phải khác hạn hiện tại.' : due < r.invoiceDate ? 'Hạn thanh toán không được trước ngày hóa đơn.' : !reason.trim() ? 'Nhập lý do điều chỉnh.' : '';
+  const ok = () => {
+    if (err) return flash(err, 'error');
+    reschedule(r.id, due, reason.trim(), USER);
+    flash(`Đã điều chỉnh hạn thanh toán ${invName(r)}: ${dmy(r.dueDate)} → ${dmy(due)}`);
+    onClose();
+  };
+  const count = r.history.filter((h) => h.action === 'Điều chỉnh lịch thanh toán').length;
+  return (
+    <Modal
+      title={`Điều chỉnh lịch thanh toán — ${invName(r)}`}
+      icon={CalendarClock}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="primary" icon={Save} onClick={ok} disabled={!!err} data-testid="resched-ok">
+            Lưu điều chỉnh
+          </Btn>
+        </>
+      }
+    >
+      <InfoLine r={r} />
+      <FormRow label="Hạn hiện tại">
+        <span className="inline-block pt-1.5 font-semibold">
+          {dmy(r.dueDate)} {count > 0 && <span className="text-slate-400 font-normal">· đã điều chỉnh {count} lần</span>}
+        </span>
+      </FormRow>
+      <FormRow label="Hạn thanh toán mới" required>
+        <input type="date" value={due} min={r.invoiceDate} onChange={(e) => setDue(e.target.value)} className={erp.inputFull} data-testid="resched-date" />
+      </FormRow>
+      <FormRow label="Lý do điều chỉnh" required>
+        <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="VD: Khách hàng đề nghị lùi hạn do chờ ký biên bản nghiệm thu" className={`${erp.inputFull} h-auto py-1.5`} data-testid="resched-reason" />
+      </FormRow>
+      {err && (
+        <p className="flex items-center gap-1 text-rose-600 font-semibold text-[12px]">
+          <AlertCircle size={13} /> {err}
+        </p>
+      )}
+    </Modal>
+  );
+};
+
+// ==========================================================================
+// Màn 1 — Tổng hợp công nợ
+// ==========================================================================
+type Dlg = { k: 'collect' | 'resched'; id: string } | { k: 'import'; id?: undefined } | null;
+
+const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onRemind: (tab?: 'schedule' | 'log') => void; flash: Flash }> = ({ onCreate, onOpen, onRemind, flash }) => {
+  // Phân quyền xem: GĐK / AM / GĐKD chỉ thấy công nợ dự án mình phụ trách (Kế toán, Tài chính, BOD thấy tất cả)
+  const { visible: items, items: allItems, viewer, remind, mails } = useReceivables();
+  const { projects } = useBusinessProjects();
+  /** AM của dự án — lấy theo mã dự án ở Danh sách dự án (luôn theo dữ liệu dự án hiện tại). */
+  const amOf = useMemo(() => {
+    const m = new Map(projects.filter((p) => p.masterCode).map((p) => [p.masterCode, (p.am || []).join(', ')]));
+    return (r: Receivable) => m.get(r.projectCode) || '';
+  }, [projects]);
+  /** Giám đốc kinh doanh của dự án — trường "Giám đốc kinh doanh" ở Danh sách dự án. */
+  const gdkdOf = useMemo(() => {
+    const m = new Map(projects.filter((p) => p.masterCode).map((p) => [p.masterCode, p.businessDirector || '']));
+    return (r: Receivable) => m.get(r.projectCode) || '';
+  }, [projects]);
+  /** Giám đốc khối của dự án (trường "Giám đốc khối" ở Danh sách dự án). */
+  const gdkOf = useMemo(() => {
+    const m = new Map(projects.filter((p) => p.masterCode).map((p) => [p.masterCode, p.salesDirector || '']));
+    return (r: Receivable) => m.get(r.projectCode) || '';
+  }, [projects]);
+  const [q, setQ] = useState('');
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
+  const [onlyNeeds, setOnlyNeeds] = useState(false);
+  const [dlg, setDlg] = useState<Dlg>(null);
+  const needle = q.trim().toLowerCase();
+  const base = useMemo(
+    () =>
+      items
+        .filter((r) => !needle || [r.division, r.projectCode, r.projectName, amOf(r), gdkOf(r), gdkdOf(r), r.content, r.invoiceNo, r.note || ''].some((v) => v.toLowerCase().includes(needle)))
+        .filter((r) => !onlyOverdue || (!lateInfo(r).settled && lateInfo(r).days > 0))
+        .filter((r) => !onlyNeeds || needsInfo(r))
+        .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceNo.localeCompare(a.invoiceNo)),
+    [items, needle, onlyOverdue, onlyNeeds, amOf, gdkOf, gdkdOf],
+  );
+  const getters = useMemo(
+    () => ({
+      division: (r: Receivable) => r.division,
+      code: (r: Receivable) => r.projectCode,
+      name: (r: Receivable) => r.projectName,
+      am: (r: Receivable) => (projects.find((p) => p.masterCode === r.projectCode)?.am || []),
+      gdk: (r: Receivable) => projects.find((p) => p.masterCode === r.projectCode)?.salesDirector || '',
+      gdkd: (r: Receivable) => projects.find((p) => p.masterCode === r.projectCode)?.businessDirector || '',
+      invoiceDate: (r: Receivable) => dmy(r.invoiceDate),
+      invType: (r: Receivable) => (r.invoiceNo ? 'Có số HĐ' : r.forecast ? 'Dự thu' : 'Chưa có số HĐ'),
+      currency: (r: Receivable) => r.currency,
+      vat: (r: Receivable) => vatLabel(r.vat),
+      due: (r: Receivable) => dmy(r.dueDate),
+      state: (r: Receivable) => stateOf(r),
+      source: (r: Receivable) => sourceOf(r),
+    }),
+    [],
+  );
+  const LABEL: Record<string, string> = { division: 'Khối', code: 'Mã dự án', name: 'Tên dự án', am: 'AM', gdk: 'Giám đốc khối', gdkd: 'Giám đốc kinh doanh', invoiceDate: 'Ngày hóa đơn', invType: 'Số hóa đơn', currency: 'Loại tiền', vat: 'Thuế', due: 'Hạn TT', state: 'Trạng thái', source: 'Nguồn' };
+  const colF = useColumnFilters<Receivable>(base, getters);
+  const rows = colF.rows;
+  const sum = (f: (r: Receivable) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const tot = { rev: sum(revenueOf), tax: sum(taxOf), vnd: sum(totalOf), paid: sum(paidOf), rem: sum(remainingOf) };
+  const overdue = items.filter((r) => !lateInfo(r).settled && lateInfo(r).days > 0);
+  const maxLate = overdue.reduce((m, r) => Math.max(m, lateInfo(r).days), 0);
+  const needs = items.filter(needsInfo);
+  const nForecast = items.filter((r) => r.forecast).length;
+  const cur = dlg && items.find((r) => r.id === dlg.id);
+
+  const exportXlsx = () => {
+    const head = ['Khối', 'Mã dự án', 'Tên dự án', 'AM', 'Giám đốc khối', 'Giám đốc kinh doanh', 'Nội dung', 'Ngày hóa đơn', 'Số hóa đơn', 'Dự thu', 'Loại tiền', 'Số tiền nguyên tệ', 'Tỷ giá', 'Doanh thu', 'Thuế', 'Tiền thuế', 'Tổng cộng', 'Đã TT', 'Còn phải TT', 'Hạn thanh toán theo quy định', 'Ngày thanh toán thực tế', 'Số ngày chậm so với quy định', 'Ghi chú', 'Nguồn'];
+    const body = rows.map((r) => {
+      const l = lateInfo(r);
+      return [r.division, r.projectCode, r.projectName, amOf(r), gdkOf(r), gdkdOf(r), r.content, dmy(r.invoiceDate), r.invoiceNo, r.forecast ? 'Có' : '', r.currency, r.amountFx, r.rate, revenueOf(r), vatLabel(r.vat), taxOf(r), totalOf(r), paidOf(r), remainingOf(r), dmy(r.dueDate), dmy(actualPayDate(r)), l.settled || l.days > 0 ? l.days : '', r.note || '', sourceOf(r)];
+    });
+    const ws = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', '', '', '', '', '', '', '', '', '', tot.rev, '', tot.tax, tot.vnd, tot.paid, tot.rem, '', '', '', '']]);
+    ws['!cols'] = [6, 10, 30, 24, 20, 20, 34, 12, 12, 8, 16, 10, 16, 14, 14, 16, 16, 16, 14, 14, 12, 30, 18, 14, 40].map((w) => ({ wch: w }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Phải thu');
+    XLSX.writeFile(wb, `Cong-no-phai-thu_${todayIso()}.xlsx`);
+    flash(`Đã xuất ${rows.length} dòng ra Excel`);
+  };
+
+  const th = `${erp.th} border-t-0 align-middle`;
+  const thF = (label: string, key: string, cls = '') => (
+    <th className={`${th} ${cls}`}>
+      <span className="inline-flex items-center gap-1">
+        {label}
+        {colF.funnel(key, label)}
+      </span>
+    </th>
+  );
+  return (
+    <>
+      <ErpTitleBar
+        crumbs={CRUMBS}
+        title="Công nợ phải thu"
+        actions={
+          <>
+            <Btn icon={BellRing} onClick={() => onRemind()} data-testid="rec-remind">
+              Thiết lập nhắc công nợ
+            </Btn>
+            <Btn icon={Upload} onClick={() => setDlg({ k: 'import' })} data-testid="rec-import">
+              Import dữ liệu cũ
+            </Btn>
+            <Btn icon={Download} onClick={exportXlsx}>
+              Xuất Excel
+            </Btn>
+            <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="rec-create">
+              Tạo công nợ
+            </Btn>
+          </>
+        }
+      />
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <KpiBox label="Tổng cộng (gồm thuế)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`Doanh thu ${fmt(tot.rev)} + thuế ${fmt(tot.tax)} · ${rows.length} hóa đơn`} />
+        <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các lần thu" />
+        <KpiBox label="Còn phải thanh toán" value={fmt(tot.rem)} valueText={fmt(tot.rem)} tone={tot.rem ? 'bad' : 'good'} sub="Tổng cộng − Đã TT" />
+        <KpiBox
+          label="Hóa đơn quá hạn chưa thu đủ"
+          value={<span className={overdue.length ? 'text-rose-700' : ''}>{overdue.length}</span>}
+          tone={overdue.length ? 'bad' : 'good'}
+          sub={overdue.length ? `Còn phải thu ${fmt(overdue.reduce((s, r) => s + remainingOf(r), 0))} · lâu nhất ${maxLate} ngày` : 'Không có hóa đơn quá hạn'}
+          onClick={() => setOnlyOverdue((v) => !v)}
+          active={onlyOverdue}
+        />
+        <KpiBox
+          label="Cần bổ sung số hóa đơn"
+          value={<span className={needs.length ? 'text-amber-700' : ''}>{needs.length}</span>}
+          tone={needs.length ? 'bad' : 'good'}
+          sub={needs.length ? 'Chưa có Số HĐ (không tính Dự thu) — bấm để lọc' : 'Đủ thông tin hóa đơn'}
+          onClick={() => setOnlyNeeds((v) => !v)}
+          active={onlyNeeds}
+        />
+      </div>
+
+      <Panel
+        title="Tổng hợp công nợ phải thu"
+        icon={Wallet}
+        noPad
+        footer="Doanh thu = Số tiền nguyên tệ × Tỷ giá · Tiền thuế = Doanh thu × thuế suất · Tổng cộng = Doanh thu + Tiền thuế · Còn phải TT = Tổng cộng − Đã TT · Số ngày chậm = Ngày thanh toán thực tế − Hạn thanh toán theo quy định; chưa thu đủ ⇒ đếm đến hôm nay (đỏ = đang quá hạn, tăng mỗi ngày). Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+      >
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
+          <span className="relative">
+            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 w-72 pl-7`} />
+          </span>
+          <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+            <input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} />
+            Chỉ hóa đơn quá hạn chưa thu đủ
+          </label>
+          <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+            <input type="checkbox" checked={onlyNeeds} onChange={(e) => setOnlyNeeds(e.target.checked)} />
+            Chỉ hóa đơn cần bổ sung số HĐ
+          </label>
+          <span className="ml-auto flex items-center gap-3">
+            <ViewerSelect />
+            <span className="text-slate-500">{rows.length} hóa đơn</span>
+          </span>
+        </div>
+        {viewer.kind === 'person' && (
+          <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
+            <Eye size={13} className="shrink-0" />
+            {groupOf(remind, viewer.name) ? (
+              <span>
+                Đang xem với tư cách <b>{viewer.name}</b> (nhóm {groupOf(remind, viewer.name) === 'bod' ? 'BOD' : 'Tài chính'}) — xem toàn bộ <b>{items.length}</b> công nợ.
+              </span>
+            ) : !remind.restrictView ? (
+              <span>
+                Đang xem với tư cách <b>{viewer.name}</b> — phân quyền theo dự án đang tắt (Thiết lập nhắc công nợ) nên xem toàn bộ <b>{items.length}</b> công nợ.
+              </span>
+            ) : (
+              <span>
+                Đang xem với tư cách <b>{viewer.name}</b> ({[...new Set<RemindRole>(projects.flatMap((p) => rolesIn(p, viewer.name)))].map((r) => ROLE_SHORT[r]).join(', ') || 'không phụ trách dự án nào'}) — chỉ thấy{' '}
+                <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Giám đốc kinh doanh.
+              </span>
+            )}
+          </div>
+        )}
+        {(() => {
+          const today = todayIso();
+          const cnt = (k: 'soon' | 'due' | 'overdue') =>
+            items.filter((r) => matchRule(k === 'overdue' ? { ...remind.rules.overdue, weekdays: [0, 1, 2, 3, 4, 5, 6] } : remind.rules[k], r, today, remind)).length;
+          const sentToday = mails.filter((m) => m.runDate === today).length;
+          return (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b border-slate-200 bg-amber-50/60 text-[11.5px] text-slate-700" data-testid="rec-remind-info">
+              <BellRing size={13} className="shrink-0 text-amber-700" />
+              <span className="font-semibold">Nhắc công nợ qua email:</span>
+              {RULE_KEYS.map((k) => (
+                <span key={k} className="inline-flex items-center gap-1">
+                  <Tag cls={RULE_CLS[k]}>{RULE_LABEL[k]}</Tag> {remind.rules[k].enabled ? <b>{cnt(k)}</b> : <span className="text-slate-400">tắt</span>}
+                </span>
+              ))}
+              <span className="text-slate-500">· Hôm nay đã gửi <b>{sentToday}</b> email</span>
+              <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => onRemind(sentToday ? 'log' : 'schedule')} data-testid="rec-remind-open">
+                {sentToday ? 'Xem nhật ký gửi' : 'Xem lịch gửi'}
+              </button>
+            </div>
+          );
+        })()}
+        <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-sky-50/70 text-[11.5px] text-sky-900" data-testid="rec-ledger-info">
+          <BookOpen size={13} className="shrink-0" />
+          <span>
+            Công nợ là nguồn của <b>Doanh thu thực tế</b> ở Báo cáo hiệu quả dự án: mỗi công nợ (trừ Dự thu) = 1 dòng doanh thu (chưa thuế, tháng theo Ngày hóa đơn) — đang đồng bộ <b>{items.length - nForecast}</b> dòng
+            {nForecast ? <>, <b>{nForecast}</b> công nợ Dự thu không đồng bộ</> : null}. Tạo / sửa / xoá / import công nợ ⇒ báo cáo tự cập nhật; mỗi lần Thu tiền ⇒ 1 dòng Dòng tiền thu.
+          </span>
+        </div>
+        {colF.active.length > 0 && (
+          <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
+        )}
+        <div className="overflow-auto max-h-[calc(100vh-330px)]">
+          <table className={erp.table} data-testid="rec-table">
+            <thead className="sticky top-0 z-10">
+              <tr>
+                {thF('Khối', 'division', 'border-l-0 text-left')}
+                {thF('Mã dự án', 'code', 'text-left')}
+                {thF('Tên dự án', 'name', 'text-left')}
+                {thF('AM', 'am', 'text-left')}
+                {thF('Giám đốc khối', 'gdk', 'text-left')}
+                {thF('Giám đốc kinh doanh', 'gdkd', 'text-left')}
+                <th className={`${th} text-left`}>Nội dung</th>
+                {thF('Ngày hóa đơn', 'invoiceDate', 'text-center')}
+                {thF('Số hóa đơn', 'invType', 'text-center')}
+                {thF('Loại tiền', 'currency', 'text-center')}
+                <th className={`${th} text-right`}>Số tiền nguyên tệ</th>
+                <th className={`${th} text-right`}>Tỷ giá</th>
+                <th className={`${th} text-right`}>Doanh thu</th>
+                {thF('Thuế', 'vat', 'text-center')}
+                <th className={`${th} text-right`}>Tiền thuế</th>
+                <th className={`${th} text-right`}>Tổng cộng</th>
+                <th className={`${th} text-right`}>Đã TT</th>
+                <th className={`${th} text-right`}>Còn phải TT</th>
+                {thF('Hạn TT theo quy định', 'due', 'text-center')}
+                <th className={`${th} text-center`}>Ngày TT thực tế</th>
+                <th className={`${th} text-center`} title="= Ngày thanh toán thực tế − Hạn thanh toán; chưa thu đủ ⇒ đếm đến hôm nay">
+                  Số ngày chậm so với quy định
+                </th>
+                <th className={`${th} text-left`}>Ghi chú</th>
+                {thF('Nguồn', 'source', 'text-left')}
+                {thF('Trạng thái', 'state', 'text-left')}
+                <th className={`${th} border-r-0 text-center sticky right-0 z-20 ${PIN_SHADOW}`}>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const rem = remainingOf(r);
+                const l = lateInfo(r);
+                return (
+                  <tr key={r.id} className={`${erp.tr} group cursor-pointer ${!l.settled && l.days > 0 ? '!bg-rose-50/60 hover:!bg-rose-50' : ''}`} onClick={() => onOpen(r.id)} data-testid={`rec-row-${r.invoiceNo || r.id}`}>
+                    <td className={`${erp.td} border-l-0 font-semibold`}>{r.division}</td>
+                    <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.projectCode}</td>
+                    <td className={`${erp.td} min-w-[180px]`}>{r.projectName}</td>
+                    <td className={`${erp.td} min-w-[140px]`} data-testid={`am-${r.invoiceNo || r.id}`}>{amOf(r) || <span className="text-slate-300">—</span>}</td>
+                    <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`gdk-${r.invoiceNo || r.id}`}>{gdkOf(r) || <span className="text-slate-300">—</span>}</td>
+                    <td className={`${erp.td} min-w-[130px] whitespace-nowrap`} data-testid={`gdkd-${r.invoiceNo || r.id}`}>{gdkdOf(r) || <span className="text-slate-300">—</span>}</td>
+                    <td className={`${erp.td} min-w-[200px]`}>{r.content}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.invoiceDate)}</td>
+                    <td className={`${erp.td} text-center font-mono whitespace-nowrap`}>{r.invoiceNo || (r.forecast ? <Tag cls="bg-sky-50 text-sky-800 border-sky-300">Dự thu</Tag> : <Tag cls="bg-amber-50 text-amber-800 border-amber-300">Chưa có số HĐ</Tag>)}</td>
+                    <td className={`${erp.td} text-center`}>{r.currency}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmtFx(r.amountFx, r.currency)}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmt(r.rate)}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmt(revenueOf(r))}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`}>{vatLabel(r.vat)}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{fmt(taxOf(r))}</td>
+                    <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(totalOf(r))}</td>
+                    <td className={`${erp.td} ${erp.num} text-emerald-700`}>{fmt(paidOf(r))}</td>
+                    <td className={`${erp.td} ${erp.num} font-semibold ${rem ? 'text-rose-700' : 'text-slate-400'}`}>{fmt(rem)}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.dueDate)}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(actualPayDate(r)) || <span className="text-slate-300">—</span>}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`} data-testid={`late-${r.invoiceNo || r.id}`}>
+                      <LateCell r={r} />
+                    </td>
+                    <td className={`${erp.td} min-w-[160px] text-slate-600`}>{r.note || ''}</td>
+                    <td className={`${erp.td} whitespace-nowrap text-slate-500`}>{sourceOf(r)}</td>
+                    <td className={erp.td}>
+                      <Tag cls={STATE_CLS[stateOf(r)]}>{stateOf(r)}</Tag>
+                    </td>
+                    <td
+                      className={`${erp.td} border-r-0 whitespace-nowrap sticky right-0 z-[1] ${PIN_SHADOW} ${!l.settled && l.days > 0 ? 'bg-[#fef5f6]' : 'bg-white group-even:bg-[#f9fafb]'} group-hover:bg-[#eaf2fc]`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="flex items-center gap-1">
+                        <Btn variant="success" icon={HandCoins} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Ghi nhận tiền thu được' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`collect-${r.invoiceNo || r.id}`}>
+                          Thu tiền
+                        </Btn>
+                        <Btn icon={CalendarClock} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Điều chỉnh hạn thanh toán (bắt buộc lý do)' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`resched-${r.invoiceNo || r.id}`}>
+                          Điều chỉnh lịch TT
+                        </Btn>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!rows.length && (
+                <tr>
+                  <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
+                    Không có hóa đơn công nợ nào phù hợp.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot className="sticky bottom-0">
+                <tr className={erp.totalRow}>
+                  <td colSpan={12} className={`${erp.td} border-l-0`}>
+                    TỔNG ({rows.length} hóa đơn)
+                  </td>
+                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rev)}</td>
+                  <td className={erp.td} />
+                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.tax)}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.vnd)}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.paid)}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rem)}</td>
+                  <td colSpan={6} className={erp.td} />
+                  <td className={`${erp.td} border-r-0 sticky right-0 z-[1] bg-[#fff6d6] ${PIN_SHADOW}`} />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </Panel>
+      {cur && dlg?.k === 'collect' && <CollectModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
+      {cur && dlg?.k === 'resched' && <RescheduleModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
+      {dlg?.k === 'import' && <ReceivableImportModal onClose={() => setDlg(null)} flash={flash} />}
+    </>
+  );
+};
+
+/** Popup "Thêm loại tiền tệ" (nút + cạnh ô Loại tiền): Mã (3 chữ cái, không trùng), Tên, Tỷ giá tham khảo (tuỳ chọn). */
+const CurrencyModal: React.FC<{ onClose: () => void; onAdded: (c: CurrencyDef) => void; flash: Flash }> = ({ onClose, onAdded, flash }) => {
+  const { currencies, addCurrency } = useReceivables();
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [rate, setRate] = useState('');
+  const [touched, setTouched] = useState(false);
+  const refRate = rate.trim() ? parseNum(rate) : undefined;
+  const c = { code: code.trim().toUpperCase(), name, refRate: refRate === null ? NaN : refRate };
+  const err = currencyError(c, currencies);
+  const ok = () => {
+    setTouched(true);
+    if (err) return flash(err, 'error');
+    const def: CurrencyDef = { code: c.code, name: name.trim(), refRate: refRate ?? undefined };
+    addCurrency(def, USER);
+    flash(`Đã thêm loại tiền ${def.code} — ${def.name}`);
+    onAdded(def);
+  };
+  return (
+    <Modal
+      title="Thêm loại tiền tệ"
+      icon={Plus}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="primary" icon={Save} onClick={ok} data-testid="cur-ok">
+            Thêm vào danh mục
+          </Btn>
+        </>
+      }
+    >
+      <FormRow label="Mã loại tiền" required hint="3 chữ cái theo ISO 4217, VD: AUD, KRW, CNY">
+        <input value={code} maxLength={3} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
+      </FormRow>
+      <FormRow label="Tên loại tiền" required>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Đô la Úc" className={erp.inputFull} data-testid="cur-name" />
+      </FormRow>
+      <FormRow label="Tỷ giá tham khảo" hint={`VNĐ / 1 ${c.code || 'đơn vị'} — điền sẵn khi chọn loại tiền, sửa được trên từng hóa đơn`}>
+        <input value={rate} onChange={(e) => setRate(e.target.value)} onBlur={() => refRate != null && setRate(fmt(refRate))} placeholder="Không bắt buộc" className={`${erp.inputFull} text-right tabular-nums`} data-testid="cur-rate" />
+      </FormRow>
+      {touched && err && (
+        <p className="flex items-center gap-1 text-rose-600 font-semibold text-[12px]">
+          <AlertCircle size={13} /> {err}
+        </p>
+      )}
+      <div>
+        <p className="text-[11.5px] text-slate-500 mb-1">Danh mục hiện có ({currencies.length})</p>
+        <div className="max-h-[150px] overflow-auto border border-slate-200 rounded-[3px]">
+          <table className={erp.table}>
+            <tbody>
+              {currencies.map((x) => (
+                <tr key={x.code} className={erp.tr}>
+                  <td className={`${erp.td} border-l-0 border-t-0 font-mono font-semibold w-16`}>{x.code}</td>
+                  <td className={`${erp.td} border-t-0`}>{x.name}</td>
+                  <td className={`${erp.td} border-t-0 border-r-0 ${erp.num} text-slate-500`}>{x.refRate ? fmt(x.refRate) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+// ==========================================================================
+// Màn 2 — Tạo công nợ / Chi tiết công nợ
+// ==========================================================================
+type FormDraft = { projectCode: string; content: string; invoiceDate: string; invoiceNo: string; forecast: boolean; currency: Currency; amountFx: string; rate: string; vat: VatRate; dueDate: string; note: string };
+const addDays = (d: string, n: number) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+const toDraft = (r?: Receivable): FormDraft =>
+  r
+    ? { projectCode: r.projectCode, content: r.content, invoiceDate: r.invoiceDate, invoiceNo: r.invoiceNo, forecast: !!r.forecast, currency: r.currency, amountFx: fmtFx(r.amountFx, r.currency), rate: fmt(r.rate), vat: r.vat, dueDate: r.dueDate, note: r.note || '' }
+    : { projectCode: '', content: '', invoiceDate: todayIso(), invoiceNo: '', forecast: false, currency: 'VND', amountFx: '', rate: '1', vat: '10', dueDate: addDays(todayIso(), 30), note: '' };
+
+const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
+  const { items, currencies, save, remove } = useReceivables();
+  const { projects } = useBusinessProjects();
+  const r = id ? items.find((x) => x.id === id) : undefined;
+  const [editing, setEditing] = useState(!r);
+  const [f, setF] = useState<FormDraft>(() => toDraft(r));
+  const [touched, setTouched] = useState(false);
+  const [dlg, setDlg] = useState<'collect' | 'resched' | 'delete' | 'currency' | null>(null);
+  const codes = useMemo(
+    () =>
+      projects
+        .filter((p) => p.masterCode)
+        .map((p) => ({ code: p.masterCode, name: p.name, division: p.division, customer: p.customerName, am: (p.am || []).join(', '), gdk: p.salesDirector || '', gdkd: p.businessDirector || '' }))
+        .sort((a, b) => a.code.localeCompare(b.code)),
+    [projects],
+  );
+  const proj = codes.find((c) => c.code === f.projectCode.trim());
+  const set = (patch: Partial<FormDraft>) => setF((d) => ({ ...d, ...patch }));
+  /** Chọn loại tiền: VND ⇒ tỷ giá 1; loại khác ⇒ điền sẵn tỷ giá tham khảo của danh mục (sửa được). */
+  const pickCurrency = (code: string) => {
+    const def = currencies.find((c) => c.code === code);
+    set({ currency: code, rate: code === 'VND' ? '1' : def?.refRate ? fmt(def.refRate) : '' });
+  };
+  const amountFx = parseNum(f.amountFx);
+  const rate = f.currency === 'VND' ? 1 : parseNum(f.rate);
+  // Doanh thu = nguyên tệ × tỷ giá; Tiền thuế = Doanh thu × thuế suất; Tổng cộng = Doanh thu + Tiền thuế.
+  const calc = { amountFx: amountFx ?? 0, rate: rate ?? 0, vat: f.vat };
+  const revenue = revenueOf(calc);
+  const tax = taxOf(calc);
+  const vnd = totalOf(calc);
+  const paid = r ? paidOf(r) : 0;
+  const errs: Partial<Record<keyof FormDraft, string>> = {
+    projectCode: !f.projectCode.trim() ? 'Nhập mã dự án.' : !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án.' : '',
+    content: !f.content.trim() ? 'Nhập nội dung.' : '',
+    invoiceDate: !f.invoiceDate ? 'Nhập ngày hóa đơn.' : '',
+    invoiceNo: f.forecast ? '' : !f.invoiceNo.trim() ? 'Nhập số hóa đơn (hoặc tích Dự thu nếu chưa xuất hóa đơn).' : items.some((x) => x.id !== id && x.invoiceNo.trim().toLowerCase() === f.invoiceNo.trim().toLowerCase()) ? 'Số hóa đơn đã có trong danh sách công nợ.' : '',
+    amountFx: amountFx == null || amountFx <= 0 ? 'Nhập số tiền nguyên tệ lớn hơn 0.' : vnd < paid ? `Tổng cộng không được nhỏ hơn số đã thu (${fmt(paid)}).` : '',
+    rate: f.currency !== 'VND' && (rate == null || rate <= 0) ? 'Nhập tỷ giá lớn hơn 0.' : '',
+    dueDate: !f.dueDate ? 'Nhập hạn thanh toán.' : f.invoiceDate && f.dueDate < f.invoiceDate ? 'Hạn thanh toán không được trước ngày hóa đơn.' : '',
+  };
+  const firstErr = Object.values(errs).find(Boolean) || '';
+  const show = (k: keyof FormDraft) => (touched ? errs[k] : '');
+
+  const doSave = (again: boolean) => {
+    setTouched(true);
+    if (firstErr) return flash(firstErr, 'error');
+    const rec: Receivable = {
+      id: r?.id || `CN-${Date.now()}`,
+      imported: r?.imported,
+      seed: r?.seed,
+      division: proj!.division,
+      projectCode: proj!.code,
+      projectName: proj!.name,
+      content: f.content.trim(),
+      invoiceDate: f.invoiceDate,
+      invoiceNo: f.forecast ? '' : f.invoiceNo.trim(),
+      forecast: f.forecast || undefined,
+      currency: f.currency,
+      amountFx: amountFx!,
+      rate: rate!,
+      vat: f.vat,
+      // Hạn thanh toán của công nợ đã có chỉ đổi qua "Điều chỉnh lịch thanh toán" (có lý do).
+      dueDate: r ? r.dueDate : f.dueDate,
+      note: f.note.trim() || undefined,
+      payments: r?.payments || [],
+      history: r?.history || [],
+    };
+    save(rec, USER);
+    flash(
+      `${r ? `Đã lưu thay đổi ${invName(rec)}` : `Đã tạo ${invName(rec)} — tổng cộng ${fmt(vnd)} VNĐ`}${rec.forecast ? (r && !r.forecast ? ' · đã bỏ dòng doanh thu khỏi Báo cáo hiệu quả dự án (Dự thu)' : '') : ' · đã đồng bộ Doanh thu thực tế sang Báo cáo hiệu quả dự án'}`,
+    );
+    if (again) {
+      setF({ ...toDraft(), projectCode: f.projectCode, currency: f.currency, rate: f.rate, vat: f.vat });
+      setTouched(false);
+    } else if (r) setEditing(false);
+    else onSaved(rec.id);
+  };
+
+  const ro = !editing;
+  const inp = (k: keyof FormDraft, extra = '') => `${erp.inputFull} ${show(k) ? '!border-rose-400 bg-rose-50/40' : ''} ${extra}`;
+  const l = r ? lateInfo(r) : null;
+  return (
+    <>
+      <ErpTitleBar
+        crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : 'Tạo công nợ']}
+        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : 'Tạo công nợ'}
+        onBack={onBack}
+        backLabel="Tổng hợp công nợ"
+        backVariant="primary"
+      />
+      {r && l && (
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <KpiBox label="Tổng cộng (gồm thuế)" value={fmt(totalOf(r))} valueText={fmt(totalOf(r))} sub={`Doanh thu ${fmt(revenueOf(r))} + thuế ${vatLabel(r.vat)}${r.currency !== 'VND' ? ` · ${fmtFx(r.amountFx, r.currency)} ${r.currency} × ${fmt(r.rate)}` : ''}`} />
+          <KpiBox label="Đã thanh toán" value={fmt(paidOf(r))} valueText={fmt(paidOf(r))} tone="good" sub={`${r.payments.length} lần thu`} />
+          <KpiBox label="Còn phải thanh toán" value={fmt(remainingOf(r))} valueText={fmt(remainingOf(r))} tone={remainingOf(r) ? 'bad' : 'good'} sub={stateOf(r)} />
+          <KpiBox label="Hạn thanh toán" value={dmy(r.dueDate)} sub={actualPayDate(r) ? `Thu đủ ngày ${dmy(actualPayDate(r))}` : 'Chưa thu đủ'} />
+          <KpiBox
+            label="Số ngày chậm so với quy định"
+            value={<LateCell r={r} />}
+            tone={l.days > 0 ? 'bad' : 'good'}
+            sub={l.settled ? 'Ngày TT thực tế − Hạn TT' : l.days > 0 ? 'Đang quá hạn — đếm đến hôm nay' : 'Chưa đến hạn'}
+          />
+        </div>
+      )}
+
+      <Panel
+        title={r ? 'Thông tin công nợ' : 'Thông tin hóa đơn phải thu'}
+        icon={FileText}
+        actions={
+          r && (
+            <>
+              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('collect')} data-testid="detail-collect">
+                Thu tiền
+              </Btn>
+              <Btn icon={CalendarClock} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('resched')}>
+                Điều chỉnh lịch thanh toán
+              </Btn>
+              {!editing && (
+                <Btn icon={Pencil} className="h-7" onClick={() => (setF(toDraft(r)), setTouched(false), setEditing(true))}>
+                  Sửa
+                </Btn>
+              )}
+              {!editing && !r.payments.length && (
+                <Btn variant="danger" icon={Trash2} className="h-7" onClick={() => setDlg('delete')}>
+                  Xoá
+                </Btn>
+              )}
+            </>
+          )
+        }
+        footer={
+          editing && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-0.5">
+              <span>
+                Tên dự án và Khối tự lấy theo Mã dự án (Danh sách dự án). Doanh thu = Số tiền nguyên tệ × Tỷ giá; Tổng cộng = Doanh thu + Tiền thuế. Lưu ⇒ Doanh thu tự đồng bộ sang Báo cáo hiệu quả dự án (tháng theo Ngày hóa đơn), trừ Dự thu.
+                {r && ' Hạn thanh toán của công nợ đã tạo chỉ đổi qua "Điều chỉnh lịch thanh toán" (bắt buộc lý do).'}
+              </span>
+              <span className="flex items-center gap-2">
+                {touched && firstErr && (
+                  <span className="flex items-center gap-1 text-rose-600 font-semibold text-[12px]">
+                    <AlertCircle size={13} /> {firstErr}
+                  </span>
+                )}
+                {r ? (
+                  <Btn className="h-8" onClick={() => (setF(toDraft(r)), setEditing(false), setTouched(false))}>
+                    Huỷ sửa
+                  </Btn>
+                ) : (
+                  <Btn icon={Save} className="h-8" onClick={() => doSave(true)} data-testid="rec-save-next">
+                    Lưu & tạo tiếp
+                  </Btn>
+                )}
+                <Btn variant="primary" icon={Save} className="h-8" onClick={() => doSave(false)} data-testid="rec-save">
+                  {r ? 'Lưu thay đổi' : 'Lưu công nợ'}
+                </Btn>
+              </span>
+            </div>
+          )
+        }
+      >
+        <div className="grid md:grid-cols-2 gap-x-8 gap-y-2.5 max-w-[1100px]">
+          <div className="md:col-span-2 rounded-[3px] border border-sky-200 bg-sky-50/70 px-3 py-2 text-[12px] text-sky-900 flex items-start gap-1.5" data-testid="f-sync">
+            <BookOpen size={13} className="mt-0.5 shrink-0" />
+            <span>
+              {f.forecast ? (
+                <>Dự thu — <b>không</b> đồng bộ sang Báo cáo hiệu quả dự án (chưa xuất hóa đơn).</>
+              ) : (
+                <>
+                  Đồng bộ sang <b>Báo cáo hiệu quả dự án › Doanh thu thực tế</b>: 1 dòng {fmt(revenue)} VNĐ (doanh thu chưa thuế), tháng{' '}
+                  {f.invoiceDate ? `${f.invoiceDate.slice(5, 7)}/${f.invoiceDate.slice(0, 4)}` : '—'} của dự án {f.projectCode || '—'}. Mỗi lần Thu tiền ⇒ 1 dòng Dòng tiền thu.
+                </>
+              )}
+            </span>
+          </div>
+          <FormRow label="Mã dự án" required error={show('projectCode')}>
+            <input list="rec-project-codes" value={f.projectCode} disabled={ro} onChange={(e) => set({ projectCode: e.target.value })} placeholder="Nhập hoặc chọn mã dự án, VD 022.061" className={inp('projectCode', 'font-mono')} data-testid="f-code" />
+            <datalist id="rec-project-codes">
+              {codes.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} · {c.division}
+                </option>
+              ))}
+            </datalist>
+          </FormRow>
+          <FormRow label="Tên dự án" hint="Tự lấy theo mã dự án">
+            <input value={proj?.name || ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-name" />
+          </FormRow>
+          <FormRow label="Khối" hint="Tự lấy theo mã dự án">
+            <input value={proj?.division || ''} disabled className={`${erp.inputFull} bg-slate-50`} />
+          </FormRow>
+          <FormRow label="Khách hàng" hint="Tự lấy theo mã dự án">
+            <input value={proj?.customer || ''} disabled className={`${erp.inputFull} bg-slate-50`} />
+          </FormRow>
+          <FormRow label="AM" hint="Nhân sự AM của dự án — tự lấy theo mã dự án">
+            <input value={proj ? proj.am || 'Dự án chưa có AM' : ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-am" />
+          </FormRow>
+          <FormRow label="Giám đốc khối" hint="GĐ khối của dự án — tự lấy theo mã dự án">
+            <input value={proj ? proj.gdk || 'Dự án chưa có GĐ khối' : ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-gdk" />
+          </FormRow>
+          <FormRow label="Giám đốc kinh doanh" hint="GĐKD của dự án — tự lấy theo mã dự án ở màn Danh sách dự án; cùng GĐK, AM nhận email nhắc công nợ">
+            <input value={proj ? proj.gdkd || 'Dự án chưa có Giám đốc kinh doanh' : ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-gdkd" />
+          </FormRow>
+          <FormRow label="Nội dung" required error={show('content')} className="md:col-span-2">
+            <input value={f.content} disabled={ro} onChange={(e) => set({ content: e.target.value })} placeholder="VD: Thanh toán đợt 2 — nghiệm thu giai đoạn 1" className={inp('content')} data-testid="f-content" />
+          </FormRow>
+          <FormRow label="Ngày hóa đơn" required error={show('invoiceDate')}>
+            <input type="date" value={f.invoiceDate} disabled={ro} onChange={(e) => set({ invoiceDate: e.target.value, ...(r ? {} : { dueDate: e.target.value ? addDays(e.target.value, 30) : f.dueDate }) })} className={inp('invoiceDate')} data-testid="f-invdate" />
+          </FormRow>
+          <FormRow
+            label="Số hóa đơn"
+            required={!f.forecast}
+            error={show('invoiceNo')}
+            hint={f.forecast ? 'Dự thu — chưa xuất hóa đơn, không nhập số HĐ; doanh thu không đồng bộ sang Báo cáo hiệu quả dự án.' : undefined}
+          >
+            <span className="flex items-center gap-1.5">
+              <span
+                className={`flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border px-2.5 text-[12.5px] font-semibold select-none ${f.forecast ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-slate-300 bg-white text-slate-600'} ${ro ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
+                title="Dự thu: khoản dự kiến thu, chưa xuất hóa đơn — không lấy sang Báo cáo hiệu quả dự án"
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (!ro) set({ forecast: !f.forecast, invoiceNo: f.forecast ? f.invoiceNo : '' });
+                }}
+                data-testid="f-forecast"
+              >
+                <input type="checkbox" checked={f.forecast} disabled={ro} readOnly className="pointer-events-none accent-amber-600" />
+                Dự thu
+              </span>
+              <input
+                value={f.forecast ? '' : f.invoiceNo}
+                disabled={ro || f.forecast}
+                onChange={(e) => set({ invoiceNo: e.target.value })}
+                placeholder={f.forecast ? 'Không nhập — dự thu' : 'VD: 0000512'}
+                className={inp('invoiceNo', 'font-mono flex-1 min-w-0')}
+                data-testid="f-invno"
+              />
+            </span>
+          </FormRow>
+          <FormRow label="Loại tiền" required>
+            <span className="flex items-center gap-1.5">
+              <select value={f.currency} disabled={ro} onChange={(e) => pickCurrency(e.target.value)} className={erp.inputFull} data-testid="f-currency">
+                {currencies.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+              {!ro && (
+                <button
+                  type="button"
+                  onClick={() => setDlg('currency')}
+                  title="Thêm loại tiền tệ vào danh mục"
+                  className="shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-[3px] border border-[#184c88] bg-[#1f5fa8] text-white hover:bg-[#184c88]"
+                  data-testid="f-currency-add"
+                >
+                  <Plus size={15} />
+                </button>
+              )}
+            </span>
+          </FormRow>
+          <FormRow label="Số tiền nguyên tệ" required error={show('amountFx')}>
+            <input
+              value={f.amountFx}
+              disabled={ro}
+              onChange={(e) => set({ amountFx: e.target.value })}
+              onBlur={() => amountFx != null && set({ amountFx: fmtFx(amountFx, f.currency) })}
+              placeholder="0"
+              className={inp('amountFx', 'text-right tabular-nums')}
+              data-testid="f-amount"
+            />
+          </FormRow>
+          <FormRow label="Tỷ giá" required error={show('rate')} hint={f.currency === 'VND' ? 'VND: tỷ giá = 1' : `VNĐ / 1 ${f.currency}`}>
+            <input
+              value={f.currency === 'VND' ? '1' : f.rate}
+              disabled={ro || f.currency === 'VND'}
+              onChange={(e) => set({ rate: e.target.value })}
+              onBlur={() => rate != null && f.currency !== 'VND' && set({ rate: fmt(rate) })}
+              className={inp('rate', 'text-right tabular-nums')}
+              data-testid="f-rate"
+            />
+          </FormRow>
+          <FormRow label="Doanh thu" hint="= Số tiền nguyên tệ × Tỷ giá (VNĐ) — đồng bộ sang Doanh thu thực tế của báo cáo">
+            <input value={fmt(revenue)} disabled className={`${erp.inputFull} bg-slate-50 text-right tabular-nums font-semibold`} data-testid="f-revenue" />
+          </FormRow>
+          <FormRow label="Thuế" required>
+            <select value={f.vat} disabled={ro} onChange={(e) => set({ vat: e.target.value as VatRate })} className={erp.inputFull} data-testid="f-vat">
+              {VAT_OPTIONS.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </FormRow>
+          <FormRow label="Tiền thuế" hint={f.vat === 'KCT' ? 'Không chịu thuế ⇒ 0' : `= Doanh thu × ${vatLabel(f.vat)}`}>
+            <input value={fmt(tax)} disabled className={`${erp.inputFull} bg-slate-50 text-right tabular-nums`} data-testid="f-tax" />
+          </FormRow>
+          <FormRow label="Hạn thanh toán theo quy định" required error={show('dueDate')} hint={r ? 'Đổi qua nút "Điều chỉnh lịch thanh toán"' : 'Mặc định = ngày hóa đơn + 30 ngày'}>
+            <input type="date" value={r ? r.dueDate : f.dueDate} disabled={ro || !!r} min={f.invoiceDate} onChange={(e) => set({ dueDate: e.target.value })} className={inp('dueDate')} data-testid="f-due" />
+          </FormRow>
+          <FormRow label="Tổng cộng" hint="= Doanh thu + Tiền thuế — số khách hàng phải thanh toán">
+            <input value={fmt(vnd)} disabled className={`${erp.inputFull} bg-[#eef4fb] text-right tabular-nums font-bold text-[#1e3a5f]`} data-testid="f-total" />
+          </FormRow>
+          <FormRow label="Ghi chú" className="md:col-span-2">
+            <textarea value={f.note} disabled={ro} onChange={(e) => set({ note: e.target.value })} rows={2} className={`${erp.inputFull} h-auto py-1.5`} />
+          </FormRow>
+        </div>
+      </Panel>
+
+      {r && (
+        <div className="grid gap-3">
+          <Panel title={`Các lần thu tiền (${r.payments.length})`} icon={HandCoins} noPad>
+            <table className={erp.table}>
+              <thead>
+                <tr>
+                  {['STT', 'Ngày thu', 'Loại tiền', 'Nguyên tệ', 'Tỷ giá', 'Quy đổi (VNĐ)', 'Chênh lệch tỷ giá', 'Luỹ kế đã TT', 'Còn phải TT', 'Ghi chú / chứng từ', 'Người ghi nhận'].map((h, i) => (
+                    <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 10 ? 'border-r-0' : ''}`}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...r.payments]
+                  .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))
+                  .map((p, i, arr) => {
+                    const cum = arr.slice(0, i + 1).reduce((s, x) => s + creditOf(x), 0);
+                    const pc = p.currency || 'VND';
+                    return (
+                      <tr key={p.id} className={erp.tr}>
+                        <td className={`${erp.td} border-l-0 text-center`}>{i + 1}</td>
+                        <td className={`${erp.td} text-center`}>{dmy(p.date)}</td>
+                        <td className={`${erp.td} text-center`}>{pc}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmtFx(pc === 'VND' ? p.amount : p.amountFx || 0, pc)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{pc === 'VND' ? '1' : fmtFx(p.rate || 0, 'USD')}</td>
+                        <td className={`${erp.td} ${erp.num} font-semibold text-emerald-700`}>{fmt(p.amount)}</td>
+                        <td className={`${erp.td} ${erp.num} ${(p.fxDiff || 0) > 0 ? 'text-emerald-700' : (p.fxDiff || 0) < 0 ? 'text-rose-700' : 'text-slate-400'}`}>{p.fxDiff ? `${p.fxDiff > 0 ? '+' : ''}${fmt(p.fxDiff)}` : '—'}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(cum)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(totalOf(r) - cum)}</td>
+                        <td className={erp.td}>{p.note || ''}</td>
+                        <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{p.by}</td>
+                      </tr>
+                    );
+                  })}
+                {!r.payments.length && (
+                  <tr>
+                    <td colSpan={11} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
+                      Chưa thu lần nào. Bấm "Thu tiền" khi thu được tiền.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </Panel>
+          <RecMailHistory recId={r.id} projectCode={r.projectCode} />
+          <Panel title="Lịch sử thay đổi" icon={History} noPad>
+            <div className="max-h-[360px] overflow-auto">
+              <table className={erp.table} data-testid="rec-history">
+                <thead className="sticky top-0">
+                  <tr>
+                    {['Thời gian', 'Người thực hiện', 'Thao tác', 'Nội dung', 'Lý do'].map((h, i) => (
+                      <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 4 ? 'border-r-0' : ''}`}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...r.history].reverse().map((h, i) => (
+                    <tr key={i} className={erp.tr}>
+                      <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{dt(h.at)}</td>
+                      <td className={`${erp.td} whitespace-nowrap`}>{h.by}</td>
+                      <td className={`${erp.td} whitespace-nowrap font-semibold ${h.action === 'Điều chỉnh lịch thanh toán' ? 'text-amber-700' : h.action === 'Thu tiền' ? 'text-emerald-700' : 'text-[#1e3a5f]'}`}>{h.action}</td>
+                      <td className={erp.td}>{h.detail}</td>
+                      <td className={`${erp.td} border-r-0 italic text-slate-600`}>{h.reason || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      {dlg === 'currency' && <CurrencyModal onClose={() => setDlg(null)} onAdded={(c) => (set({ currency: c.code, rate: c.refRate ? fmt(c.refRate) : '' }), setDlg(null))} flash={flash} />}
+      {r && dlg === 'collect' && <CollectModal r={r} onClose={() => setDlg(null)} flash={flash} />}
+      {r && dlg === 'resched' && <RescheduleModal r={r} onClose={() => setDlg(null)} flash={flash} />}
+      {r && dlg === 'delete' && (
+        <Modal
+          title="Xoá công nợ"
+          icon={Trash2}
+          onClose={() => setDlg(null)}
+          footer={
+            <>
+              <Btn onClick={() => setDlg(null)}>Huỷ</Btn>
+              <Btn
+                variant="danger"
+                icon={Trash2}
+                onClick={() => {
+                  remove(r.id);
+                  flash(`Đã xoá ${invName(r)}`);
+                  onBack();
+                }}
+              >
+                Xoá
+              </Btn>
+            </>
+          }
+        >
+          <p>
+            Xoá <b>{invName(r)}</b> ({fmt(totalOf(r))} VNĐ)? Chỉ xoá được khi chưa thu lần nào.
+          </p>
+        </Modal>
+      )}
+    </>
+  );
+};
+
+// ==========================================================================
+// Trang
+// ==========================================================================
+export const ReceivablePage: React.FC = () => {
+  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string } | { k: 'remind'; tab?: 'schedule' | 'log' }>({ k: 'list' });
+  const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
+  const flash: Flash = (msg, kind = 'ok') => {
+    setToast({ msg, kind });
+    setTimeout(() => setToast(null), 2600);
+  };
+  return (
+    <ErpPage>
+      {toast && (
+        <div className={`fixed top-5 right-5 z-[130] text-white px-4 py-2.5 rounded-[4px] shadow-lg flex items-center gap-2 text-[12px] font-semibold max-w-md ${toast.kind === 'error' ? 'bg-rose-700' : 'bg-[#1e3a5f]'}`}>
+          {toast.kind === 'error' ? <AlertCircle size={14} className="shrink-0" /> : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />} {toast.msg}
+        </div>
+      )}
+      {screen.k === 'list' ? (
+        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onRemind={(tab) => setScreen({ k: 'remind', tab })} flash={flash} />
+      ) : screen.k === 'remind' ? (
+        <ReminderScreen onBack={() => setScreen({ k: 'list' })} flash={flash} initialTab={screen.tab} />
+      ) : (
+        <FormScreen key={screen.id || 'new'} id={screen.id} onBack={() => setScreen({ k: 'list' })} onSaved={(id) => setScreen({ k: 'form', id })} flash={flash} />
+      )}
+    </ErpPage>
+  );
+};
+

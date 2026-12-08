@@ -55,7 +55,7 @@ export const DATA_COLS: Col[] = [
   c('Tiền OT', 120, 'money', (r) => r.OvertimePay),
   c('Tiền OT theo gói', 150, 'money', (r) => r.OvertimePayPackage),
   c('Số ngày Onsite', 120, 'n2', (r) => r.OnsiteDays),
-  c('Tiền onsite', 120, 'money', (r) => r.OnsiteAllowance, { title: 'Số đã chốt ở Báo cáo Onsite — gồm < 30km, ≥ 30km và tiền bổ sung tháng trước' }),
+  c('Tiền onsite', 120, 'money', (r) => r.OnsiteAllowance, { title: 'Số đã chốt ở Báo cáo Onsite — gồm < 30km, ≥ 30km, tiền bổ sung tháng trước, trừ truy thu tháng trước (phép duyệt sau khi chốt); có thể âm' }),
   c('PC thiết bị', 120, 'money', (r) => r.DeviceAllowance),
   c('PC gửi xe', 120, 'money', (r) => r.ParkingAllowance),
   c('PC khác', 120, 'money', (r) => r.OtherAllowances),
@@ -225,8 +225,8 @@ export const SalaryDetailPage: React.FC<{
 
   const crumbs = ['Trang chủ', 'PayRoll', 'Payroll', `Detail ${periodLabel(year, month)}`];
   const os = st.onsite;
-  // Kỳ chưa duyệt đang tính tạm ⇒ nhắc PC onsite lấy theo các dòng đã chốt ở Báo cáo Onsite
-  const onsiteWarn = f.canRead && st.hasPeriod && st.status !== PAY_APPROVED;
+  // Kỳ chưa duyệt đang tính tạm, hoặc còn đơn chưa chốt ⇒ nhắc PC onsite lấy theo các dòng đã chốt ở Báo cáo Onsite
+  const onsiteWarn = f.canRead && st.hasPeriod && (st.status !== PAY_APPROVED || !os.locked || os.unclosed > 0 || !!st.onsiteDrift || st.onsiteNoPayroll.length > 0);
   const totals = { 'Thực nhận': 0, 'Lương lần 1': 0, 'Lương lần 2': 0 } as Record<string, number>;
   rows.forEach((r) => {
     totals['Thực nhận'] += r.NetReceived;
@@ -249,7 +249,7 @@ export const SalaryDetailPage: React.FC<{
           { label: 'Phạm vi dòng', value: SCOPE_LABEL[scopeOf(ctx.profile)] },
           {
             label: 'Onsite (Báo cáo Onsite)',
-            value: os.lines ? `Đã chốt ${os.lines} người · ${fmtCurrency(os.total)}` : 'Chưa chốt dòng nào ⇒ Tiền onsite = 0',
+            value: `${os.lines ? `Đã chốt ${os.lines} người · ${fmtCurrency(os.total)}` : 'Chưa chốt dòng nào ⇒ Tiền onsite = 0'}${os.unclosed ? ` · còn ${os.unclosed} đơn chưa chốt` : ''} · ${os.locked ? 'Đã chốt kỳ' : 'Chưa chốt kỳ'}`,
           },
         ]}
       />
@@ -265,7 +265,11 @@ export const SalaryDetailPage: React.FC<{
           <AlertTriangle size={15} className="shrink-0 mt-0.5" />
           <div>
             <p className="font-bold">{`Tiền onsite = số các dòng đã chốt ở Báo cáo Onsite tháng ${periodLabel(year, month)} (${os.lines} người · ${fmtCurrency(os.total)})`}</p>
-            <p className="text-[11.5px]">HCNS bấm Chốt / Bỏ chốt ở PayRoll › Báo cáo Onsite là số trong bảng cập nhật ngay. Duyệt kỳ lương sẽ khoá onsite tháng này — dòng chưa chốt lúc đó chuyển sang kỳ sau.</p>
+            {!os.locked && <p className="text-[11.5px] font-semibold">{`Báo cáo Onsite tháng ${periodLabel(year, month)} chưa Chốt kỳ — HCNS có thể còn chốt thêm; vẫn duyệt lương được.`}</p>}
+            {os.unclosed > 0 && <p className="text-[11.5px] font-semibold">{`Còn ${os.unclosed} đơn HOD đã duyệt chưa chốt ở Báo cáo Onsite — chưa vào lương tháng này.`}</p>}
+            {st.onsiteDrift && <p className="text-[11.5px] font-semibold">{`Số onsite đã chốt hiện là ${fmtCurrency(st.onsiteDrift.closing)}, khác bảng lương đã lưu ${fmtCurrency(st.onsiteDrift.saved)} (chốt / bỏ chốt sau khi duyệt) — cần Thu thập lại.`}</p>}
+            {st.onsiteNoPayroll.length > 0 && <p className="text-[11.5px] font-semibold">{`${st.onsiteNoPayroll.length} người có onsite đã chốt nhưng không có trong bảng lương kỳ này (đã nghỉ việc) — HCNS trả ngoài (số dương) / thu ngoài (số âm — truy thu): ${st.onsiteNoPayroll.map((x) => `${x.code} ${x.name} ${fmtCurrency(x.amount)}`).join('; ')}.`}</p>}
+            <p className="text-[11.5px]">Payroll lấy số đã chốt tại thời điểm tính (tính tạm / duyệt kỳ / thu thập lại). Duyệt kỳ lương không khoá onsite; khoá onsite bằng nút Chốt kỳ tháng ở Báo cáo Onsite. Chốt sau khi duyệt chỉ vào lương tháng này khi Thu thập lại.</p>
           </div>
         </div>
       )}

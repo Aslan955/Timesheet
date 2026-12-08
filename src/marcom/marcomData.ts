@@ -124,6 +124,11 @@ export const SLIDE_SECONDS = [1, 2, 3, 5, 7, 10, 15];
 /** Tạm ẩn kênh đăng bài Microsoft Teams (UI + logic khoá ảnh) — đổi true để bật lại. */
 export const TEAMS_POST_ENABLED = false;
 
+/** Job mail Welcome của MarCom đã chạy chưa — false: cột trạng thái mail màn Welcome hiện "Chưa kích hoạt" (Q&A #42). */
+export const WELCOME_JOB_LIVE = true;
+/** Ghi chú log khi tới giờ gửi mà nhân sự chưa có email công ty (Q&A #36). */
+export const NOTE_NO_EMAIL = 'Thiếu email công ty';
+
 export type MailKind = 'birthday' | 'welcome';
 // đồng bộ code iMIS 05/11 — không có trạng thái "Bỏ qua" (người bị loại không gửi, không ghi log)
 export type MailStatus = 'sent' | 'failed' | 'test';
@@ -218,7 +223,8 @@ export const batchPhase = (tuesday: Date, now = new Date()): BatchPhase => {
  *  - Hoãn = HCNS đổi sang ngày onboard mới → tự xếp lại đợt.
  *  - Cancel Onboard = trạng thái Employee chuyển sang 'Cancel Onboard' → KHÔNG vào đợt Welcome nào, không gửi mail Welcome. */
 export const inWelcomeBatch = (e: MarcomEmployee) => e.isNewHire && e.status === 'Working';
-export const isCancelOnboard = (e: MarcomEmployee) => e.isNewHire && e.status === 'Cancel Onboard';
+/** Khung Cancel của màn Welcome: Cancel Onboard + người rút / nghỉ việc trước ngày onboard (Q&A #34). */
+export const isWithdrawnNewHire = (e: MarcomEmployee) => e.isNewHire && e.status !== 'Working';
 
 /** Nhân sự của đợt thứ 3 `tuesday` (cửa sổ batchWindow), loại Cancel Onboard / nghỉ việc; sắp theo ngày onboard rồi họ tên. */
 export const welcomeBatchMembers = (employees: MarcomEmployee[], tuesday: Date) => {
@@ -346,6 +352,7 @@ export const buildEmployees = (ref = new Date()): MarcomEmployee[] => {
     1, 1, 3, // đợt sau: thứ 4 x2, thứ 6
     0, -1, // Cancel Onboard: dự kiến onboard thứ 3 / thứ 2 đợt này nhưng đã huỷ
   ];
+  const WITHDRAWN_REASON = 'Nghỉ việc trước ngày onboard';
   const CANCEL_REASONS = ['Ứng viên từ chối offer, nhận việc nơi khác', 'Ứng viên không đến nhận việc, không liên lạc được'];
   NEW_HIRE_NAMES.forEach((name, j) => {
     const i = NAMES.length + j;
@@ -356,21 +363,23 @@ export const buildEmployees = (ref = new Date()): MarcomEmployee[] => {
     const noPhoto = j === 6 || j === 12;
     const cancelIdx = j - (NEW_HIRE_NAMES.length - CANCEL_REASONS.length); // 2 người cuối: Cancel Onboard
     const cancelled = cancelIdx >= 0;
+    const withdrawn = j === 7; // rút hồ sơ / nghỉ việc trước ngày onboard → khung Cancel (Q&A #34)
+    const noEmail = j === 1; // đợt trước (luôn đã qua) — IT chưa tạo email công ty → log "Thiếu email công ty" (Q&A #36)
     list.push({
       id: `E${String(i + 1).padStart(3, '0')}`,
       code: `SYN${String(1400 + j).padStart(5, '0')}`,
       name,
       division,
       position: positions[j % positions.length],
-      email: emailOf(name),
+      email: noEmail ? '' : emailOf(name),
       dob: toKey(new Date(1996 + (j % 6), (m + 4 + j) % 12, ((j * 9) % 27) + 1)),
       photoUrl: noPhoto ? null : makeAvatar(name, i),
       photoUpdatedAt: noPhoto ? null : toKey(addDays(date, -4)),
       onboardDate: toKey(date),
       isNewHire: true,
-      status: cancelled ? 'Cancel Onboard' : 'Working',
-      active: !cancelled,
-      cancelReason: cancelled ? CANCEL_REASONS[cancelIdx] : undefined,
+      status: cancelled ? 'Cancel Onboard' : withdrawn ? 'Resigned' : 'Working',
+      active: !cancelled && !withdrawn,
+      cancelReason: cancelled ? CANCEL_REASONS[cancelIdx] : withdrawn ? WITHDRAWN_REASON : undefined,
     });
   });
   return list;
@@ -395,7 +404,7 @@ export const buildMailLogs = (employees: MarcomEmployee[], ref = new Date()): Ma
     }
     // Mail sinh nhật các ngày đã qua trong năm; idx 9 = hôm đó đang tắt tự động → không có bản ghi ("Không gửi")
     // đồng bộ code iMIS 05/11 — người đã nghỉ việc / Cancel Onboard / thiếu email: không gửi, KHÔNG ghi log
-    if (passed && idx !== 9 && e.status === 'Working') {
+    if (passed && idx !== 9 && e.status === 'Working' && e.email) {
       {
         const failed = idx === 5;
         // idx 7: lần đầu lỗi, tự thử lại thành công sau 10 phút → lịch sử ghi cả 2 bản ghi (bản thành công không có ghi chú)
@@ -408,7 +417,19 @@ export const buildMailLogs = (employees: MarcomEmployee[], ref = new Date()): Ma
         });
       }
     }
-    // đồng bộ code iMIS 05/11 — chưa có job gửi mail Welcome (Module Marcom.Welcome) → nhật ký không có dòng Welcome tự động
+    // Mail Welcome (Q&A #25–#43): ngày onboard đã qua (hôm nay thì sau 10:00) → Thành công; thiếu email → Lỗi "Thiếu email công ty";
+    // người onboard sớm nhất (đợt trước) hôm đó đang tắt tự động → không có bản ghi ("Không gửi")
+    if (WELCOME_JOB_LIVE && e.isNewHire && e.status === 'Working') {
+      const d = fromKey(e.onboardDate);
+      const sentDay = d < today || (d.getTime() === today.getTime() && isPastTimeToday('10:00', ref));
+      const earliest = e.onboardDate === employees.filter((x) => x.isNewHire).map((x) => x.onboardDate).sort()[0];
+      if (sentDay && !earliest)
+        logs.push(
+          e.email
+            ? { id: `L-w-${e.id}`, kind: 'welcome', employeeId: e.id, employeeName: e.name, to: e.email, sentAt: at(d, 10, 0), status: 'sent' }
+            : { id: `L-w-${e.id}`, kind: 'welcome', employeeId: e.id, employeeName: e.name, to: '', sentAt: at(d, 10, 0), status: 'failed', note: NOTE_NO_EMAIL },
+        );
+    }
   });
   return logs.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
 };

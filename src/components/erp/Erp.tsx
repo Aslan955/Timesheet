@@ -48,12 +48,14 @@ export const ErpTitleBar: React.FC<{
   /** Nút "Quay lại" — luôn nằm bên trái (trước tiêu đề); các nút tác vụ nằm bên phải. */
   onBack?: () => void;
   backLabel?: string;
-}> = ({ crumbs = [], title, actions, meta, notice, onBack, backLabel = 'Quay lại' }) => (
+  /** Kiểu nút Quay lại (mặc định nút trắng). */
+  backVariant?: BtnVariant;
+}> = ({ crumbs = [], title, actions, meta, notice, onBack, backLabel = 'Quay lại', backVariant }) => (
   <div className="bg-white border border-slate-300 rounded-[4px]">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
       <div className="min-w-0 flex items-center gap-3">
         {onBack && (
-          <Btn icon={ArrowLeft} onClick={onBack} className="shrink-0">
+          <Btn icon={ArrowLeft} variant={backVariant} onClick={onBack} className="shrink-0">
             {backLabel}
           </Btn>
         )}

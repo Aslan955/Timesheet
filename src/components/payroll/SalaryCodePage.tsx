@@ -8,7 +8,7 @@ import { Ban, Check, Eye, Lock, LockOpen, Plus, Search, Send, ShieldCheck, Table
 import { Btn, ErpTitleBar, Panel, erp } from '../erp/Erp';
 import {
   Ctx, MailItem, Outcome, PAY_APPROVED, PAY_REJECTED, PAY_REQUESTED, PROFILES, SalaryApproval, SalaryDb, ToastType,
-  fmtD, fmtDT, nowIso, periodGrid, profileOf, seedDb, uiApprove, uiCreatePeriod, uiDelete, uiFlags, uiLock, uiReject, uiSendMailPeriod, uiUnlock,
+  fmtD, fmtDT, nowIso, onsiteLockBlock, onsiteNotClosedWarn, periodGrid, profileOf, seedDb, uiApprove, uiCreatePeriod, uiDelete, uiFlags, uiLock, uiReject, uiSendMailPeriod, uiUnlock,
 } from '../../payroll/salary/salaryData';
 import { useOnsite } from '../../onsite/OnsiteContext';
 import { AddNewPopup, ConfirmPopup, MailPreviewPopup, StatusPill, ToastStack } from './SalaryUi';
@@ -30,7 +30,7 @@ const NOTES_BACKEND: [string, string][] = [
   ['Xoá kỳ xoá mềm MỌI dòng Salary theo Year/Month chuỗi ⇒ xoá kỳ Rejected cũ cũng xoá dòng của kỳ mới cùng tháng; không xoá bảng import', 'SAS:409'],
   ['Khoá kỳ không kiểm trạng thái (khoá được kỳ Requested ⇒ không duyệt được); khoá tự từ chối đơn nghỉ chờ duyệt, mở khoá không hoàn tác', 'SAS:313-338; LeaveRequestService.cs:1210'],
   ['Import: xem tạm lấy dòng import Id LỚN nhất, upsert lấy Id NHỎ nhất; kỳ đã có dòng ⇒ chỉ RecalculateSalary (không tính lại công/OT, giữ Tiền onsite đã lưu)', 'SS:1396, 1518, 1594-1614'],
-  ['Onsite: ĐỀ XUẤT luồng mới — lấy số đã chốt ở Báo cáo Onsite (Phụ lục 03), Payroll không tự tính / gắn đơn. Tiền onsite = tiền các dòng HR đã bấm Chốt (gồm < 30km, ≥ 30km, bổ sung tháng trước); bảng lương + phiếu lương chỉ 2 cột Số ngày Onsite · Tiền onsite, vào ngay không chờ hoàn tất tháng; duyệt kỳ lương ⇒ khoá onsite tháng đó, dòng chưa chốt sang kỳ sau', 'Đề xuất — onsiteData.payrollFromClosing'],
+  ['Onsite: ĐỀ XUẤT luồng mới — lấy số đã chốt ở Báo cáo Onsite (Phụ lục 03), Payroll không tự tính / gắn đơn. Tiền onsite = tiền các dòng HR đã bấm Chốt tại thời điểm tính (gồm < 30km, ≥ 30km, bổ sung tháng trước); bảng lương + phiếu lương chỉ 2 cột Số ngày Onsite · Tiền onsite; duyệt kỳ lương không khoá onsite, còn đơn chưa chốt ⇒ chỉ cảnh báo', 'Đề xuất — onsiteData.payrollFromClosing'],
   ['Mail: dòng 8 hiện SỐ GIỜ OT dưới nhãn tiền; T13 luôn 0; "Các khoản trừ khác" đọc 2 trường không bao giờ có giá trị; hạn phản hồi ddMMyyyy', 'MS:404-457, 388-398'],
 ];
 const NOTES_UI: [string, string][] = [
@@ -70,7 +70,7 @@ export const SalaryCodePage: React.FC<{ initialProfile?: string; initialView?: {
   const [mails, setMails] = useState<MailItem[] | null>(null);
   const [crash, setCrash] = useState<string | null>(null);
   const profile = profileOf(profileKey);
-  // Kỳ chốt onsite dùng chung với Báo cáo Onsite — chốt xong là vào bảng lương ngay (kỳ đã duyệt giữ số đã lưu)
+  // Kỳ chốt onsite dùng chung với Báo cáo Onsite — Payroll đọc số đã chốt lúc tính (kỳ đã duyệt giữ số đã lưu)
   const { closings } = store;
   const ctx: Ctx = useMemo(() => ({ profile, now: nowIso(), closings }), [profile, db, closings]);
   const f = uiFlags(profile);
@@ -212,9 +212,12 @@ const PeriodListPage: React.FC<{
               ask('Are you sure you want to send mail this Salary?', run(() => uiSendMailPeriod(db, ctx, p.Year, p.Month), (o) => o.mails && showMails(o.mails))),
             )}
           {f.canApprove && (p.StatusId === PAY_REQUESTED || p.StatusId === PAY_REJECTED) &&
-            icon('Approve', Check, () => ask('Are you sure you want to Approve this Salary?', run((note) => uiApprove(db, ctx, p.Id, note)), true))}
+            icon('Approve', Check, () => ask(`${onsiteNotClosedWarn(ctx, p.Year, p.Month)}Are you sure you want to Approve this Salary?`, run((note) => uiApprove(db, ctx, p.Id, note)), true))}
           {f.canApprove && p.StatusId === PAY_REQUESTED && icon('Reject', Ban, () => ask('Are you sure you want to Reject this Salary?', run((note) => uiReject(db, ctx, p.Id, note)), true))}
-          {f.canManagePeriod && icon('Lock', LockOpen, () => ask('Lock this record?', run(() => uiLock(db, ctx, p.Id))))}
+          {f.canManagePeriod && icon('Lock', LockOpen, () => {
+            const ob = onsiteLockBlock(ctx, p.Year, p.Month);
+            return ob ? apply({ db, toast: { type: 'error', text: ob }, done: false }) : ask('Lock this record?', run(() => uiLock(db, ctx, p.Id)));
+          })}
         </>
       )}
     </div>

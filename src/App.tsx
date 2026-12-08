@@ -27,6 +27,14 @@ import { RevenuePlanPage } from './components/RevenuePlanPage';
 import { CompanyOverviewPage } from './components/CompanyOverviewPage';
 import { PayrollApprovalPage } from './components/PayrollApprovalPage';
 import { PayrollListPage } from './components/PayrollListPage';
+import { ReceivablePage } from './components/ReceivablePage';
+import { ReceivableProvider } from './business/ReceivableContext';
+import { WorkShell } from './components/work/workUi';
+import { WorkProjectsPage } from './components/work/WorkProject';
+import { MyWorkPage, WorkComparePage, WorkSearchPage } from './components/work/WorkPages';
+import { WorkTimesheetPage } from './components/work/WorkTimesheet';
+import { WorkBoardPage } from './components/work/WorkBoardConfig';
+import { PayablePage } from './components/PayablePage';
 import { PayrollProvider } from './payroll/PayrollContext';
 import { OnsiteProvider } from './onsite/OnsiteContext';
 import { ProjectLaborCostPage } from './components/ProjectLaborCostPage';
@@ -181,6 +189,25 @@ export default function App() {
         return <BusinessProjectPage />;
       case 'PM · Tổng quan':
         return <OverviewPage />;
+      case 'Công nợ phải thu':
+        return <ReceivablePage />;
+      case 'Công nợ phải trả':
+        return <PayablePage />;
+      // iMIS Work — Quản lý công việc (thay Jira)
+      case 'Work · Việc của tôi':
+        return <WorkShell><MyWorkPage onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · Backlog':
+        return <WorkShell><WorkBoardPage key="backlog" mode="backlog" onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · Board':
+        return <WorkShell><WorkBoardPage key="board" mode="board" onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · Dự án & Board':
+        return <WorkShell><WorkProjectsPage onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · Tìm kiếm issue':
+        return <WorkShell><WorkSearchPage onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · Timesheet':
+        return <WorkShell><WorkTimesheetPage onNavigate={setActiveItem} /></WorkShell>;
+      case 'Work · So sánh Jira':
+        return <WorkShell><WorkComparePage onNavigate={setActiveItem} /></WorkShell>;
       case 'Mục tiêu kinh doanh':
         return <BizTargetPage />;
       case 'CRM · Tổng quan':
@@ -322,6 +349,7 @@ export default function App() {
             <FinancePlanProvider>
               <BusinessProjectProvider>
                 <BizTargetProvider>
+                <ReceivableProvider>
                   <PayrollProvider>
                   <OnsiteProvider>
                     <BlockPlanProvider>
@@ -335,6 +363,7 @@ export default function App() {
                     </BlockPlanProvider>
                   </OnsiteProvider>
                   </PayrollProvider>
+                </ReceivableProvider>
                 </BizTargetProvider>
               </BusinessProjectProvider>
             </FinancePlanProvider>

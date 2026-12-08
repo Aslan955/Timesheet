@@ -1,8 +1,8 @@
 /**
  * Dữ liệu + hàm nghiệp vụ onsite dùng chung cho 3 màn — luồng đơn theo code iMIS, cách tính tiền theo đề xuất mới:
  *  - Quản lý Đơn từ › Đơn công tác  (TotalRequests/OnsiteRequestComponent.razor + TotalRequestsService)
- *  - PayRoll › Báo cáo Onsite        — ĐỀ XUẤT: HCNS chốt từng dòng tại đây, chốt là vào Payroll ngay (không có bước hoàn tất tháng)
- *  - PayRoll › Payroll               — ĐỀ XUẤT: chỉ đọc số đã chốt, không tự tính / gắn đơn
+ *  - PayRoll › Báo cáo Onsite        — ĐỀ XUẤT: HCNS chốt dòng / Chốt kỳ tháng (không phụ thuộc duyệt kỳ lương); đơn HOD duyệt sau mốc chốt kỳ ⇒ bổ sung tháng sau
+ *  - PayRoll › Payroll               — ĐỀ XUẤT: đọc số đã chốt tại thời điểm tính, không tự tính / gắn đơn
  *  Mức hỗ trợ theo Phụ lục 03 (Hà Nội: < 30km 100.000 đ, ≥ 30km 180.000 đ / ngày công).
  * Tên người / dự án đều là dữ liệu giả lập.
  */
@@ -20,8 +20,12 @@ export interface Slot extends TimeSlot {
   address: string;
   /** Phụ lục 03: khoảng cách từ trụ sở của ngày đó quyết định mức hỗ trợ. */
   zone: SiteZone;
+  /** Đơn tạo trước bản mới chưa khai khoảng cách: tạm tính < 30km, HCNS bổ sung ở Báo cáo Onsite › chi tiết dòng (D-63, D-64). */
+  zoneMissing?: boolean;
 }
 export interface LogItem { at: string; by: string; action: string; detail: string }
+/** Rà soát đơn cũ khi migrate: PAY = trả bù (vào bổ sung kỳ đầu tiên chưa chốt kỳ, tính từ lúc quyết định), SKIP = bỏ qua. */
+export interface LegacyReview { group: 2 | 3; note: string; decision?: 'PAY' | 'SKIP'; decidedAt?: string; decidedBy?: string }
 export interface OnsiteRec {
   id: string; code: string; projectId: string; employeeId: string;
   hodStatus: HodSt; hodApprovedAt?: string; hodApprovedBy?: string;
@@ -30,6 +34,10 @@ export interface OnsiteRec {
   isLocked: boolean;
   /** Đã chốt ở Báo cáo Onsite (kỳ chốt OC-yyyy-mm) — thay cho việc gắn SalaryApprovalId khi duyệt lương. */
   closingId?: string;
+  /** Bỏ chốt để sửa ⇒ giữ kỳ gốc: duyệt lại lúc nào cũng chỉ chốt lại vào kỳ này (thay số cũ). */
+  heldClosingId?: string;
+  /** Đơn cũ từ chuyển dữ liệu chưa được trả (nhóm ② gắn kỳ lương nhưng đối soát lệch / ③ đã duyệt chưa gắn kỳ lương) — HCNS rà soát. */
+  legacy?: LegacyReview;
   regType: 0 | 1 | 2; description: string; hodId: string; attachment?: string;
   note?: string; slots: Slot[]; history: LogItem[];
 }
@@ -72,11 +80,36 @@ export const EMPLOYEES = [
   { id: 'E5', code: 'V01177', name: 'Phan Ngọc Mai', dept: 'Khối Delivery 1', contract: 'Chính thức' as Contract },
   { id: 'E6', code: 'V01203', name: 'Lý Minh Khoa', dept: 'Khối Delivery 1', contract: 'Thực tập' as Contract },
 ];
-/** Đơn nghỉ phép đã duyệt — kiểm tra trùng lịch và trừ giờ khi tính phụ cấp. */
-export const LEAVES = [
-  { employeeId: 'E2', start: '2026-11-20T08:00', end: '2026-11-20T17:30', totalHours: 8, label: 'Nghỉ phép năm' },
-  { employeeId: 'E3', start: '2026-10-14T13:30', end: '2026-10-14T17:30', totalHours: 4, label: 'Nghỉ phép năm (chiều)' },
+/** Ngày của đơn chưa khai khoảng cách (tạm tính < 30km). */
+export const missingZoneDays = (recs: OnsiteRec[]) => recs.flatMap((r) => r.slots.filter((s) => s.zoneMissing).map((s) => ({ rec: r, date: s.date })));
+/** Đơn nghỉ phép (mô phỏng LeaveRequest). Chỉ đơn APPROVED trừ giờ onsite; REQUESTED chỉ cảnh báo; REJECTED bỏ qua (D-47). */
+export type LeaveSt = 'REQUESTED' | 'APPROVED' | 'REJECTED';
+export interface LeaveRec {
+  id: string; code: string; employeeId: string; start: string; end: string; totalHours: number; label: string;
+  status: LeaveSt; createdAt: string; approvedAt?: string; approvedBy?: string; note?: string;
+}
+export const INIT_LEAVES: LeaveRec[] = [
+  { id: 'LV1', code: 'LR_20261116_0001', employeeId: 'E2', start: '2026-11-20T08:00', end: '2026-11-20T17:30', totalHours: 8, label: 'Nghỉ phép năm', status: 'APPROVED', createdAt: '2026-11-16T09:00', approvedAt: '2026-11-17T10:00', approvedBy: 'Phạm Thu Hà' },
+  { id: 'LV2', code: 'LR_20261012_0001', employeeId: 'E3', start: '2026-10-14T13:30', end: '2026-10-14T17:30', totalHours: 4, label: 'Nghỉ phép năm (chiều)', status: 'APPROVED', createdAt: '2026-10-12T08:00', approvedAt: '2026-10-13T09:00', approvedBy: 'Phạm Thu Hà' },
+  // Demo truy thu: chốt dòng Lan (hoặc Chốt kỳ 11) rồi duyệt LV4 ⇒ ngày 10/11 đã trả 100.000 đ bị truy thu
+  { id: 'LV4', code: 'LR_20261125_0002', employeeId: 'E2', start: '2026-11-10T13:30', end: '2026-11-10T17:30', totalHours: 4, label: 'Nghỉ phép năm (chiều)', status: 'REQUESTED', createdAt: '2026-11-25T16:00',
+    note: 'Log muộn trùng ngày onsite 10/11 (đơn ONS_20261106_0001)' },
+  { id: 'LV5', code: 'LR_20261106_0003', employeeId: 'E1', start: '2026-10-08T08:00', end: '2026-10-08T17:30', totalHours: 8, label: 'Nghỉ phép năm', status: 'REQUESTED', createdAt: '2026-11-06T10:00',
+    note: 'Log muộn sau khi đã chốt kỳ onsite 10/2026 (04/11 17:00) — duyệt ⇒ truy thu vào kỳ 11' },
+  { id: 'LV6', code: 'LR_20261006_0001', employeeId: 'E4', start: '2026-09-23T08:00', end: '2026-09-23T17:30', totalHours: 8, label: 'Nghỉ phép năm', status: 'REQUESTED', createdAt: '2026-10-06T09:00',
+    note: 'Log sau khi lương 09 đã duyệt (05/10) — code hiện chặn duyệt / từ chối, tự từ chối khi khoá kỳ lương 09 ⇒ không phát sinh truy thu' },
 ];
+/** Kho đơn phép của phiên — OnsiteContext cập nhật khi duyệt / từ chối; các hàm tính đọc qua leavesNow(). */
+let leaveStore: LeaveRec[] = INIT_LEAVES;
+export const setLeaveStore = (l: LeaveRec[]) => { leaveStore = l; };
+export const leavesNow = () => leaveStore;
+export const approvedLeaves = () => leaveStore.filter((l) => l.status === 'APPROVED');
+const onDate = (l: LeaveRec, date: string) => l.start.slice(0, 10) <= date && date <= l.end.slice(0, 10);
+/** Phép đã duyệt của NV trùng ngày — số giờ trừ khi tính ngày công. */
+export const approvedLeavesOn = (eid: string, date: string) => approvedLeaves().filter((l) => l.employeeId === eid && onDate(l, date));
+/** Phép chờ duyệt trùng ngày — chỉ cảnh báo, chưa trừ. */
+export const pendingLeavesOn = (eid: string, date: string) => leaveStore.filter((l) => l.status === 'REQUESTED' && l.employeeId === eid && onDate(l, date));
+const leaveHoursOf = (ls: LeaveRec[], date: string) => ls.reduce((s, l) => s + leaveHoursOnDate(l.start, l.end, l.totalHours, date), 0);
 
 // ───────────────────────── Hàm nghiệp vụ ─────────────────────────
 // Khai báo function (hoisted) vì INIT_RECORDS bên dưới gọi calcHours lúc nạp module.
@@ -189,6 +222,23 @@ const SEED_RECORDS: SeedRec[] = [
     slots: ['2026-09-21', '2026-09-22', '2026-09-23', '2026-09-24', '2026-09-25'].map((d) => full(d)),
     history: [log('2026-09-18T09:00', 'Vũ Đức Thành', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-09-19T10:00', 'Ngô Đức Mạnh', 'Duyệt', 'Đã được phê duyệt cấp 2 (HOD/Admin)'), log('2026-10-04T16:00', 'Đỗ Mai Anh', 'Chốt onsite', 'Chốt ở Báo cáo Onsite tháng 09/2026')],
   },
+  // ── Đơn cũ từ chuyển dữ liệu (chưa được trả) — chờ HCNS rà soát ở Báo cáo Onsite ──
+  {
+    id: 'L1', code: 'ONS_20260915_0003', projectId: 'P1', employeeId: 'E5', hodStatus: 'APPROVED', hodApprovedAt: '2026-09-20T10:00', hodApprovedBy: 'Phạm Thu Hà',
+    status: 'APPROVED', approvedAt: '2026-09-20T10:00', approveBy: 'Phạm Thu Hà', createdAt: '2026-09-15T09:00', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
+    isLocked: false, address: 'Hội sở Ngân hàng A, Hà Nội', zone: 'HN_LT30', regType: 0, description: 'Hỗ trợ đối soát (dữ liệu cũ)', hodId: 'u-hod',
+    legacy: { group: 3, note: 'Đã duyệt 20/09 nhưng không gắn kỳ lương (kỳ lương 09 từng bị từ chối rồi duyệt lại) — chưa trả' },
+    slots: ['2026-09-16', '2026-09-17'].map((d) => full(d)),
+    history: [log('2026-09-15T09:00', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-09-20T10:00', 'Phạm Thu Hà', 'Duyệt', 'Đã được phê duyệt cấp 2 (HOD/Admin)')],
+  },
+  {
+    id: 'L2', code: 'ONS_20260928_0001', projectId: 'P1', employeeId: 'E1', hodStatus: 'APPROVED', hodApprovedAt: '2026-10-03T09:00', hodApprovedBy: 'Phạm Thu Hà',
+    status: 'APPROVED', approvedAt: '2026-10-03T09:00', approveBy: 'Phạm Thu Hà', createdAt: '2026-09-28T09:00', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
+    isLocked: false, address: 'Hội sở Ngân hàng A, Hà Nội', zone: 'HN_LT30', regType: 0, description: 'Trực go-live (dữ liệu cũ)', hodId: 'u-hod',
+    legacy: { group: 2, note: 'Gắn kỳ lương 09/2026 nhưng bảng lương đã thu thập trước lúc HOD duyệt (03/10) ⇒ không có trong Tiền onsite — đối soát lệch' },
+    slots: ['2026-09-29', '2026-09-30'].map((d) => full(d)),
+    history: [log('2026-09-28T09:00', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-10-03T09:00', 'Phạm Thu Hà', 'Duyệt', 'Đã được phê duyệt cấp 2 (HOD/Admin)')],
+  },
   {
     id: 'r9', code: 'ONS_20261102_0001', projectId: 'P1', employeeId: 'E5', hodStatus: 'APPROVED', hodApprovedAt: '2026-11-02T15:00', hodApprovedBy: 'Phạm Thu Hà',
     status: 'APPROVED', approvedAt: '2026-11-02T15:00', approveBy: 'Phạm Thu Hà', createdAt: '2026-11-02T08:00', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
@@ -207,7 +257,8 @@ const SEED_RECORDS: SeedRec[] = [
     id: 'r11', code: 'ONS_20261113_0002', projectId: 'P1', employeeId: 'E5', hodStatus: 'APPROVED', hodApprovedAt: '2026-11-14T10:10', hodApprovedBy: 'Phạm Thu Hà',
     status: 'APPROVED', approvedAt: '2026-11-14T10:10', approveBy: 'Phạm Thu Hà', createdAt: '2026-11-13T16:00', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
     isLocked: false, address: 'Hội sở Ngân hàng A, Hà Nội', zone: 'HN_LT30', regType: 0, description: 'Hỗ trợ đối soát cuối ngày (6 giờ)', hodId: 'u-hod',
-    slots: [full('2026-11-16', '09:00', '16:30')],
+    // Đơn tạo trước bản mới: chưa khai khoảng cách (D-08) — tạm tính < 30km
+    slots: [{ ...full('2026-11-16', '09:00', '16:30'), address: 'Hội sở Ngân hàng A, Hà Nội', zone: 'HN_LT30', zoneMissing: true }],
     history: [log('2026-11-13T16:00', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-11-14T10:10', 'Phạm Thu Hà', 'Duyệt', 'Đã được phê duyệt cấp 2 (HOD/Admin)')],
   },
   {
@@ -284,6 +335,20 @@ export interface ClosingDay {
   date: string; hours: number; leave: number; valid: number; unit: number; rate: number; amount: number; carry: boolean; recIds: string[];
   /** Khoảng cách của ngày (dòng lịch trình có mức cao nhất) — phân cột ngày công < 30km / ≥ 30km. */
   zone?: SiteZone;
+  /** Lúc đóng băng số của ngày — phép duyệt sau mốc này mà làm giảm tiền ⇒ truy thu. */
+  frozenAt?: string;
+}
+/** Truy thu (D-46): phép duyệt sau khi ngày onsite đã chốt (đóng băng) làm giảm tiền ⇒ khoản âm vào kỳ onsite đầu tiên chưa chốt kỳ.
+ *  Kỳ gốc giữ nguyên số đã chốt / đã trả. */
+export interface Clawback {
+  key: string; employeeId: string; date: string;
+  /** Kỳ đã chốt ngày onsite (đã trả) · kỳ nhận khoản truy thu */
+  sourceId: string; targetId: string;
+  leaveCodes: string[]; at: string;
+  hours: number; leaveBefore: number; leaveNow: number; valid: number;
+  /** Số âm: ngày công / tiền bị trừ lại */
+  unit: number; rate: number; amount: number; paid: number;
+  zone?: SiteZone; recIds: string[]; note: string;
 }
 export interface ClosingLine {
   employeeId: string;
@@ -293,19 +358,44 @@ export interface ClosingLine {
   carryUnits: number; carryAmount: number;
   /** Ngày onsite không được tính tiền (ngoài HN, HĐ không đủ điều kiện, chưa đủ 1 ngày công) */
   noPayDays: number;
+  /** Truy thu tháng trước (số âm) — đã cộng vào units / amount. */
+  clawUnits?: number; clawAmount?: number; claws?: Clawback[];
   units: number; amount: number; detail: ClosingDay[];
 }
 export interface OnsiteClosing {
   id: string; year: number; month: number;
-  /** APPROVED = kỳ lương cùng tháng đã duyệt ⇒ tháng onsite khoá (không chốt / bỏ chốt); OPEN = còn chốt được. Suy từ Payroll (liveClosings). */
-  status: 'OPEN' | 'APPROVED';
-  /** Lúc duyệt kỳ lương (khoá tháng onsite). */
-  approvedAt?: string; approvedBy?: string;
-  /** Số của các đơn ĐÃ CHỐT — tính lại mỗi lần chốt / bỏ chốt; Payroll đọc thẳng. */
+  /** Lần Chốt kỳ đầu tiên — chỉ để biết tháng đã từng chốt kỳ (khoá Mở lại kỳ của tháng trước). Mốc tính kỳ là lockedAt. */
+  startedAt?: string;
+  /** Đã chốt kỳ: tháng khoá chốt / bỏ chốt từng dòng; "Mở lại kỳ" được đến khi tháng sau chốt kỳ. */
+  locked?: boolean;
+  lockedAt?: string; lockedBy?: string;
+  /** Lịch sử Chốt kỳ / Mở lại kỳ (ai, lúc nào). */
+  history?: LogItem[];
+  /** Số đã chốt đóng băng theo (NV|ngày) — lưu lúc chốt / bỏ chốt; phép, HĐ, mức đổi sau đó không làm đổi số. */
+  frozen?: Record<string, ClosingDay>;
+  /** Số của các đơn ĐÃ CHỐT — tính lại mỗi lần chốt / bỏ chốt; Payroll đọc tại thời điểm tính. */
   saved?: ClosingLine[];
+  /** Số đơn HOD đã duyệt còn chốt được vào kỳ này nhưng chưa chốt — Payroll cảnh báo. */
+  unclosedRecs?: number;
+  /** Khoản truy thu đã đóng băng lúc Chốt kỳ kỳ này; Mở lại kỳ ⇒ bỏ, tính lại. */
+  clawFrozen?: Clawback[];
 }
 export const closingName = (c: { month: number; year: number }) => `${String(c.month).padStart(2, '0')}/${c.year}`;
 export const closingIdOf = (y: number, m: number) => `OC-${y}-${String(m).padStart(2, '0')}`;
+/** ĐỀ XUẤT: phạm vi xem Báo cáo Onsite theo vai trò — HR / Admin / PMO toàn bộ; Member dòng của mình; PM dự án mình làm PM; HOD dự án thuộc khối + dự án mình làm PM. */
+export interface ReportScope { kind: 'all' | 'self' | 'projects'; label: string; canSee: (employeeId: string, projectId: string) => boolean }
+export function reportScope(role: RoleKey): ReportScope {
+  const uid = USERS[role].id;
+  if (role === 'hr' || role === 'admin') return { kind: 'all', label: 'Toàn bộ', canSee: () => true };
+  if (role === 'pmo') return { kind: 'all', label: 'Toàn bộ (chỉ xem)', canSee: () => true };
+  if (role === 'emp') {
+    const me = EMPLOYEES.find((e) => e.userId === uid)?.id;
+    return { kind: 'self', label: 'Dòng onsite của tôi', canSee: (eid) => eid === me };
+  }
+  const hodOrg = role === 'hod' ? HODS.find((h) => h.id === uid)?.org : undefined;
+  const pids = new Set(PROJECTS.filter((p) => p.pmId === uid || (!!hodOrg && p.org === hodOrg)).map((p) => p.id));
+  return { kind: 'projects', label: hodOrg ? `Dự án ${hodOrg} + dự án tôi làm PM` : 'Dự án tôi làm PM', canSee: (_e, pid) => pids.has(pid) };
+}
 /** HCNS và Admin được chốt / mở lại chốt (đã xác nhận — quyền mới Report_Onsite.Approve). */
 export const canCloseOnsite = (role: RoleKey) => role === 'hr' || role === 'admin';
 
@@ -323,38 +413,153 @@ export function creatableProjects(role: RoleKey, userId: string) {
 }
 
 /** Chi tiết ngày của kỳ chốt mẫu đã chốt (đủ 8h, mức cũ 100.000 đ — trước ngày áp dụng Phụ lục 03). */
-const seedDays = (dates: string[], recId: string): ClosingDay[] =>
-  dates.map((date) => ({ date, hours: 8, leave: 0, valid: 8, unit: 1, rate: 100_000, amount: 100_000, carry: false, recIds: [recId] }));
+const seedDays = (dates: string[], recId: string, frozenAt: string): ClosingDay[] =>
+  dates.map((date) => ({ date, hours: 8, leave: 0, valid: 8, unit: 1, rate: 100_000, amount: 100_000, carry: false, recIds: [recId], zone: 'HN_LT30', frozenAt }));
+const seedFrozen = (eid: string, days: ClosingDay[]) => Object.fromEntries(days.map((d) => [`${eid}|${d.date}`, d]));
+const SEED_09 = seedDays(['2026-09-21', '2026-09-22', '2026-09-23', '2026-09-24', '2026-09-25'], 'r8', '2026-10-04T16:00');
+const SEED_10 = seedDays(['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'], 'r1', '2026-11-04T17:00');
 
 export const INIT_CLOSINGS: OnsiteClosing[] = [
-  { id: 'OC-2026-09', year: 2026, month: 9, status: 'APPROVED', approvedAt: '2026-10-04T16:00', approvedBy: 'Đỗ Mai Anh',
-    saved: [{ employeeId: 'E4', unitsLT30: 5, unitsGE30: 0, carryUnits: 0, carryAmount: 0, noPayDays: 0, units: 5, amount: 500_000, detail: seedDays(['2026-09-21', '2026-09-22', '2026-09-23', '2026-09-24', '2026-09-25'], 'r8') }] },
-  { id: 'OC-2026-10', year: 2026, month: 10, status: 'OPEN',
-    saved: [{ employeeId: 'E1', unitsLT30: 5, unitsGE30: 0, carryUnits: 0, carryAmount: 0, noPayDays: 0, units: 5, amount: 500_000, detail: seedDays(['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'], 'r1') }] },
-  { id: 'OC-2026-11', year: 2026, month: 11, status: 'OPEN' },
+  { id: 'OC-2026-09', year: 2026, month: 9, startedAt: '2026-10-04T16:00', locked: true, lockedAt: '2026-10-04T16:00', lockedBy: 'Đỗ Mai Anh', history: [log('2026-10-04T16:00', 'Đỗ Mai Anh', 'Chốt kỳ', 'Chốt kỳ 09/2026')],
+    frozen: seedFrozen('E4', SEED_09),
+    saved: [{ employeeId: 'E4', unitsLT30: 5, unitsGE30: 0, carryUnits: 0, carryAmount: 0, noPayDays: 0, units: 5, amount: 500_000, detail: SEED_09 }] },
+  { id: 'OC-2026-10', year: 2026, month: 10, startedAt: '2026-11-04T17:00', locked: true, lockedAt: '2026-11-04T17:00', lockedBy: 'Đỗ Mai Anh', history: [log('2026-11-04T17:00', 'Đỗ Mai Anh', 'Chốt kỳ', 'Chốt kỳ 10/2026')],
+    frozen: seedFrozen('E1', SEED_10),
+    saved: [{ employeeId: 'E1', unitsLT30: 5, unitsGE30: 0, carryUnits: 0, carryAmount: 0, noPayDays: 0, units: 5, amount: 500_000, detail: SEED_10 }] },
+  { id: 'OC-2026-11', year: 2026, month: 11 },
 ];
 
 const ymOf = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
 export const recMonth = (r: OnsiteRec) => startDate(r).slice(0, 7);
 
-/** Một đơn có vào kỳ chốt tháng (y, m) không: đơn trong tháng, hoặc đơn tháng trước duyệt muộn sau khi tháng đó đã khoá (kỳ lương đã duyệt). */
+export const rowKey = (employeeId: string, projectId: string) => `${employeeId}|${projectId}`;
+const monthNo = (y: number, m: number) => y * 12 + m;
+const ymOfNo = (k: number) => ({ y: Math.floor((k - 1) / 12), m: ((k - 1) % 12) + 1 });
+const nameOfNo = (k: number) => closingName({ year: ymOfNo(k).y, month: ymOfNo(k).m });
+/** Mốc chốt tháng = lần Chốt kỳ GẦN NHẤT; kỳ đang mở (chưa chốt / mở lại) ⇒ chưa có mốc, đơn duyệt lúc này vẫn tính vào kỳ đó. */
+export const closingStart = (c?: OnsiteClosing) => (c?.locked ? c.lockedAt : undefined);
+/** Chốt kỳ theo thứ tự: tháng trước chưa chốt kỳ ⇒ trả tên tháng đó (chặn). Chỉ miễn khi chưa có kỳ chốt nào trước tháng này (tháng đầu sau triển khai). */
+export function prevMonthOpen(closings: OnsiteClosing[], y: number, m: number): string | null {
+  const k = monthNo(y, m) - 1, p = ymOfNo(k);
+  const c = closings.find((x) => x.id === closingIdOf(p.y, p.m));
+  const open = c ? !c.locked : closings.some((x) => monthNo(x.year, x.month) < k);
+  return open ? closingName({ year: p.y, month: p.m }) : null;
+}
+/** Onsite tháng (y, m) đã chốt kỳ — điều kiện để Payroll khoá kỳ lương. Tháng trước kỳ chốt đầu tiên (trước triển khai, đã migrate) coi như đã chốt. */
+export function onsiteMonthClosed(closings: OnsiteClosing[], y: number, m: number): boolean {
+  const c = closings.find((x) => x.id === closingIdOf(y, m));
+  return c ? !!c.locked : !closings.some((x) => monthNo(x.year, x.month) < monthNo(y, m));
+}
+/** Tháng sau (y, m) đã chốt kỳ (có mốc) ⇒ tháng (y, m) không mở lại / bỏ chốt được nữa. */
+export const laterMonthStarted = (closings: OnsiteClosing[], y: number, m: number) =>
+  closings.some((c) => monthNo(c.year, c.month) > monthNo(y, m) && !!c.startedAt);
+/** Lúc HOD duyệt — lần duyệt duy nhất của đơn; PMO duyệt lại không làm đơn đổi kỳ. Đơn cũ HCNS cho trả bù ⇒ tính từ lúc quyết định. */
+export const approvedTime = (r: OnsiteRec) => (r.legacy?.decision === 'PAY' && r.legacy.decidedAt) || r.hodApprovedAt || r.approvedAt || '';
+/** Tháng k "đã qua" tại thời điểm t: HCNS đã bắt đầu chốt tháng k (hoặc một tháng sau k) trước t. */
+const passedAt = (closings: OnsiteClosing[], k: number, t: string) =>
+  closings.some((c) => monthNo(c.year, c.month) >= k && (closingStart(c) ?? '\uffff') < t);
+/** Kỳ chốt của một đơn duyệt lúc t, onsite tháng ym: tháng đó nếu chưa chốt; đã chốt ⇒ kỳ đầu tiên chưa bắt đầu chốt (bổ sung). */
+export function targetMonthAt(ym: string, closings: OnsiteClosing[], t: string) {
+  let k = monthNo(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)));
+  while (passedAt(closings, k, t)) k++;
+  return { k, ...ymOfNo(k), name: nameOfNo(k) };
+}
+
+/** Đơn có vào kỳ chốt tháng (y, m) không — chỉ dựa vào chốt ở Báo cáo Onsite, không dựa vào duyệt kỳ lương:
+ *  HOD duyệt trước mốc chốt tháng của đơn ⇒ kỳ của tháng đó; duyệt sau (log bù / duyệt bù) ⇒ bổ sung vào kỳ đầu tiên chưa chốt. */
 export function evalClosing(r: OnsiteRec, closings: OnsiteClosing[], y: number, m: number) {
-  const ym = ymOf(y, m), id = closingIdOf(y, m), rm = recMonth(r);
-  if (r.closingId && r.closingId !== id) return { ok: false, carry: false, why: `Đã chốt ở kỳ ${r.closingId.slice(3).split('-').reverse().join('/')}` };
+  const id = closingIdOf(y, m), rm = recMonth(r), cur = monthNo(y, m), own = monthNo(Number(rm.slice(0, 4)), Number(rm.slice(5, 7)));
+  const rmName = `${rm.slice(5)}/${rm.slice(0, 4)}`;
+  if (r.closingId === id) return { ok: true, carry: own !== cur, why: own !== cur ? `Bổ sung tháng ${rmName}` : 'Onsite trong tháng' };
+  if (r.closingId) return { ok: false, carry: false, why: `Đã chốt ở kỳ ${r.closingId.slice(3).split('-').reverse().join('/')}` };
   if (r.hodStatus !== 'APPROVED' || r.status !== 'APPROVED') return { ok: false, carry: false, why: `Chưa được HOD duyệt (${HOD_LABEL[r.hodStatus]})` };
-  if (rm > ym) return { ok: false, carry: false, why: 'Thuộc tháng sau' };
-  if (rm === ym) return { ok: true, carry: false, why: 'Onsite trong tháng' };
-  const own = closings.find((c) => c.id === closingIdOf(Number(rm.slice(0, 4)), Number(rm.slice(5, 7))));
-  if (!own || own.status !== 'APPROVED') return { ok: false, carry: false, why: `Kỳ lương ${rm.slice(5)}/${rm.slice(0, 4)} chưa duyệt — đơn chốt vào kỳ của tháng đó` };
-  return { ok: true, carry: true, why: `Duyệt muộn sau khi kỳ lương ${rm.slice(5)}/${rm.slice(0, 4)} đã duyệt ⇒ chốt bổ sung vào kỳ này` };
+  if (own > cur) return { ok: false, carry: false, why: 'Thuộc tháng sau' };
+  // Đơn cũ chưa trả: chỉ vào kỳ khi HCNS rà soát chọn Trả bù
+  if (r.legacy && r.legacy.decision !== 'PAY')
+    return { ok: false, carry: false, why: r.legacy.decision === 'SKIP' ? 'Đơn cũ — HCNS bỏ qua khi rà soát' : 'Đơn cũ chưa trả — chờ HCNS rà soát (Báo cáo Onsite › Rà soát đơn cũ)' };
+  // Đơn bỏ chốt để sửa: giữ kỳ gốc, không xét mốc (nếu sửa sang tháng sau kỳ gốc thì bỏ giữ)
+  const held = r.heldClosingId;
+  if (held && own <= monthNo(Number(held.slice(3, 7)), Number(held.slice(8, 10)))) {
+    const hn = held.slice(3).split('-').reverse().join('/');
+    return held === id ? { ok: true, carry: own !== cur, why: `Đơn sửa sau khi bỏ chốt — giữ kỳ gốc ${hn}` } : { ok: false, carry: false, why: `Đơn đang sửa — giữ kỳ gốc ${hn}` };
+  }
+  const tg = targetMonthAt(rm, closings, approvedTime(r));
+  const pay = r.legacy?.decision === 'PAY';
+  if (tg.k > cur) {
+    const st = closingStart(closings.find((c) => c.id === closingIdOf(y, m)));
+    const when = pay ? `Đơn cũ — HCNS cho trả bù ${fmtDT(approvedTime(r))}` : `Duyệt ${fmtDT(approvedTime(r))}`;
+    return { ok: false, carry: false, why: `${when}, sau khi đã chốt tháng ${closingName({ year: y, month: m })}${st ? ` (${fmtDT(st)})` : ''} ⇒ bổ sung vào kỳ ${tg.name}` };
+  }
+  if (tg.k < cur) return { ok: false, carry: false, why: `Thuộc kỳ ${tg.name} — chưa chốt ở kỳ đó` };
+  return own === cur ? { ok: true, carry: false, why: 'Onsite trong tháng' }
+    : { ok: true, carry: true, why: pay ? `Đơn cũ tháng ${rmName} — HCNS cho trả bù ${fmtDT(approvedTime(r))} ⇒ chốt bổ sung vào kỳ này` : `Onsite tháng ${rmName}, duyệt sau khi đã chốt tháng đó ⇒ chốt bổ sung vào kỳ này` };
 }
 
 /** Cùng mức thì ưu tiên khoảng cách xa hơn khi một ngày có nhiều đơn. */
 const ZONE_RANK: Record<SiteZone, number> = { HN_GE30: 2, HN_LT30: 1, OUT_HN: 0 };
 /** Tính bảng chốt: gộp (nhân viên, ngày) → trừ giờ phép → đủ 8h = 1 ngày công, chưa đủ 1 ngày công thì không tính tiền
  *  (áp cho mọi ngày, kể cả ngày trước RULE_FROM tính bổ sung) → × mức hỗ trợ cao nhất trong ngày; khoảng cách của ngày theo dòng có mức đó. */
-export function computeClosing(records: OnsiteRec[], closings: OnsiteClosing[], y: number, m: number): ClosingLine[] {
+export function computeClosing(records: OnsiteRec[], closings: OnsiteClosing[], y: number, m: number, fresh = false, withClaws = !fresh): ClosingLine[] {
+  const lines = computeDays(records, closings, y, m, fresh);
+  if (!withClaws) return lines;
+  // Truy thu tháng trước (D-46): gộp vào dòng của NV; NV chỉ có truy thu vẫn có dòng (tiền âm)
+  clawbacksFor(closings, y, m).forEach((cb) => {
+    let l = lines.find((x) => x.employeeId === cb.employeeId);
+    if (!l) { l = { employeeId: cb.employeeId, unitsLT30: 0, unitsGE30: 0, carryUnits: 0, carryAmount: 0, noPayDays: 0, units: 0, amount: 0, detail: [] }; lines.push(l); }
+    l.clawUnits = (l.clawUnits || 0) + cb.unit; l.clawAmount = (l.clawAmount || 0) + cb.amount;
+    l.claws = [...(l.claws || []), cb];
+    l.units += cb.unit; l.amount += cb.amount;
+  });
+  return lines.sort((a, b) => emp(a.employeeId).code.localeCompare(emp(b.employeeId).code));
+}
+
+/** Truy thu của mọi ngày đã đóng băng: phép ĐÃ DUYỆT hiện tại > giờ phép lúc đóng băng và làm giảm tiền
+ *  ⇒ khoản âm = tiền tính lại − (tiền đã chốt + truy thu đã chốt trước đó). Kỳ nhận = kỳ đầu tiên chưa chốt kỳ lúc phép được duyệt
+ *  (như luật "bổ sung"); kỳ gốc chưa chốt kỳ (mới chốt dòng) ⇒ truy thu ngay trong kỳ đó. Chỉ trả khoản CHƯA đóng băng. */
+export function computeClawbacks(closings: OnsiteClosing[]): Clawback[] {
+  const done = closings.filter((c) => c.locked).flatMap((c) => c.clawFrozen || []);
+  const out: Clawback[] = [];
+  closings.forEach((c) => Object.entries(c.frozen || {}).forEach(([k, fz]) => {
+    if (fz.amount <= 0) return;
+    const eid = k.split('|')[0];
+    const lvs = approvedLeavesOn(eid, fz.date);
+    const leaveNow = leaveHoursOf(lvs, fz.date);
+    if (leaveNow <= fz.leave) return;
+    const valid = Math.min(fz.hours, Math.max(0, 8 - leaveNow));
+    const unitNow = valid >= 8 ? 1 : 0, amountNow = unitNow * fz.rate;
+    const key = `${c.id}|${k}`;
+    const prior = done.filter((x) => x.key === key);
+    const unit = unitNow - fz.unit - prior.reduce((s, x) => s + x.unit, 0);
+    const amount = amountNow - fz.amount - prior.reduce((s, x) => s + x.amount, 0);
+    if (amount >= 0) return;
+    const late = lvs.filter((l) => (l.approvedAt || '') > (fz.frozenAt || ''));
+    const src = late.length ? late : lvs;
+    const at = src.map((l) => l.approvedAt || '').sort().slice(-1)[0];
+    // Kỳ nhận: như đơn duyệt sau mốc; kỳ đã chốt kỳ (khoản cũ đã đóng băng) ⇒ đẩy sang kỳ sau
+    let t = targetMonthAt(ymOf(c.year, c.month), closings, at).k;
+    while (closings.find((x) => x.id === closingIdOf(ymOfNo(t).y, ymOfNo(t).m))?.locked) t++;
+    const tg = ymOfNo(t);
+    out.push({
+      key, employeeId: eid, date: fz.date, sourceId: c.id, targetId: closingIdOf(tg.y, tg.m), leaveCodes: src.map((l) => l.code), at,
+      hours: fz.hours, leaveBefore: fz.leave, leaveNow, valid, unit, rate: fz.rate, amount, paid: fz.amount, zone: fz.zone, recIds: fz.recIds,
+      note: `Truy thu ngày ${fmtD(fz.date)} (đã chốt vào kỳ ${closingName(c)}, đã trả ${money(fz.amount)} đ): phép ${src.map((l) => l.code).join(', ')} duyệt ${fmtDT(at)} sau khi chốt — giờ phép ${fz.leave}h → ${leaveNow}h, giờ hợp lệ ${valid}h ⇒ còn ${money(amountNow)} đ`,
+    });
+  }));
+  return out;
+}
+/** Truy thu của kỳ (y, m): kỳ đã chốt kỳ ⇒ khoản đã đóng băng; kỳ đang mở ⇒ tính sống. */
+export function clawbacksFor(closings: OnsiteClosing[], y: number, m: number): Clawback[] {
+  const c = closings.find((x) => x.id === closingIdOf(y, m));
+  if (c?.locked) return c.clawFrozen || [];
+  return computeClawbacks(closings).filter((x) => x.targetId === closingIdOf(y, m));
+}
+/** Mọi khoản truy thu (đã đóng băng + đang tính) — màn Đơn phép tra ảnh hưởng của từng đơn. */
+export const allClawbacks = (closings: OnsiteClosing[]) => [...closings.filter((c) => c.locked).flatMap((c) => c.clawFrozen || []), ...computeClawbacks(closings)];
+
+function computeDays(records: OnsiteRec[], closings: OnsiteClosing[], y: number, m: number, fresh: boolean): ClosingLine[] {
   const inc = records.filter((r) => evalClosing(r, closings, y, m).ok);
+  const cid = closingIdOf(y, m), frozen = fresh ? undefined : closings.find((c) => c.id === cid)?.frozen;
+  const stamped = new Set(inc.filter((r) => r.closingId === cid).map((r) => r.id));
   const byEmp = new Map<string, Map<string, { hours: number; rate: number; zone?: SiteZone; carry: boolean; recIds: string[]; paid: boolean }>>();
   inc.forEach((r) => {
     const days = byEmp.get(r.employeeId) || new Map();
@@ -373,7 +578,10 @@ export function computeClosing(records: OnsiteRec[], closings: OnsiteClosing[], 
   });
   return [...byEmp.entries()].map(([eid, days]) => {
     const detail: ClosingDay[] = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => {
-      const leave = LEAVES.filter((l) => l.employeeId === eid).reduce((s, l) => s + leaveHoursOnDate(l.start, l.end, l.totalHours, date), 0);
+      // Ngày đã chốt (đủ các đơn của ngày đều đã chốt, không thêm / bớt đơn) ⇒ lấy số đóng băng
+      const fz = frozen?.[`${eid}|${date}`];
+      if (fz && d.recIds.every((id) => stamped.has(id)) && fz.recIds.length === d.recIds.length && fz.recIds.every((id) => d.recIds.includes(id))) return { ...fz };
+      const leave = leaveHoursOf(approvedLeavesOn(eid, date), date);
       const valid = Math.min(d.hours, Math.max(0, 8 - leave));
       const unit = !d.paid ? 0 : valid >= 8 ? 1 : 0;
       return { date, hours: d.hours, leave, valid, unit, rate: d.rate, amount: unit * d.rate, carry: d.carry, recIds: d.recIds, zone: d.zone };
@@ -391,19 +599,37 @@ export function computeClosing(records: OnsiteRec[], closings: OnsiteClosing[], 
   }).sort((a, b) => emp(a.employeeId).code.localeCompare(emp(b.employeeId).code));
 }
 
+/** Đóng băng lại số của các (NV|ngày) bị chạm khi chốt / bỏ chốt; ngày khác giữ số đã đóng băng. */
+export function refreeze(closings: OnsiteClosing[], prev: OnsiteRec[], next: OnsiteRec[], y: number, m: number, at = nowIso()): OnsiteClosing[] {
+  const cid = closingIdOf(y, m);
+  const c = closings.find((x) => x.id === cid);
+  if (!c) return closings;
+  const touched = new Set(next.filter((r, i) => r.closingId !== prev[i]?.closingId).flatMap((r) => r.slots.map((s) => `${r.employeeId}|${s.date}`)));
+  if (!touched.size && c.frozen) return closings;
+  const now = new Map<string, ClosingDay>(computeClosing(next.filter((r) => r.closingId === cid), closings, y, m, true)
+    .flatMap((l) => l.detail.map((d): [string, ClosingDay] => [`${l.employeeId}|${d.date}`, { ...d, frozenAt: d.frozenAt ?? at }])));
+  const frozen: Record<string, ClosingDay> = c.frozen ? { ...c.frozen } : Object.fromEntries(now);
+  touched.forEach((k) => { const d = now.get(k); if (d) frozen[k] = d; else delete frozen[k]; });
+  return closings.map((x) => (x.id === cid ? { ...x, frozen } : x));
+}
+
 // ───────────────────────── Payroll ─────────────────────────
-/** Phụ cấp onsite trong bảng lương = số các dòng đã chốt ở Báo cáo Onsite cùng tháng (chốt là vào ngay, không chờ hoàn tất tháng). */
+/** Phụ cấp onsite trong bảng lương = số các dòng đã chốt ở Báo cáo Onsite cùng tháng tại thời điểm Payroll tính. */
 export function payrollFromClosing(closings: OnsiteClosing[], y: number, m: number): { closing?: OnsiteClosing; lines: ClosingLine[] } {
   const c = closings.find((x) => x.id === closingIdOf(y, m));
   return { closing: c, lines: c?.saved || [] };
 }
-/** Kỳ chốt "sống": khoá theo kỳ lương đã duyệt + số tính lại từ các đơn đã chốt (closingId). */
-export function liveClosings(raw: OnsiteClosing[], records: OnsiteRec[], payApprovedAt: (y: number, m: number) => string | null | undefined): OnsiteClosing[] {
-  const st = raw.map((c): OnsiteClosing => {
-    const at = payApprovedAt(c.year, c.month);
-    return { ...c, status: at === undefined ? 'OPEN' : 'APPROVED', approvedAt: at ?? undefined, approvedBy: at === undefined ? undefined : 'Duyệt kỳ lương' };
-  });
-  return st.map((c) => ({ ...c, saved: computeClosing(records.filter((r) => r.closingId === c.id), st, c.year, c.month) }));
+/** Kỳ chốt "sống": số tính lại từ các đơn đã chốt (closingId) + số đơn còn chờ chốt — không phụ thuộc kỳ lương. */
+export function liveClosings(raw: OnsiteClosing[], records: OnsiteRec[]): OnsiteClosing[] {
+  // Kỳ nhận truy thu chưa có kỳ chốt (chưa ai chốt dòng tháng đó) ⇒ thêm kỳ rỗng để Payroll đọc được khoản truy thu
+  const missing = [...new Set(computeClawbacks(raw).map((c) => c.targetId))].filter((id) => !raw.some((x) => x.id === id));
+  const all = [...raw, ...missing.map((id): OnsiteClosing => ({ id, year: Number(id.slice(3, 7)), month: Number(id.slice(8, 10)) }))]
+    .sort((a, b) => monthNo(a.year, a.month) - monthNo(b.year, b.month));
+  return all.map((c) => ({
+    ...c,
+    saved: computeClosing(records.filter((r) => r.closingId === c.id), raw, c.year, c.month),
+    unclosedRecs: records.filter((r) => !r.closingId && evalClosing(r, raw, c.year, c.month).ok).length,
+  }));
 }
 
 // ───────────────────────── Báo cáo Onsite: trạng thái đơn ─────────────────────────

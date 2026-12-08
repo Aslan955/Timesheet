@@ -27,6 +27,8 @@ const SYSTEM_NOTE_EN: Record<string, string> = {
   'Gửi thử': 'Test send',
   'Nhân sự đã nghỉ việc': 'Employee has resigned',
   'Mailbox không tồn tại (550 5.1.1)': 'Mailbox does not exist (550 5.1.1)',
+  'Thiếu email công ty': 'No company email',
+  'Nghỉ việc trước ngày onboard': 'Resigned before the onboard date',
   'Máy chủ mail tạm thời không phản hồi (421)': 'Mail server temporarily unavailable (421)',
   'Ứng viên từ chối offer, nhận việc nơi khác': 'Candidate declined the offer and joined another company',
   'Ứng viên không đến nhận việc, không liên lạc được': 'Candidate did not show up and cannot be reached',

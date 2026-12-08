@@ -5,7 +5,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
   BannerFit, MarcomEmployee, MailLog, MailKind, OnboardChange, PhotoSource, SlideEffect, SlideOverlay,
-  buildEmployees, buildMailLogs, buildOnboardChanges, birthdayThisYear, startOfDay,
+  NOTE_NO_EMAIL, buildEmployees, buildMailLogs, buildOnboardChanges, birthdayThisYear, startOfDay,
 } from './marcomData';
 
 export interface MailConfig {
@@ -164,6 +164,7 @@ const DEFAULT_CONFIG: MarcomConfig = {
     frameUrl: null,
     frameName: null,
   },
+  // Q&A #30 mặc định Bật; #39 tiêu đề / nội dung / banner thật do MarCom cung cấp trước go-live — nội dung dưới chỉ là mẫu
   welcome: {
     enabled: true,
     sendTime: '10:00',
@@ -249,7 +250,8 @@ interface MarcomContextValue {
   updateMailConfig: (kind: MailKind, patch: Partial<MailConfig>) => void;
   updateBoxConfig: (patch: Partial<BoxConfig>) => void;
   sendTest: (kind: MailKind, employee: MarcomEmployee, to: string) => void;
-  resend: (logId: string) => void;
+  /** Gửi lại dòng lỗi bằng email HIỆN TẠI trên Employee; vẫn thiếu email → ghi thêm dòng lỗi, trả false. */
+  resend: (logId: string) => boolean;
   refresh: () => void;
   /** Tải ảnh lên cho sinh nhật năm `forYear` của nhân sự (mock S3) → nguồn ảnh tự chuyển sang 'upload'. */
   uploadPhoto: (employeeId: string, file: File, forYear: number) => void;
@@ -330,12 +332,18 @@ export const MarcomProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...l,
         ]),
       // đồng bộ code iMIS 05/11 — gửi lại ghi dòng Thành công mới, không có ghi chú "Gửi lại thủ công"
-      resend: (logId) =>
-        setLogs((l) => {
-          const src = l.find((x) => x.id === logId);
-          if (!src) return l;
-          return [{ ...src, id: `R${Date.now()}`, sentAt: new Date().toISOString(), status: 'sent', note: undefined }, ...l];
-        }),
+      // Q&A #36 — lấy email hiện tại trên Employee (IT tạo email sau giờ gửi); vẫn chưa có → thêm dòng lỗi "Thiếu email công ty"
+      resend: (logId) => {
+        const src = logs.find((x) => x.id === logId);
+        if (!src) return false;
+        const to = employees.find((e) => e.id === src.employeeId)?.email || src.to;
+        const ok = !!to;
+        setLogs((l) => [
+          { ...src, id: `R${Date.now()}`, to, sentAt: new Date().toISOString(), status: ok ? 'sent' : 'failed', note: ok ? undefined : NOTE_NO_EMAIL },
+          ...l,
+        ]);
+        return ok;
+      },
       refresh: () => setSyncedAt(new Date()),
       uploadPhoto: (id, file, forYear) => setUploads((m) => ({ ...m, [id]: { url: URL.createObjectURL(file), name: file.name, forYear } })),
       removePhoto: (id) =>

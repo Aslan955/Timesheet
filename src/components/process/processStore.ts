@@ -241,6 +241,32 @@ export interface ProcStep {
   desc: string; // mô tả bước (hướng dẫn người xử lý)
   deadlineDays: number | null; // hạn xử lý (ngày) — trống = không giới hạn
   fields: ProcField[];
+  /** Người thực hiện (người duyệt) bước — không khai báo = Người dùng tự chọn. */
+  assign?: AssignRule;
+  /** Người theo dõi bước: nhận thông báo, xem đơn (không xử lý). */
+  followers?: AssignRule[];
+}
+/** Cách chọn người thực hiện / người theo dõi của 1 bước. */
+export type AssignKind = 'self' | 'person' | 'people' | 'appGroup' | 'manager' | 'orgUnit' | 'position' | 'positionGroup' | 'title';
+export interface AssignRule {
+  kind: AssignKind;
+  /** Người / nhóm / đơn vị / vị trí / nhóm vị trí / chức danh được chọn (tuỳ kind). */
+  values: string[];
+  /** Quản lý trực tiếp của: người tạo đơn / người thực hiện bước trước. */
+  of?: 'creator' | 'prev';
+  /** Cơ cấu tổ chức: trưởng đơn vị hay mọi thành viên. */
+  unitRole?: 'head' | 'all';
+  /** Chức danh / vị trí: trong đơn vị của người tạo đơn hay toàn công ty. */
+  scope?: 'creatorUnit' | 'company';
+  // ---- Thiết lập nâng cao ----
+  /** Cho phép người chuyển đơn chọn người khác ngoài danh sách. */
+  allowChange?: boolean;
+  /** Không xác định được người ⇒ giao cho người này. */
+  fallback?: string;
+  /** Nhóm người cụ thể: thành viên chỉ theo dõi (values = thành viên duyệt). */
+  watchers?: string[];
+  /** Bỏ người tạo đơn khỏi danh sách (tránh tự duyệt đơn của mình). */
+  excludeCreator?: boolean;
 }
 export type PermMode = 'all' | 'units' | 'people';
 export interface ProcLog {
@@ -301,6 +327,144 @@ const EMAILS: Record<string, string> = (() => {
 export const emailOf = (name: string) => EMAILS[name] || '';
 /** Nhãn chọn nhân viên: Họ tên — email */
 export const personLabel = (name: string) => (EMAILS[name] ? `${name} — ${EMAILS[name]}` : name);
+// ==========================================================================
+// Sơ đồ tổ chức mẫu (giả lập) — dùng để chọn người thực hiện / người theo dõi theo quy tắc
+// ==========================================================================
+export interface OrgPerson {
+  name: string;
+  unit: string;
+  /** Tên vị trí công việc */
+  position: string;
+  /** Nhóm vị trí */
+  positionGroup: string;
+  /** Chức danh */
+  title: string;
+  /** Quản lý trực tiếp */
+  manager: string;
+}
+export const ORG_TITLES = ['Giám đốc', 'Phó giám đốc', 'Giám đốc khối', 'Trưởng phòng', 'Phó phòng', 'Trưởng nhóm', 'Chuyên viên', 'Nhân viên'];
+const O = (i: number, position: string, positionGroup: string, title: string, manager: number | null): OrgPerson => ({ name: PROC_PEOPLE[i], unit: PROC_UNITS[i % PROC_UNITS.length], position, positionGroup, title, manager: manager == null ? '' : PROC_PEOPLE[manager] });
+export const ORG: OrgPerson[] = [
+  O(0, 'Tổng giám đốc', 'Ban lãnh đạo', 'Giám đốc', null),
+  O(1, 'Kế toán trưởng', 'Kế toán – Tài chính', 'Trưởng phòng', 7),
+  O(2, 'Trưởng phòng Hành chính – Nhân sự', 'Hành chính – Nhân sự', 'Trưởng phòng', 0),
+  O(3, 'Giám đốc khối kinh doanh', 'Kinh doanh', 'Giám đốc khối', 0),
+  O(4, 'Giám đốc khối sản xuất', 'Quản lý dự án', 'Giám đốc khối', 0),
+  O(5, 'Giám đốc khối sản xuất', 'Quản lý dự án', 'Giám đốc khối', 0),
+  O(6, 'Trưởng phòng mua hàng', 'Mua hàng', 'Trưởng phòng', 7),
+  O(7, 'Giám đốc tài chính (CFO)', 'Ban lãnh đạo', 'Phó giám đốc', 0),
+  O(8, 'Kế toán thanh toán', 'Kế toán – Tài chính', 'Nhân viên', 1),
+  O(9, 'Chuyên viên nhân sự', 'Hành chính – Nhân sự', 'Chuyên viên', 2),
+  O(10, 'Account Manager (AM)', 'Kinh doanh', 'Chuyên viên', 3),
+  O(11, 'Quản lý dự án (PM)', 'Quản lý dự án', 'Trưởng nhóm', 4),
+  O(12, 'Quản lý dự án (PM)', 'Quản lý dự án', 'Trưởng nhóm', 5),
+  O(13, 'Chuyên viên mua hàng', 'Mua hàng', 'Nhân viên', 6),
+];
+export const orgOf = (name: string) => ORG.find((o) => o.name === name);
+export const ORG_POSITIONS = [...new Set(ORG.map((o) => o.position))];
+export const ORG_POSITION_GROUPS = [...new Set(ORG.map((o) => o.positionGroup))];
+/** Nhóm trong ứng dụng (phân quyền iMIS) */
+export const APP_GROUPS: Record<string, string[]> = {
+  'Kế toán': [PROC_PEOPLE[1], PROC_PEOPLE[8]],
+  'Tài chính': [PROC_PEOPLE[7], PROC_PEOPLE[1]],
+  'Ban Giám đốc': [PROC_PEOPLE[0], PROC_PEOPLE[7]],
+  'Hành chính – Nhân sự': [PROC_PEOPLE[2], PROC_PEOPLE[9]],
+  'Mua hàng': [PROC_PEOPLE[6], PROC_PEOPLE[13]],
+  'Quản trị hệ thống': [PROC_PEOPLE[0]],
+};
+export const CREATOR_UNIT = '__creatorUnit__';
+export const ASSIGN_KIND_LABEL: Record<AssignKind, string> = {
+  self: 'Người dùng tự chọn',
+  person: 'Người cụ thể',
+  people: 'Nhóm người cụ thể',
+  appGroup: 'Nhóm trong ứng dụng',
+  manager: 'Quản lý trực tiếp',
+  orgUnit: 'Cơ cấu tổ chức',
+  position: 'Tên vị trí công việc',
+  positionGroup: 'Nhóm vị trí',
+  title: 'Chức danh',
+};
+export const ASSIGN_KINDS = Object.keys(ASSIGN_KIND_LABEL) as AssignKind[];
+const TITLE_RANK = (t: string) => {
+  const k = ORG_TITLES.indexOf(t);
+  return k < 0 ? 99 : k;
+};
+/** Danh sách người theo quy tắc. ctx.prev = người thực hiện bước trước (bước 2 ⇒ người tạo đơn). */
+export const resolveAssign = (rule: AssignRule | undefined, ctx: { creator: string; prev?: string }): string[] => {
+  const r = rule || { kind: 'self', values: [] };
+  const prev = ctx.prev || ctx.creator;
+  const creatorUnit = orgOf(ctx.creator)?.unit || '';
+  const inScope = (o: OrgPerson) => r.scope !== 'creatorUnit' || o.unit === creatorUnit;
+  let out: string[] = [];
+  switch (r.kind) {
+    case 'self':
+      out = [...PROC_PEOPLE];
+      break;
+    case 'person':
+    case 'people':
+      out = [...r.values];
+      break;
+    case 'appGroup':
+      out = r.values.flatMap((g) => APP_GROUPS[g] || []);
+      break;
+    case 'manager': {
+      const m = orgOf(r.of === 'prev' ? prev : ctx.creator)?.manager;
+      out = m ? [m] : [];
+      break;
+    }
+    case 'orgUnit': {
+      const units = r.values.map((u) => (u === CREATOR_UNIT ? creatorUnit : u));
+      units.forEach((u) => {
+        const mem = ORG.filter((o) => o.unit === u);
+        if (r.unitRole === 'all') out.push(...mem.map((o) => o.name));
+        else {
+          const top = Math.min(...mem.map((o) => TITLE_RANK(o.title)));
+          out.push(...mem.filter((o) => TITLE_RANK(o.title) === top).map((o) => o.name));
+        }
+      });
+      break;
+    }
+    case 'position':
+      out = ORG.filter((o) => r.values.includes(o.position) && inScope(o)).map((o) => o.name);
+      break;
+    case 'positionGroup':
+      out = ORG.filter((o) => r.values.includes(o.positionGroup) && inScope(o)).map((o) => o.name);
+      break;
+    case 'title':
+      out = ORG.filter((o) => r.values.includes(o.title) && inScope(o)).map((o) => o.name);
+      break;
+  }
+  out = [...new Set(out.filter(Boolean))];
+  if (r.excludeCreator && r.kind !== 'self') out = out.filter((x) => x !== ctx.creator);
+  if (!out.length && r.fallback) out = [r.fallback];
+  return out;
+};
+/** Mô tả ngắn quy tắc (hiện trên thiết lập quy trình và màn xử lý đơn). */
+export const assignText = (rule: AssignRule | undefined) => {
+  const r = rule || { kind: 'self' as AssignKind, values: [] };
+  const v = r.values.map((x) => (x === CREATOR_UNIT ? 'Đơn vị của người tạo đơn' : x)).join(', ');
+  switch (r.kind) {
+    case 'self':
+      return 'Người dùng tự chọn';
+    case 'manager':
+      return `Quản lý trực tiếp của ${r.of === 'prev' ? 'người thực hiện bước trước' : 'người tạo đơn'}`;
+    case 'orgUnit':
+      return `${r.unitRole === 'all' ? 'Thành viên' : 'Trưởng đơn vị'}: ${v || '—'}`;
+    case 'people':
+      return `Nhóm người cụ thể — duyệt: ${v || '—'}${(r.watchers || []).length ? `; theo dõi: ${(r.watchers || []).join(', ')}` : ''}`;
+    default:
+      return `${ASSIGN_KIND_LABEL[r.kind]}: ${v || '—'}${(r.kind === 'title' || r.kind === 'position' || r.kind === 'positionGroup') && r.scope === 'creatorUnit' ? ' (đơn vị người tạo đơn)' : ''}`;
+  }
+};
+/** Lỗi thiếu cấu hình quy tắc (để chặn lưu quy trình). */
+export const assignError = (rule: AssignRule | undefined) => {
+  if (!rule) return '';
+  if (rule.kind === 'people' && !rule.values.length) return (rule.watchers || []).length ? 'nhóm người cụ thể chưa có người duyệt' : 'chưa chọn nhóm người cụ thể';
+  if (['person', 'appGroup', 'orgUnit', 'position', 'positionGroup', 'title'].includes(rule.kind) && !rule.values.length) return `chưa chọn ${ASSIGN_KIND_LABEL[rule.kind].toLowerCase()}`;
+  if (rule.kind === 'people' && rule.values.length + (rule.watchers || []).length < 2) return 'nhóm người cụ thể cần ít nhất 2 người';
+  return '';
+};
+
 export const PERM_LABEL: Record<PermMode, string> = { all: 'Tất cả nhân viên', units: 'Theo phòng ban / khối', people: 'Theo nhân viên cụ thể' };
 
 export const PROC_ICONS: Record<string, React.ElementType> = {
@@ -391,6 +555,23 @@ const seed = (): Process[] => {
     const at = new Date(Date.now() - (extra.days ?? 20) * 86400000).toISOString();
     const { days, ...rest } = extra;
     void days;
+    // Người thực hiện mặc định theo tên bước (dữ liệu mẫu)
+    steps.forEach((st, i) => {
+      if (i === 0 || st.assign) return;
+      const n = st.name.toLowerCase();
+      st.assign = n.includes('trưởng bộ phận') || n.includes('quản lý')
+        ? { kind: 'manager', values: [], of: 'creator', excludeCreator: true }
+        : n.includes('kế toán trưởng')
+          ? { kind: 'position', values: ['Kế toán trưởng'], scope: 'company' }
+          : n.includes('kế toán')
+            ? { kind: 'appGroup', values: ['Kế toán'] }
+            : n.includes('giám đốc')
+              ? { kind: 'title', values: ['Giám đốc'], scope: 'company' }
+              : n.includes('nhân sự') || n.includes('hành chính')
+                ? { kind: 'appGroup', values: ['Hành chính – Nhân sự'] }
+                : { kind: 'self', values: [] };
+      if (n.includes('kế toán') && !n.includes('trưởng')) st.followers = [{ kind: 'position', values: ['Kế toán trưởng'], scope: 'company' }];
+    });
     return {
       ...blankProcess(),
       code, name, group, icon, color, steps,

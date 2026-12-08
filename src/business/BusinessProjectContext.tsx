@@ -54,8 +54,8 @@ export const canCreateProject = (role: BizRole) => role === 'AM' || role === 'SM
 export const canLapPakd = (role: BizRole) => role === 'AM' || role === 'SM' || role === 'GĐK' || role === 'CFO' || role === 'BOD';
 /** Vai trò xem được khối PAKD: người lập + người duyệt. */
 export const canViewPakd = canLapPakd;
-/** Đã chốt 04/11: mở lại dự án Pending / Đóng như CanReopen — CFO, GĐKD (SM), GĐ khối (quản trị không có trong bộ chọn vai). */
-export const canReopen = (role: BizRole) => role === 'CFO' || role === 'SM' || role === 'GĐK';
+/** Đã chốt 04/11 + D-25 (30/11): mở lại dự án Pending / Đóng — CFO, GĐKD (SM), GĐ khối và quản trị. */
+export const canReopen = (role: BizRole) => role === 'CFO' || role === 'SM' || role === 'GĐK' || role === 'QT';
 /** Đã chốt 04/11: dự án Pending khoá duyệt / từ chối / sửa / gửi PAKD — phải Mở lại trước. */
 export const isPakdLocked = (p: Pick<BizProject, 'status'>) => p.status === 'Pending';
 export const PAKD_LOCKED_TIP = 'Dự án đang Pending — Mở lại trước';
@@ -67,13 +67,14 @@ export const PAKD_DAYS = 30;
 export const canDeleteProject = (p: Pick<BizProject, 'status'>) => p.status === 'Chờ duyệt mã';
 
 /** Vai trò trong quy trình (chưa có đăng nhập — chọn trên màn để thao tác thử). */
-export type BizRole = 'AM' | 'GĐK' | 'SM' | 'PM' | 'CFO' | 'BOD';
+export type BizRole = 'AM' | 'GĐK' | 'SM' | 'PM' | 'CFO' | 'BOD' | 'QT';
 export const BIZ_ROLES: { key: BizRole; label: string }[] = [
   { key: 'AM', label: 'AM (tạo yêu cầu cấp mã, lập PAKD)' },
   { key: 'SM', label: 'Giám đốc kinh doanh (SM)' },
   { key: 'GĐK', label: 'GĐK (duyệt mã, duyệt PAKD bước 1)' },
   { key: 'CFO', label: 'Kế toán (CFO)' },
   { key: 'BOD', label: 'BOD (duyệt PAKD bước cuối)' },
+  { key: 'QT', label: 'Quản trị (xem, mở lại dự án)' },
 ];
 
 /** Bước duyệt PAKD: GĐ khối → Kế toán (CFO) → BOD. */
@@ -187,9 +188,26 @@ export interface BizCloseRequest {
   review?: CloseReview;
   rejectedStep?: PakdStep;
   log: CloseStepLog[];
-  /** Kế toán nhập ở bước duyệt: chi phí tài chính / quản lý / khác (VNĐ) — cộng vào Tổng chi phí thực tế. */
+  /** Kế toán nhập ở bước duyệt: chi phí tài chính / quản lý / khác (VNĐ) — cộng vào Tổng chi phí thực tế (D-7). */
   extraCost?: CloseExtraCost;
+  /** 3 khoản của lần yêu cầu trước (bị từ chối) — chỉ để điền sẵn ô nhập ở bước Kế toán khi gửi lại (D-9). */
+  prevExtraCost?: CloseExtraCost;
+  /** Số chốt lúc BOD duyệt & đóng (D-3, FR-012): đầu vào của bảng tổng kết tại thời điểm đó. */
+  snapshot?: CloseSnapshot;
 }
+/** Đầu vào bảng tổng kết được chốt lúc BOD duyệt: nguồn kế hoạch (PAKD đã duyệt cuối) + số thực tế. */
+export interface CloseSnapshot {
+  at: string; // YYYY-MM-DD — ngày chốt (giờ Việt Nam)
+  pakdVersion: number | null;
+  expectedRevenue: number;
+  plannedProductionCost: number;
+  plannedBusinessCost: number;
+  pakdPlan: BizMonthRow[];
+  actual: BizMonthRow[];
+}
+/** PAKD đã duyệt cuối làm nguồn kế hoạch (D-10). Dự án Bảo hành ⇒ bản đã duyệt cuối trước bản bảo hành (bản áp dụng lúc đóng lần đầu). */
+export const planPakdOf = (p: Pick<BizProject, 'pakd' | 'status'>): PakdVersion | undefined =>
+  [...p.pakd].reverse().find((v) => v.state === 'Đã duyệt' && !(p.status === 'Bảo hành' && v.warranty));
 export interface CloseExtraCost {
   finance: number;
   mgmt: number;
@@ -203,6 +221,10 @@ export const CLOSE_EXTRA_FIELDS: { key: CloseExtraKey; label: string }[] = [
   { key: 'mgmt', label: 'Chi phí quản lý' },
   { key: 'other', label: 'Chi phí khác' },
 ];
+/** E-004: còn mã outsource chờ duyệt ⇒ nút / link "Đóng dự án" mờ, không mở P-08 (D-22). */
+export const CLOSE_OUTSOURCE_TIP = 'Còn mã outsource chờ Giám đốc khối duyệt — duyệt / từ chối trước khi đóng dự án.';
+/** E-004 lúc ghi (outsource phát sinh khi P-08 đang mở). */
+export const closeOutsourceError = (n: number) => `Dự án còn ${n} mã outsource chờ Giám đốc khối duyệt — duyệt / từ chối trước khi đóng dự án.`;
 /** Vai trò được bấm "Đóng dự án": AM, Giám đốc kinh doanh (SM), Giám đốc khối. */
 export const canRequestClose = (role: BizRole) => role === 'AM' || role === 'SM' || role === 'GĐK';
 /** Trạng thái sau khi gửi: AM ⇒ chờ GĐ khối; GĐ khối / GĐKD ⇒ bỏ qua bước GĐ khối, chờ Kế toán. */
@@ -322,7 +344,11 @@ export interface CashInEntry {
   projectName: string; // Tên công trình
   unitCode: string; // Mã đơn vị
   unitName: string; // Tên đơn vị
+  /** Dòng tự sinh từ 1 lần "Thu tiền" ở Công nợ phải thu (không thuộc file import nào, ver = 0; import lại sổ không ghi đè). */
+  source?: { kind: 'receivable'; recId: string; paymentId: string };
 }
+/** Dòng Dòng tiền thu sinh từ Công nợ phải thu. */
+export const isReceivableCash = (e: LedgerEntry) => 'source' in e && !!e.source;
 /** 1 dòng "Chi thực tế" theo mã dự án. */
 export interface CostEntry {
   id: string;
@@ -458,6 +484,9 @@ export const isProdCode = (p: Pick<BizProject, 'productionCode'>, code: string) 
 export const isProdChildCode = (p: Pick<BizProject, 'productionCode'>, code: string) => isProdCode(p, code) && code.trim().toLowerCase() !== (p.productionCode || '').trim().toLowerCase();
 /** Dòng sổ có mã thuộc dự án: Mã tổng / .1 / .2 / .3 / outsource, hoặc mã con bất kỳ của Mã SX (.2.x). */
 export const ownsCode = (p: BizProject, code: string) => projectCodes(p).includes(code.trim().toLowerCase()) || isProdCode(p, code);
+/** Khoá 1 dòng sổ Doanh thu: Ngày hạch toán | Mã công trình | Diễn giải — giữ nguyên khi import lại (dòng mới có id mới). */
+export const ledgerKey = (e: Pick<CashInEntry, 'date' | 'projectCode' | 'description'>) => `${e.date}|${e.projectCode.trim().toLowerCase()}|${e.description.trim()}`;
+
 export const matchProject = (projects: BizProject[], code: string) => {
   const c = code.trim().toLowerCase();
   if (!c) return undefined;
@@ -530,6 +559,8 @@ export interface BizProject {
   closedAt?: string; // YYYY-MM-DD — ngày dự án chuyển Pending / Đóng
   /** Yêu cầu đóng dự án (luồng duyệt GĐ khối → Kế toán → BOD). */
   closeRequest?: BizCloseRequest;
+  /** Yêu cầu đóng đã duyệt gần nhất, hết hiệu lực khi mở lại dự án — dùng điền sẵn 3 khoản ở yêu cầu mới (D-23) và 4 ô đánh giá (FR-022 🔶). */
+  reopenedClose?: BizCloseRequest & { reopenedAt: string };
   pakdForm?: PakdFormData; // Nội dung PAKD lập trên hệ thống (AM / GĐK nhập trong hạn PAKD_DAYS ngày)
   pakdDraft?: PakdFormData; // Bản điều chỉnh PAKD (GĐK / SM sửa khi dự án đang thực hiện) — nháp / chờ Kế toán duyệt
   pakd: PakdVersion[]; // các phiên bản PAKD đã nộp
@@ -542,6 +573,8 @@ export interface BizProject {
 
   plan: BizMonthRow[];
   planImport?: BizPlanImport;
+  /** Kế hoạch tháng của PAKD đang áp dụng (D-10) — tách khỏi `plan` (file import / kế hoạch khối). Rỗng / thiếu ⇒ PAKD không có kế hoạch tháng. */
+  pakdPlan?: BizMonthRow[];
   actual: BizMonthRow[]; // kế toán import
   actualImport?: BizPlanImport;
   createdAt: string;
@@ -688,6 +721,8 @@ export const nextMasterCode = (projects: BizProject[], customerCode: string) => 
 };
 
 const now = () => new Date().toISOString();
+/** Ngày hôm nay theo giờ Việt Nam (UTC+7), YYYY-MM-DD. */
+export const vnToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 const seedPhases = (rows: [string, string, string][]): BizPhase[] =>
   DEFAULT_PHASES.map((p, i) => ({ ...p, start: rows[i][0], end: rows[i][1], pic: rows[i][2] }));
@@ -809,6 +844,7 @@ const seedProject = (
     phases: blankPhases(),
     currentPhase: 'KH05',
     plan,
+    pakdPlan: plan, // mẫu: kế hoạch tháng của PAKD đã duyệt = file kế hoạch
     planImport: { fileName: `KeHoach_${masterCode}.xlsx`, at, by: 'namnv' },
     actual: seedActual(plan, k),
     actualImport: { fileName: `ThucTe_${masterCode}_T08-2026.xlsx`, at: importedAt, by: 'ketoan' },
@@ -827,7 +863,7 @@ const seedWith = (p: BizProject, extra: Partial<BizProject>, more: BizHistory[] 
 
 // Lịch sử Kết thúc dự án: Đóng + Closed các mã + Jira pending.
 const closeHistory = (at: string, by: string, codes: string[]): BizHistory[] => [
-  { at, by, action: 'Kết thúc dự án', note: `Dự án ⇒ Đóng · Mã IMIS: ${codes.join(', ')} ⇒ Closed` },
+  { at, by, action: 'Đóng dự án', note: `Dự án ⇒ Đóng · Mã IMIS: ${codes.join(', ')} ⇒ Closed` },
   { at, by: 'Hệ thống', action: 'Đồng bộ Jira', note: `Đã gửi Jira pending: mã ${codes.join(', ')}` },
 ];
 // Lịch sử cấp mã bảo hành: .3 Open + Jira create + dự án chuyển Bảo hành + nháp PAKD bảo hành V(n+1).
@@ -938,6 +974,7 @@ const SEED: BizProject[] = [
     ]),
     currentPhase: 'KH05',
     plan: seedPlan('2026-03-01', '2027-02-28', 1_800_000_000, 1_100_000_000, 170_000_000, 4_200_000),
+    pakdPlan: seedPlan('2026-03-01', '2027-02-28', 1_800_000_000, 1_100_000_000, 170_000_000, 4_200_000),
     planImport: { fileName: 'KeHoach_038.360.xlsx', at: '2026-02-20T08:00:00.000Z', by: 'namnv' },
     actual: seedActual(seedPlan('2026-03-01', '2027-02-28', 1_800_000_000, 1_100_000_000, 170_000_000, 4_200_000), {
       revenue: 0.96,
@@ -1256,6 +1293,96 @@ const seedVhc = (projects: BizProject[]): VhcSheet[] => {
 };
 /** Chạy 1 lần khi nạp module: phân bổ lại costAlloc mẫu theo công thức (trước khi tạo state dự án / sổ). */
 const SEED_VHC = seedVhc(SEED);
+
+// Demo CR-20261130-001 §8 — dự án DA-X (dữ liệu giả): kiểm số AC-05 / AC-07 / AC-09.
+// Thêm sau khi phân bổ VHC mẫu để giữ đúng Chi phí chung 40.000.000 (không bị phân bổ lại).
+const M = 1_000_000;
+const DAX_PLAN: BizMonthRow[] = [
+  { month: '2026-03', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 20 * M, workload: 0 },
+  { month: '2026-04', revenue: 200 * M, cashIn: 200 * M, costSx: 100 * M, costKd: 16 * M, workload: 0 },
+  { month: '2026-05', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 16 * M, workload: 0 },
+  { month: '2026-06', revenue: 300 * M, cashIn: 300 * M, costSx: 100 * M, costKd: 16 * M, workload: 0 },
+  { month: '2026-07', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 16 * M, workload: 0 },
+  { month: '2026-08', revenue: 500 * M, cashIn: 500 * M, costSx: 100 * M, costKd: 16 * M, workload: 0 },
+];
+// TT đến 08/2026: Doanh thu 1.000tr; SX 620tr; KD 90tr; Chi phí chung (VHC phân bổ) 40tr; tiền thu 04 = 100tr, 06 = 500tr, 08 = 400tr.
+const DAX_ACTUAL: BizMonthRow[] = [
+  { month: '2026-03', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 15 * M, costChung: 0, costAlloc: 5 * M, workload: 0 },
+  { month: '2026-04', revenue: 200 * M, cashIn: 100 * M, costSx: 105 * M, costKd: 15 * M, costChung: 0, costAlloc: 5 * M, workload: 0 },
+  { month: '2026-05', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 15 * M, costChung: 0, costAlloc: 5 * M, workload: 0 },
+  { month: '2026-06', revenue: 300 * M, cashIn: 500 * M, costSx: 105 * M, costKd: 15 * M, costChung: 0, costAlloc: 5 * M, workload: 0 },
+  { month: '2026-07', revenue: 0, cashIn: 0, costSx: 100 * M, costKd: 15 * M, costChung: 0, costAlloc: 10 * M, workload: 0 },
+  { month: '2026-08', revenue: 500 * M, cashIn: 400 * M, costSx: 110 * M, costKd: 15 * M, costChung: 0, costAlloc: 10 * M, workload: 0 },
+];
+const DAX_REVIEW: CloseReview = {
+  strengths: 'Bàn giao đủ hạng mục theo hợp đồng',
+  weaknesses: 'Chi phí SX vượt kế hoạch 20 triệu',
+  advantages: 'Khách hàng nghiệm thu nhanh',
+  difficulties: 'Thu tiền đợt 1 chậm so với kế hoạch',
+};
+const daxBase = (id: string, name: string, masterCode: string): BizProject => {
+  const p = seedProject(id, name, masterCode, 'G3', 'Khách hàng mẫu 099', '2026-03-01', '2026-08-28', [1_000 * M, 600 * M, 100 * M, 0], { revenue: 1, cashIn: 1, cost: 1, workload: 1 }, ['Trần Minh Đức', 'Vũ Thị Lan']);
+  return {
+    ...p,
+    codeIssuedAt: '2026-03-05', // ngày cấp mã ⇒ Ngày bắt đầu TT (D-13)
+    pakd: [
+      { version: 1, submittedAt: '2026-02-10', submittedBy: 'Trần Minh Đức', state: 'Đã duyệt', decidedAt: '2026-02-20', decidedBy: 'BOD' },
+      { version: 2, submittedAt: '2026-05-04', submittedBy: 'Trần Minh Đức', state: 'Đã duyệt', decidedAt: '2026-05-12', decidedBy: 'BOD', adjust: true },
+    ],
+    plan: DAX_PLAN,
+    pakdPlan: DAX_PLAN,
+    actual: DAX_ACTUAL.map((r) => ({ ...r })),
+    contract: p.contract && { ...p.contract, from: '2026-03-01', to: '2026-08-28' },
+  };
+};
+const closeLog = (steps: [CloseStepLog['step'], string, string][]): CloseStepLog[] => steps.map(([step, by, at]) => ({ step, by, at, approve: true }));
+SEED.push(
+  // DA-X: AM gửi, GĐ khối đã duyệt ⇒ chờ Kế toán nhập 3 khoản (AC-01 → AC-05, AC-07, AC-09)
+  seedWith(
+    daxBase('BP-22', 'DA-X Tổng kết đóng dự án (mẫu CR)', '099.901'),
+    {
+      closeRequest: {
+        state: 'Chờ CFO',
+        requestedAt: '2026-09-10T09:00:00.000Z',
+        requestedBy: 'Trần Minh Đức (AM)',
+        role: 'AM',
+        review: DAX_REVIEW,
+        log: closeLog([
+          ['Yêu cầu', 'Trần Minh Đức (AM)', '2026-09-10T09:00:00.000Z'],
+          ['GĐK', 'Đỗ Quang Huy (GĐK)', '2026-09-11T10:00:00.000Z'],
+        ]),
+      },
+    },
+    [
+      { at: '2026-09-10T09:00:00.000Z', by: 'Trần Minh Đức (AM)', action: 'Yêu cầu đóng dự án', note: 'Chờ GĐ khối duyệt đóng · kèm đánh giá ưu / nhược điểm, thuận lợi / khó khăn' },
+      { at: '2026-09-11T10:00:00.000Z', by: 'Đỗ Quang Huy (GĐK)', action: 'GĐ khối duyệt đóng dự án', note: 'Chờ Kế toán duyệt đóng' },
+    ],
+  ),
+  // DA-Y: như DA-X nhưng PAKD đã duyệt cuối không có kế hoạch tháng (file kế hoạch import không dùng — D-10); Kế toán đã nhập ⇒ chờ BOD (AC-08; BOD từ chối rồi gửi lại ⇒ AC-13)
+  seedWith(
+    { ...daxBase('BP-23', 'DA-Y Tổng kết — PAKD không có kế hoạch tháng (mẫu CR)', '099.902'), pakdPlan: [] },
+    {
+      closeRequest: {
+        state: 'Chờ BOD',
+        requestedAt: '2026-09-10T09:00:00.000Z',
+        requestedBy: 'Trần Minh Đức (AM)',
+        role: 'AM',
+        review: DAX_REVIEW,
+        log: closeLog([
+          ['Yêu cầu', 'Trần Minh Đức (AM)', '2026-09-10T09:00:00.000Z'],
+          ['GĐK', 'Đỗ Quang Huy (GĐK)', '2026-09-11T10:00:00.000Z'],
+          ['CFO', 'ketoan (CFO)', '2026-09-12T14:00:00.000Z'],
+        ]),
+        extraCost: { finance: 10 * M, mgmt: 20 * M, other: 0, by: 'ketoan (CFO)', at: '2026-09-12T14:00:00.000Z' },
+      },
+    },
+    [
+      { at: '2026-09-10T09:00:00.000Z', by: 'Trần Minh Đức (AM)', action: 'Yêu cầu đóng dự án', note: 'Chờ GĐ khối duyệt đóng · kèm đánh giá ưu / nhược điểm, thuận lợi / khó khăn' },
+      { at: '2026-09-11T10:00:00.000Z', by: 'Đỗ Quang Huy (GĐK)', action: 'GĐ khối duyệt đóng dự án', note: 'Chờ Kế toán duyệt đóng' },
+      { at: '2026-09-12T14:00:00.000Z', by: 'ketoan (CFO)', action: 'Kế toán duyệt đóng dự án', note: 'Chờ BOD duyệt đóng · CP tài chính 10,000,000 · CP quản lý 20,000,000 · CP khác 0' },
+    ],
+  ),
+);
 /** Dự án mẫu có dòng chi phí hạch toán vào mã con .2.2 */
 const SEED_CHILD_SX = new Set(['BP-4', 'BP-5', 'BP-8', 'BP-9']);
 const seedLedger = (projects: BizProject[]): Ledger => {
@@ -1352,6 +1479,14 @@ interface Ctx {
   importVhc: (sheet: Omit<VhcSheet, 'id' | 'ver' | 'at' | 'by' | 'alloc'>, by: string) => number;
   /** Xoá 1 dòng sổ kế toán đã import; số thực tế của dự án liên quan được tính lại. */
   removeLedgerEntry: (kind: LedgerKind, id: string, by: string) => void;
+  /**
+   * Công nợ phải thu ⇒ sổ của Báo cáo hiệu quả dự án (một chiều):
+   *  - 'revenue' Doanh thu thực tế: mỗi công nợ (trừ Dự thu) = 1 dòng;
+   *  - 'cashIn'  Dòng tiền thu: mỗi lần Thu tiền = 1 dòng.
+   * Thay các dòng "từ Công nợ" của sổ bằng `lines`, GIỮ dòng kế toán import; tính lại số thực tế của dự án / tháng có tổng thay đổi.
+   * dropImported = true (chỉ lần nạp đầu): bỏ dòng sổ mẫu vì đã chuyển thành công nợ / lần thu mẫu.
+   */
+  syncReceivableLines: (kind: 'revenue' | 'cashIn', lines: CashInEntry[], by: string, dropImported?: boolean) => void;
   /** Xoá cả một lần import (phiên bản); `projectId` → chỉ xoá các dòng của dự án đó trong phiên bản. */
   removeLedgerVersion: (kind: LedgerKind, ver: number, by: string, projectId?: string) => void;
   /** Số phiên bản của lần import kế tiếp (chung cho cả 5 sổ). */
@@ -1409,6 +1544,8 @@ const BusinessProjectContext = createContext<Ctx | null>(null);
 export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [projects, setProjects] = useState<BizProject[]>(SEED);
   const [ledger, setLedger] = useState<Ledger>(() => seedLedger(SEED));
+  const ledgerRef = React.useRef(ledger);
+  ledgerRef.current = ledger;
   const [targets, setTargets] = useState<SignTargets>(SEED_TARGETS);
   const setYearTargets = (year: string, byDivision: Record<string, number>) => setTargets((prev) => ({ ...prev, [year]: byDivision }));
 
@@ -1509,7 +1646,8 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
       if (p0.warranty?.state === 'Chờ HOD duyệt') return '';
       // Đã chốt 04/11: có .3 ⇒ chỉ mở lại .3 (KD / SX / outsource giữ Closed); chưa có ⇒ mở lại KD / SX / outsource.
       const codes = lifecycleCodes(p0);
-      patchLog(id, () => ({ status: 'Đang thực hiện', closedAt: undefined, closeRequest: undefined }), [
+      const reopenedClose = p0.closeRequest?.state === 'Đã duyệt' ? { ...p0.closeRequest, reopenedAt: vnToday() } : p0.reopenedClose;
+      patchLog(id, () => ({ status: 'Đang thực hiện', closedAt: undefined, closeRequest: undefined, reopenedClose }), [
         { by, action: 'Mở lại dự án', note: `Đóng ⇒ Đang thực hiện${inWarrantyPhase(p0) ? ' (KD / SX / outsource vẫn Closed)' : ''}` },
         { by: 'Hệ thống', action: 'Đồng bộ Jira', note: `Đã gửi Jira reopen: mã ${codes.join(', ')}` },
       ]);
@@ -1596,6 +1734,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
       expectedSignDate: signed ? f.actualSignDate || f.contractDate || p.expectedSignDate : f.expectedSignMonth ? `${f.expectedSignMonth}-01` : p.expectedSignDate,
       ...(signed && f.startMonth ? { startDate: `${f.startMonth}-01` } : {}),
       ...(signed && f.endMonth ? { endDate: `${f.endMonth}-28` } : {}),
+      pakdPlan: plan,
       ...(plan.length ? { plan, planImport: { fileName: 'PAKD lập trên hệ thống', at: now(), by } } : {}),
       ...(signed
         ? {
@@ -1703,7 +1842,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     if (p0?.status !== 'Đang thực hiện' || pendingOutsource(p0).length) return;
     const codes = lifecycleCodes(p0);
     patchLog(id, () => ({ status: 'Kết thúc', closedAt: today() }), [
-      { by, action: 'Kết thúc dự án', note: 'Dự án ⇒ Đóng' },
+      { by, action: 'Đóng dự án', note: 'Dự án ⇒ Đóng' },
       { by: 'Hệ thống', action: 'Đồng bộ Jira', note: `Đã gửi Jira pending: mã ${codes.join(', ')}` },
     ]);
   };
@@ -1715,7 +1854,9 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const state = closeEntryState(role);
     const at = now();
     const rv: CloseReview = { strengths: review.strengths.trim(), weaknesses: review.weaknesses.trim(), advantages: review.advantages.trim(), difficulties: review.difficulties.trim() };
-    const req: BizCloseRequest = { state, requestedAt: at, requestedBy: by, role, review: rv, log: [{ step: 'Yêu cầu', by, at, approve: true }] };
+    // Gửi lại sau khi bị từ chối ⇒ 3 khoản của lần trước (D-9); yêu cầu đầu tiên sau khi mở lại ⇒ 3 khoản của lần đã duyệt gần nhất (D-23)
+    const prev = p0.closeRequest?.state === 'Từ chối' ? p0.closeRequest.extraCost || p0.closeRequest.prevExtraCost : !p0.closeRequest ? p0.reopenedClose?.extraCost : undefined;
+    const req: BizCloseRequest = { state, requestedAt: at, requestedBy: by, role, review: rv, log: [{ step: 'Yêu cầu', by, at, approve: true }], ...(prev ? { prevExtraCost: prev } : {}) };
     patch(id, () => ({ closeRequest: req }), by, 'Yêu cầu đóng dự án', `${closeTargetLabel(state)}${role !== 'AM' ? ' (bỏ qua bước GĐ khối)' : ''} · kèm đánh giá ưu / nhược điểm, thuận lợi / khó khăn`);
     return state;
   };
@@ -1733,17 +1874,28 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const money = (n: number) => Math.round(n).toLocaleString('en-US');
     const extraNote = approve && step === 'CFO' && extra ? `CP tài chính ${money(extra.finance)} · CP quản lý ${money(extra.mgmt)} · CP khác ${money(extra.other)}` : '';
     if (!approve) {
-      patch(id, () => ({ closeRequest: { ...c, state: 'Từ chối', rejectedStep: step, log } }), by, `${role} từ chối đóng dự án`, `Trả về ${c.requestedBy}${note ? ` · ${note}` : ''}`);
+      patch(id, () => ({ closeRequest: { ...c, state: 'Từ chối', rejectedStep: step, log } }), by, `${PAKD_STEP_LABEL[step]} từ chối đóng dự án`, `Trả về ${c.requestedBy}${note ? ` · ${note}` : ''}`);
       return 'Từ chối';
     }
     const next = closeApproveTo(c.state);
     if (next !== 'Đã duyệt') {
-      patch(id, () => ({ closeRequest: { ...c, state: next, log, extraCost } }), by, `${role} duyệt đóng dự án`, `${closeTargetLabel(next)}${extraNote ? ` · ${extraNote}` : ''}${note ? ` · ${note}` : ''}`);
+      patch(id, () => ({ closeRequest: { ...c, state: next, log, extraCost } }), by, `${PAKD_STEP_LABEL[step]} duyệt đóng dự án`, `${closeTargetLabel(next)}${extraNote ? ` · ${extraNote}` : ''}${note ? ` · ${note}` : ''}`);
       return next;
     }
     if (pendingOutsource(p0).length) return;
     const codes = lifecycleCodes(p0);
-    patchLog(id, () => ({ status: 'Kết thúc', closedAt: today(), closeRequest: { ...c, state: 'Đã duyệt', log, extraCost } }), [
+    // Ngày đóng / ngày chốt theo giờ Việt Nam (NFR-004); chốt đầu vào bảng tổng kết (D-3, FR-012)
+    const closedAt = vnToday();
+    const snapshot: CloseSnapshot = {
+      at: closedAt,
+      pakdVersion: planPakdOf(p0)?.version ?? null,
+      expectedRevenue: p0.expectedRevenue,
+      plannedProductionCost: p0.plannedProductionCost,
+      plannedBusinessCost: p0.plannedBusinessCost,
+      pakdPlan: p0.pakdPlan || [],
+      actual: p0.actual,
+    };
+    patchLog(id, () => ({ status: 'Kết thúc', closedAt, closeRequest: { ...c, state: 'Đã duyệt', log, extraCost, snapshot } }), [
       { by, action: 'BOD duyệt đóng dự án', note: `Dự án ⇒ Đóng${note ? ` · ${note}` : ''}` },
       { by: 'Hệ thống', action: 'Đồng bộ Jira', note: `Đã gửi Jira pending: mã ${codes.join(', ')}` },
     ]);
@@ -1959,6 +2111,31 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     );
   };
   const ledgerOf = (kind: LedgerKind): LedgerEntry[] => ledger[kind];
+
+  const syncReceivableLines = (kind: 'revenue' | 'cashIn', recLines: CashInEntry[], by: string, dropImported = false) => {
+    const old = ledgerRef.current[kind];
+    const lines = [...(dropImported ? [] : old.filter((e) => !isReceivableCash(e))), ...recLines];
+    // Tổng theo (dự án, tháng) trước / sau ⇒ chỉ tính lại chỗ thay đổi (lần nạp đầu số giống sổ mẫu ⇒ không ghi lịch sử)
+    const sums = (arr: CashInEntry[]) => {
+      const m = new Map<string, number>();
+      arr.forEach((e) => {
+        const pid = matchProject(projects, e.projectCode)?.id;
+        if (pid) m.set(`${pid}|${e.month}`, (m.get(`${pid}|${e.month}`) || 0) + e.amount);
+      });
+      return m;
+    };
+    const a0 = sums(old);
+    const a1 = sums(lines);
+    const diff = [...new Set<string>([...a0.keys(), ...a1.keys()])].filter((k) => (a0.get(k) || 0) !== (a1.get(k) || 0));
+    // Lần nạp đầu: dòng sổ mẫu đã chuyển thành công nợ / lần thu ⇒ bỏ luôn nhật ký import mẫu của sổ đó (không còn dòng nào)
+    const imports = dropImported ? ledgerRef.current.imports.filter((i) => i.kind !== kind) : ledgerRef.current.imports;
+    ledgerRef.current = { ...ledgerRef.current, [kind]: lines, imports };
+    setLedger((prev) => ({ ...prev, [kind]: lines, imports: dropImported ? prev.imports.filter((i) => i.kind !== kind) : prev.imports }));
+    if (!diff.length) return;
+    const touched = new Set<string>(diff.map((k) => k.split('|')[0]));
+    const months = [...new Set<string>(diff.map((k) => k.split('|')[1]))];
+    recomputeProjects(kind, lines, months, touched, by, `Đồng bộ ${LEDGER_LABEL[kind]} từ Công nợ phải thu`);
+  };
   const nextLedgerVer = () => ledger.imports.reduce((m, i) => Math.max(m, i.ver), 0) + 1;
 
   const importLedger = (kind: LedgerKind, entries: LedgerEntry[], months: string[], fileName: string, by: string) => {
@@ -1967,7 +2144,8 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const inMonths = (e: { month: string }) => months.includes(e.month);
     const old = ledgerOf(kind);
     const stamped = entries.map((e) => ({ ...e, ver })) as LedgerEntry[];
-    const next = [...old.filter((e) => !inMonths(e)), ...stamped];
+    // Dòng thu sinh từ Công nợ phải thu được giữ lại khi import lại sổ cùng tháng
+    const next = [...old.filter((e) => !inMonths(e) || isReceivableCash(e)), ...stamped];
     setLedger((prev) => ({
       ...prev,
       [kind]: next,
@@ -2064,7 +2242,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
   };
 
   return (
-    <BusinessProjectContext.Provider value={{ projects, ledger, importLedger, importVhc, removeLedgerEntry, removeLedgerVersion, nextLedgerVer, createProject, updateProject, deleteProject, importMonthly, savePlanMonths, saveContract, setAttachments, addOutsourceCode, decideOutsource, removeOutsourceCode, requestWarranty, decideWarranty, setCodePm, approveCode, reopenProject, submitPakd, savePakdForm, savePakdAdjust, cancelPakdAdjust, decidePakd, finishProject, requestCloseProject, decideCloseProject, targets, setYearTargets }}>
+    <BusinessProjectContext.Provider value={{ projects, ledger, importLedger, importVhc, removeLedgerEntry, syncReceivableLines, removeLedgerVersion, nextLedgerVer, createProject, updateProject, deleteProject, importMonthly, savePlanMonths, saveContract, setAttachments, addOutsourceCode, decideOutsource, removeOutsourceCode, requestWarranty, decideWarranty, setCodePm, approveCode, reopenProject, submitPakd, savePakdForm, savePakdAdjust, cancelPakdAdjust, decidePakd, finishProject, requestCloseProject, decideCloseProject, targets, setYearTargets }}>
       {children}
     </BusinessProjectContext.Provider>
   );

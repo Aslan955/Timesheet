@@ -8,7 +8,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, CopyPlus, FolderOpen, GripVertical, Info, PenLine, Plus, Save, Search, Settings2, Trash2, Users, X,
+  AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, CopyPlus, Eye, FolderOpen, GripVertical, Info, PenLine, Plus, Save, Search, Settings, Settings2, Trash2, UserCheck, Users, X,
 } from 'lucide-react';
 import { Btn, ErpTitleBar, Panel, erp } from '../erp/Erp';
 import {
@@ -18,6 +18,7 @@ import {
 import { ProcIcon } from './ProcIcon';
 import { FieldSettings } from './FieldSettings';
 import { cfgOf, COL_TYPES, CURRENCIES, RUN_SOURCES } from './processStore';
+import { APP_GROUPS, ASSIGN_KINDS, ASSIGN_KIND_LABEL, CREATOR_UNIT, ORG_POSITIONS, ORG_POSITION_GROUPS, ORG_TITLES, assignError, assignText, orgOf, resolveAssign, type AssignKind, type AssignRule } from './processStore';
 import { FieldInput, formulaError, initialValue } from './FieldInput';
 
 /** Tóm tắt thiết lập của trường (hiện trên thẻ trường). */
@@ -136,6 +137,196 @@ const Lbl: React.FC<{ children: React.ReactNode; required?: boolean; extra?: Rea
 );
 const Err: React.FC<{ e?: string }> = ({ e }) => (e ? <p className="text-[11px] text-rose-600 mt-0.5">{e}</p> : null);
 
+// ==========================================================================
+// Người thực hiện / người theo dõi của bước (chọn theo quy tắc)
+// ==========================================================================
+const ASSIGN_HINT: Record<AssignKind, string> = {
+  self: 'Người xử lý bước trước tự chọn người thực hiện khi chuyển đơn.',
+  person: 'Luôn giao cho 1 người cố định.',
+  people: 'Chọn thành viên nhóm, đánh dấu ai là người duyệt (người chuyển đơn chọn 1 người duyệt) và ai là người theo dõi.',
+  appGroup: 'Giao cho 1 thành viên của nhóm phân quyền trong iMIS (VD nhóm Kế toán).',
+  manager: 'Quản lý trực tiếp theo sơ đồ tổ chức (HR).',
+  orgUnit: 'Theo phòng ban / khối: trưởng đơn vị hoặc thành viên đơn vị.',
+  position: 'Người đang giữ vị trí công việc (VD Kế toán trưởng).',
+  positionGroup: 'Người thuộc nhóm vị trí (VD Ban lãnh đạo).',
+  title: 'Người có chức danh (VD Giám đốc, Trưởng phòng).',
+};
+const Radio: React.FC<{ value: string; options: [string, string][]; onChange: (v: string) => void; name: string }> = ({ value, options, onChange, name }) => (
+  <span className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
+    {options.map(([v, l]) => (
+      <label key={v} className="flex items-center gap-1.5 cursor-pointer">
+        <input type="radio" name={name} className="accent-[#1f5fa8]" checked={value === v} onChange={() => onChange(v)} />
+        {l}
+      </label>
+    ))}
+  </span>
+);
+/** Nhóm người cụ thể: chọn thành viên, rồi đánh dấu từng người là Người duyệt hay Người theo dõi. */
+const PeopleGroup: React.FC<{ members: string[]; approvers: string[]; withRoles: boolean; onChange: (members: string[], approvers: string[]) => void; error?: string; testId: string }> = ({ members, approvers, withRoles, onChange, error, testId }) => {
+  const pick = (v: string[]) => {
+    // người mới thêm mặc định là người duyệt
+    const added = v.filter((m) => !members.includes(m));
+    onChange(v, [...approvers.filter((a) => v.includes(a)), ...added]);
+  };
+  const setRole = (m: string, approve: boolean) => onChange(members, approve ? [...new Set([...approvers, m])] : approvers.filter((a) => a !== m));
+  return (
+    <div className="space-y-1.5">
+      <MultiPick options={PROC_PEOPLE} value={members} onChange={withRoles ? pick : (v) => onChange(v, v)} placeholder="Chọn thành viên nhóm (ít nhất 2 người)" labelOf={personLabel} error={error} testId={testId} />
+      {withRoles && members.length > 0 && (
+        <div className="rounded-[3px] border border-slate-200 divide-y divide-slate-100" data-testid={`${testId}-roles`}>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 px-2 py-1 bg-slate-50 text-[11px] font-semibold text-slate-500">
+            <span>Thành viên</span>
+            <span className="w-[74px] text-center">Người duyệt</span>
+            <span className="w-[84px] text-center">Người theo dõi</span>
+          </div>
+          {members.map((m) => {
+            const ap = approvers.includes(m);
+            return (
+              <div key={m} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 items-center px-2 py-1 text-[12.5px]">
+                <span className="truncate" title={personLabel(m)}>
+                  {m} <span className="text-[11px] text-slate-400">· {orgOf(m)?.position}</span>
+                </span>
+                <label className="w-[74px] flex justify-center cursor-pointer">
+                  <input type="radio" name={`${testId}-${m}`} className="accent-[#1f5fa8]" checked={ap} onChange={() => setRole(m, true)} data-testid={`${testId}-approve-${m}`} />
+                </label>
+                <label className="w-[84px] flex justify-center cursor-pointer">
+                  <input type="radio" name={`${testId}-${m}`} className="accent-[#0f8f6c]" checked={!ap} onChange={() => setRole(m, false)} data-testid={`${testId}-watch-${m}`} />
+                </label>
+              </div>
+            );
+          })}
+          <p className="px-2 py-1 text-[11px] text-slate-400">
+            Người duyệt: người chuyển đơn chọn 1 trong {approvers.length} người để xử lý bước. Người theo dõi: {members.length - approvers.length} người nhận thông báo, xem đơn khi đơn tới bước này.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const AssignRuleEditor: React.FC<{ rule: AssignRule; onChange: (r: AssignRule) => void; stepIdx: number; kinds?: AssignKind[]; advanced?: boolean; error?: string; testId: string; uid: string }> = ({ rule, onChange, stepIdx, kinds = ASSIGN_KINDS, advanced, error, testId, uid }) => {
+  const [adv, setAdv] = useState(!!(rule.allowChange || rule.fallback || rule.excludeCreator));
+  const [sample, setSample] = useState(PROC_PEOPLE[10]);
+  const set = (patch: Partial<AssignRule>) => onChange({ ...rule, ...patch });
+  const pickKind = (k: AssignKind) =>
+    onChange({ kind: k, values: [], of: k === 'manager' ? 'creator' : undefined, unitRole: k === 'orgUnit' ? 'head' : undefined, scope: ['position', 'positionGroup', 'title'].includes(k) ? 'company' : undefined, allowChange: rule.allowChange, fallback: rule.fallback, excludeCreator: rule.excludeCreator });
+  const multi = (options: string[], placeholder: string, labelOf?: (v: string) => string) => <MultiPick options={options} value={rule.values} onChange={(v) => set({ values: v })} placeholder={placeholder} labelOf={labelOf} error={error} testId={`${testId}-values`} />;
+  const scope = <Radio name={`${uid}-scope`} value={rule.scope || 'company'} onChange={(v) => set({ scope: v as AssignRule['scope'] })} options={[['company', 'Toàn công ty'], ['creatorUnit', 'Trong đơn vị của người tạo đơn']]} />;
+  const preview = rule.kind === 'self' ? [] : resolveAssign(rule, { creator: sample, prev: stepIdx <= 1 ? sample : undefined });
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      <select value={rule.kind} onChange={(e) => pickKind(e.target.value as AssignKind)} className={`${erp.inputFull} ${errCls(error)}`} data-testid={`${testId}-kind`}>
+        {kinds.map((k) => (
+          <option key={k} value={k}>
+            {ASSIGN_KIND_LABEL[k]}
+          </option>
+        ))}
+      </select>
+      <p className="text-[11px] text-slate-400 -mt-1">{ASSIGN_HINT[rule.kind]}</p>
+      {rule.kind === 'person' && (
+        <select value={rule.values[0] || ''} onChange={(e) => set({ values: e.target.value ? [e.target.value] : [] })} className={`${erp.inputFull} ${errCls(error)}`} data-testid={`${testId}-person`}>
+          <option value="">— Chọn người —</option>
+          {PROC_PEOPLE.map((p) => (
+            <option key={p} value={p}>
+              {personLabel(p)}
+            </option>
+          ))}
+        </select>
+      )}
+      {rule.kind === 'people' && (
+        <PeopleGroup
+          members={[...rule.values, ...(rule.watchers || [])]}
+          approvers={rule.values}
+          withRoles={!!advanced}
+          error={error}
+          testId={`${testId}-values`}
+          onChange={(members, approvers) => set({ values: members.filter((m) => approvers.includes(m)), watchers: advanced ? members.filter((m) => !approvers.includes(m)) : undefined })}
+        />
+      )}
+      {rule.kind === 'appGroup' && multi(Object.keys(APP_GROUPS), 'Chọn nhóm trong ứng dụng', (g) => `${g} (${(APP_GROUPS[g] || []).join(', ')})`)}
+      {rule.kind === 'manager' && <Radio name={`${uid}-of`} value={rule.of || 'creator'} onChange={(v) => set({ of: v as AssignRule['of'] })} options={[['creator', 'Của người tạo đơn'], ['prev', 'Của người thực hiện bước trước']]} />}
+      {rule.kind === 'orgUnit' && (
+        <>
+          {multi([CREATOR_UNIT, ...PROC_UNITS], 'Chọn phòng ban / khối', (u) => (u === CREATOR_UNIT ? 'Đơn vị của người tạo đơn' : u))}
+          <Radio name={`${uid}-ur`} value={rule.unitRole || 'head'} onChange={(v) => set({ unitRole: v as AssignRule['unitRole'] })} options={[['head', 'Trưởng đơn vị'], ['all', 'Mọi thành viên đơn vị']]} />
+        </>
+      )}
+      {rule.kind === 'position' && (
+        <>
+          {multi(ORG_POSITIONS, 'Chọn vị trí công việc')}
+          {scope}
+        </>
+      )}
+      {rule.kind === 'positionGroup' && (
+        <>
+          {multi(ORG_POSITION_GROUPS, 'Chọn nhóm vị trí')}
+          {scope}
+        </>
+      )}
+      {rule.kind === 'title' && (
+        <>
+          {multi(ORG_TITLES, 'Chọn chức danh')}
+          {scope}
+        </>
+      )}
+      <Err e={error} />
+      {rule.kind !== 'self' && assignError(rule) && !error && <p className="text-[11.5px] text-slate-400 italic">Chọn {ASSIGN_KIND_LABEL[rule.kind].toLowerCase()} để xem thử người được giao.</p>}
+      {rule.kind !== 'self' && !assignError(rule) && (
+        <div className="rounded-[3px] bg-slate-50 border border-slate-200 px-2 py-1.5 text-[11.5px]" data-testid={`${testId}-preview`}>
+          <span className="flex flex-wrap items-center gap-1 text-slate-500">
+            <Eye size={12} /> Thử với người tạo đơn
+            <select value={sample} onChange={(e) => setSample(e.target.value)} className="h-6 border border-slate-300 rounded-[3px] px-1 text-[11.5px] bg-white">
+              {PROC_PEOPLE.map((p) => (
+                <option key={p} value={p}>
+                  {p} · {orgOf(p)?.unit}
+                </option>
+              ))}
+            </select>
+            ⇒
+          </span>
+          <span className="block mt-0.5 font-semibold text-slate-700">
+            {rule.kind === 'manager' && rule.of === 'prev' && stepIdx > 1
+                ? 'Quản lý trực tiếp của người xử lý bước ' + stepIdx + ' (xác định khi chạy đơn)'
+                : preview.length
+                  ? `${advanced && rule.kind === 'people' ? 'Duyệt: ' : ''}${preview.map((p) => `${p} (${orgOf(p)?.position || ''})`).join(', ')}${advanced && rule.kind === 'people' && (rule.watchers || []).length ? ` · Theo dõi: ${(rule.watchers || []).join(', ')}` : ''}`
+                  : <span className="text-rose-600">Không tìm được người phù hợp{rule.fallback ? '' : ' — nên đặt người dự phòng ở Thiết lập nâng cao'}</span>}
+          </span>
+        </div>
+      )}
+      {advanced && rule.kind !== 'self' && (
+        <div>
+          <button type="button" onClick={() => setAdv(!adv)} className="inline-flex items-center gap-1 text-[12px] text-[#1f5fa8] hover:underline cursor-pointer" data-testid={`${testId}-adv`}>
+            <Settings size={12} /> Thiết lập nâng cao
+          </button>
+          {adv && (
+            <div className="mt-1.5 space-y-1.5 rounded-[3px] border border-[#cfe0f5] bg-[#f5f9ff] p-2 text-[12.5px]">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" className="mt-0.5 accent-[#1f5fa8]" checked={!!rule.allowChange} onChange={(e) => set({ allowChange: e.target.checked || undefined })} data-testid={`${testId}-allow`} />
+                <span>Cho phép người chuyển đơn chọn người khác ngoài danh sách</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" className="mt-0.5 accent-[#1f5fa8]" checked={!!rule.excludeCreator} onChange={(e) => set({ excludeCreator: e.target.checked || undefined })} />
+                <span>Không giao cho chính người tạo đơn (tránh tự duyệt đơn của mình)</span>
+              </label>
+              <label className="block">
+                <span className="text-slate-600">Không tìm được người ⇒ giao cho</span>
+                <select value={rule.fallback || ''} onChange={(e) => set({ fallback: e.target.value || undefined })} className={`${erp.inputFull} mt-0.5`} data-testid={`${testId}-fallback`}>
+                  <option value="">— Người chuyển đơn tự chọn —</option>
+                  {PROC_PEOPLE.map((p) => (
+                    <option key={p} value={p}>
+                      {personLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; flash: (m: string) => void }> = ({ id, onBack, flash }) => {
   const list = useProcesses();
   const orig = id ? list.find((p) => p.id === id) : undefined;
@@ -238,6 +429,15 @@ export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; fl
   if (!d.group) errs.group = 'Chọn nhóm quy trình';
   const emptySteps = d.steps.map((s, i) => (!s.name.trim() ? i + 1 : 0)).filter(Boolean);
   if (emptySteps.length) errs.steps = `Nhập tên bước ${emptySteps.join(', ')}`;
+  const badAssign = d.steps
+    .map((s, i) => {
+      if (i === 0) return '';
+      const a = assignError(s.assign);
+      const f = (s.followers || []).map(assignError).find(Boolean);
+      return a ? `Bước ${i + 1}: người thực hiện ${a}` : f ? `Bước ${i + 1}: người theo dõi ${f}` : '';
+    })
+    .filter(Boolean);
+  if (badAssign.length) errs.assign = badAssign.join('; ');
   if (d.permMode === 'units' && !d.permUnits.length) errs.perm = 'Chọn ít nhất 1 phòng ban / khối';
   if (d.permMode === 'people' && !d.permPeople.length) errs.perm = 'Chọn ít nhất 1 nhân viên';
   const emptyLabels = d.steps.flatMap((s, i) => s.fields.filter((f) => !f.label.trim()).map(() => i + 1));
@@ -271,6 +471,7 @@ export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; fl
       const parts = [
         (o.name !== clean.name || o.desc !== clean.desc || (o.titleTpl || '') !== clean.titleTpl || o.version !== clean.version || o.group !== clean.group || o.icon !== clean.icon || o.color !== clean.color) && 'thông tin chung',
         JSON.stringify(o.steps.map((s) => [s.name, s.desc, s.deadlineDays])) !== JSON.stringify(clean.steps.map((s) => [s.name, s.desc, s.deadlineDays])) || o.unlimitedSteps !== clean.unlimitedSteps ? 'các bước' : '',
+        JSON.stringify(o.steps.map((s) => [s.assign || null, s.followers || []])) !== JSON.stringify(clean.steps.map((s) => [s.assign || null, s.followers || []])) && 'người thực hiện / người theo dõi',
         JSON.stringify(o.steps.map((s) => s.fields)) !== JSON.stringify(clean.steps.map((s) => s.fields)) && 'trường thông tin',
         (o.permMode !== clean.permMode || o.permUnits.join() !== clean.permUnits.join() || o.permPeople.join() !== clean.permPeople.join()) && 'phân quyền',
         (o.quickSteps.join() !== clean.quickSteps.join() || o.related.join() !== clean.related.join() || o.showStep1 !== clean.showStep1 || o.active !== clean.active) && 'thiết lập khác',
@@ -452,7 +653,7 @@ export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; fl
                 <Plus size={13} /> Thêm bước
               </button>
               <Err e={E.steps} />
-              <p className="text-[11px] text-slate-400 mt-1">Bước 1 luôn là người tạo đơn. Người xử lý mỗi bước sau do người xử lý bước trước chọn khi chuyển đơn.</p>
+              <p className="text-[11px] text-slate-400 mt-1">Bước 1 luôn là người tạo đơn. Người thực hiện và người theo dõi của mỗi bước sau thiết lập ở khung giữa (bấm số bước).</p>
             </div>
 
             <div>
@@ -556,7 +757,7 @@ export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; fl
                 type="button"
                 onClick={() => setCur(s.id)}
                 className={`h-7 px-2.5 rounded-[3px] border text-[12px] cursor-pointer max-w-[220px] truncate ${s.id === step.id ? 'bg-[#1f5fa8] border-[#1f5fa8] text-white font-semibold' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}
-                title={s.name}
+                title={i ? `${s.name} — Người thực hiện: ${assignText(s.assign)}` : s.name}
               >
                 {i + 1}. {s.name || 'Chưa đặt tên'}
                 <span className={`ml-1.5 text-[11px] ${s.id === step.id ? 'text-white/80' : 'text-slate-400'}`}>({s.fields.length})</span>
@@ -592,6 +793,58 @@ export const ProcessEditor: React.FC<{ id: string | null; onBack: () => void; fl
                 {stepIdx === 0 && <span className="block text-[11px] text-slate-400 mt-0.5">Bước tạo đơn không có hạn</span>}
               </div>
             </div>
+          )}
+
+          {/* Người thực hiện & người theo dõi của bước */}
+          {stepIdx > 0 ? (
+            <div className="mx-3 mt-2.5 rounded-[4px] border border-slate-300 bg-white p-3" data-testid="step-assign">
+              <div className="flex items-center gap-1.5 mb-2.5 text-[13px] font-bold text-[#1e3a5f]">
+                <UserCheck size={15} /> Người thực hiện và người theo dõi bước {stepIdx + 1}
+              </div>
+              <Lbl required>Người thực hiện</Lbl>
+              <AssignRuleEditor
+                key={step.id}
+                uid={`a-${step.id}`}
+                rule={step.assign || { kind: 'self', values: [] }}
+                onChange={(r) => setStep(step.id, { assign: r })}
+                stepIdx={stepIdx}
+                advanced
+                error={tried ? assignError(step.assign) : ''}
+                testId="assign"
+              />
+              <div className="mt-3 pt-3 border-t border-dashed border-slate-200">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 mb-1">
+                  <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-slate-700"><Eye size={13} /> Người theo dõi</span>
+                  <span className="text-[11px] text-slate-400">— nhận thông báo, xem đơn khi đơn tới bước này</span>
+                </div>
+                <div className="space-y-3">
+                  {(step.followers || []).map((f, k) => (
+                    <div key={k} className="relative border-l-2 border-[#cfe0f5] pl-2.5">
+                      <button type="button" onClick={() => setStep(step.id, { followers: (step.followers || []).filter((_, j) => j !== k) })} className="absolute right-0 -top-0.5 p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer" title="Bỏ người theo dõi này">
+                        <X size={14} />
+                      </button>
+                      <Lbl>Người theo dõi {k + 1}</Lbl>
+                      <AssignRuleEditor
+                        uid={`f-${step.id}-${k}`}
+                        rule={f}
+                        onChange={(r) => setStep(step.id, { followers: (step.followers || []).map((x, j) => (j === k ? r : x)) })}
+                        stepIdx={stepIdx}
+                        kinds={ASSIGN_KINDS.filter((x) => x !== 'self')}
+                        error={tried ? assignError(f) : ''}
+                        testId={`follower-${k}`}
+                      />
+                    </div>
+                  ))}
+                  {!(step.followers || []).length && <p className="text-[12px] text-slate-400">Chưa có người theo dõi.</p>}
+                  <button type="button" onClick={() => setStep(step.id, { followers: [...(step.followers || []), { kind: 'person', values: [] }] })} className="inline-flex items-center gap-1 text-[12.5px] text-[#1f5fa8] hover:underline cursor-pointer" data-testid="add-follower">
+                    <Plus size={13} /> Thêm người theo dõi
+                  </button>
+                </div>
+              </div>
+              {E.assign && <div className="mt-2"><Err e={E.assign} /></div>}
+            </div>
+          ) : (
+            <p className="mx-3 mt-2.5 text-[12px] text-slate-500">Bước 1 do người tạo đơn thực hiện. Chọn bước 2 trở đi để thiết lập người thực hiện và người theo dõi.</p>
           )}
 
           {/* Trường bước 1 hiển thị ở các bước sau */}

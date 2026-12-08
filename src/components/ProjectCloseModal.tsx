@@ -1,23 +1,34 @@
 /**
- * Hộp thoại Đóng dự án: bảng tổng kết lãi / lỗ (Kế hoạch vs Thực tế — doanh thu, chi phí, dòng tiền,
- * thời gian hoàn thành) + luồng duyệt Yêu cầu → GĐ khối → Kế toán → BOD.
+ * Hộp thoại Đóng dự án (P-08): bảng tổng kết Kế hoạch – Thực tế (doanh thu, chi phí, lợi nhuận trước thuế,
+ * tiến độ dự án, tốc độ dòng tiền về) + luồng duyệt Yêu cầu → GĐ khối → Kế toán → BOD.
  * mode: request (AM / GĐKD / GĐ khối gửi) · decide (bước đang chờ duyệt / từ chối) · view (chỉ xem).
  */
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { CalendarClock, Check, CheckCircle2, ChevronRight, Flag, SkipForward, X, XCircle, Clock3 } from 'lucide-react';
-import { BizProject, BizRole, CLOSE_EXTRA_FIELDS, CLOSE_REVIEW_FIELDS, CloseExtraCost, CloseExtraKey, CloseReview, closeReviewMissing, closeApproveTo, closeEntryState, closePendingStep, closeStateLabel, closeTargetLabel, PAKD_STEP_LABEL, pendingOutsource } from '../business/BusinessProjectContext';
-import { CASH_SPEED_RULE, CashSpeed, CloseLine, closeSummary, closeTrack, lineTone, timeText } from '../business/projectClose';
+import { BizProject, BizRole, CLOSE_EXTRA_FIELDS, closeOutsourceError, CLOSE_REVIEW_FIELDS, CloseExtraCost, CloseExtraKey, CloseReview, closeReviewMissing, closeApproveTo, closeEntryState, closePendingStep, closeStateLabel, closeTargetLabel, PAKD_STEP_LABEL, pendingOutsource } from '../business/BusinessProjectContext';
+import { CASH_SPEED_RULE, CashSpeed, CloseLine, closeSummary, closeTrack, isFast, lineTone, parseCloseAmount, pctText, roundHalfUp, timeText } from '../business/projectClose';
 import { Btn, FolderTabs, KpiBox, Tag, erp } from './erp/Erp';
-import { parseAmount } from '../business/blockPlan';
 
 export type CloseMode = 'request' | 'decide' | 'view';
 
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`;
-const pct1 = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${(x * 100).toFixed(1)}%`);
+const pct1 = pctText;
+/** Độ dài tối đa: ô Đánh giá 2.000, ô Ý kiến 1.000 ký tự (BR-006 (b), BR-007, E-003, D-32). */
+const REVIEW_MAX = 2000;
+const NOTE_MAX = 1000;
+const tooLongText = (max: number) => `Tối đa ${max.toLocaleString('en-US')} ký tự.`;
+/** Nhãn vai ở ô "Yêu cầu đóng" (D-28). */
+const ROLE_TEXT: Partial<Record<BizRole, string>> = { AM: 'AM', SM: 'GĐKD', GĐK: 'GĐ khối' };
 const dmy = (d: string) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const mmyy = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
+/** Chênh lệch tỷ lệ "+x.x%" / "−x.x%" (làm tròn nửa lên, 1 chữ số — D-21, D-27). */
+const pctDiff = (d: number) => {
+  const v = roundHalfUp(d * 100, 1);
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
+};
+const dayDiff = (n: number) => (n ? `${n > 0 ? '+' : '−'}${Math.abs(n)} ngày` : '0');
 const dt = (s: string) => new Date(s).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const TONE_TXT = { good: 'text-emerald-700', bad: 'text-rose-600', neutral: 'text-slate-700' } as const;
 const speedTxt = (c: CashSpeed) => (c.label === 'Nhanh' ? 'text-emerald-700' : c.label === 'Chậm' ? 'text-rose-600' : 'text-slate-400');
@@ -25,7 +36,7 @@ const SpeedTag: React.FC<{ ratio: number | null }> = ({ ratio }) =>
   ratio === null ? (
     <span className="text-slate-300">—</span>
   ) : (
-    <span className={`inline-block px-1.5 py-px rounded-[3px] border text-[11px] font-semibold ${ratio >= 1 ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-rose-300 bg-rose-50 text-rose-700'}`}>{ratio >= 1 ? 'Nhanh' : 'Chậm'}</span>
+    <span className={`inline-block px-1.5 py-px rounded-[3px] border text-[11px] font-semibold ${isFast(ratio) ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-rose-300 bg-rose-50 text-rose-700'}`}>{isFast(ratio) ? 'Nhanh' : 'Chậm'}</span>
   );
 
 export const ProjectCloseModal: React.FC<{
@@ -36,18 +47,31 @@ export const ProjectCloseModal: React.FC<{
   onRequest?: (review: CloseReview) => void;
   onDecide?: (approve: boolean, note: string, extra?: Pick<CloseExtraCost, CloseExtraKey>) => void;
 }> = ({ project: p, role, mode, onClose, onRequest, onDecide }) => {
-  // Bước Kế toán: nhập Chi phí tài chính / quản lý / khác (CP quản lý gợi ý = sổ CP quản lý phân bổ)
+  // Bước Kế toán: nhập Chi phí tài chính / quản lý / khác — mở lần đầu để trống (D-6); gửi lại sau từ chối ⇒ điền sẵn số lần trước (D-9)
   const acctStep = mode === 'decide' && closePendingStep(p.closeRequest) === 'CFO';
-  const base = useMemo(() => closeSummary(p, undefined, null), [p]);
   const [draft, setDraft] = useState<Record<CloseExtraKey, string>>(() => {
-    const e = p.closeRequest?.extraCost;
-    return { finance: e ? money(e.finance) : '', mgmt: money(e ? e.mgmt : base.mgmtLedger), other: e ? money(e.other) : '' };
+    const e = p.closeRequest?.extraCost || p.closeRequest?.prevExtraCost;
+    return { finance: e ? money(e.finance) : '', mgmt: e ? money(e.mgmt) : '', other: e ? money(e.other) : '' };
   });
   const [extraErr, setExtraErr] = useState<CloseExtraKey[]>([]);
-  const parsed = (k: CloseExtraKey) => (draft[k].trim() ? parseAmount(draft[k]) : null);
+  // Đọc số kiểm chặt của P-08 (BR-019 (c), D-33); trống / sai dạng ⇒ null ⇒ E-010
+  const parsed = (k: CloseExtraKey) => parseCloseAmount(draft[k]);
   const draftNums = { finance: parsed('finance') ?? 0, mgmt: parsed('mgmt') ?? 0, other: parsed('other') ?? 0 };
-  const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p)), [p, acctStep, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Gửi yêu cầu mới ⇒ chưa có số Kế toán nhập (bỏ số của lần bị từ chối — D-8); bước Kế toán ⇒ xem trước số đang nhập
+  const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p, undefined, mode === 'request' ? null : undefined)), [p, acctStep, mode, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noteTooLong = () => {
+    const over = note.trim().length > NOTE_MAX;
+    if (over) document.querySelector<HTMLTextAreaElement>('[data-testid=close-note]')?.focus();
+    return over;
+  };
+  const reject = () => {
+    if (noteTooLong()) return;
+    if (note.trim()) onDecide?.(false, note.trim());
+    else setNeedNote(true);
+  };
   const approve = () => {
+    if (noteTooLong()) return;
+    if (closePendingStep(p.closeRequest) === 'BOD' && outsourceErr()) return; // BOD duyệt: yêu cầu giữ "Chờ BOD duyệt đóng"
     if (!acctStep) return onDecide?.(true, note.trim());
     const bad = CLOSE_EXTRA_FIELDS.map((f) => f.key).filter((k) => {
       const v = parsed(k);
@@ -64,20 +88,30 @@ export const ProjectCloseModal: React.FC<{
   const [tab, setTab] = useState<'compare' | 'month' | 'speed'>('compare');
   const [note, setNote] = useState('');
   const [needNote, setNeedNote] = useState(false);
-  const [review, setReview] = useState<CloseReview>(() => (p.closeRequest?.state === 'Từ chối' && p.closeRequest.review) || { strengths: '', weaknesses: '', advantages: '', difficulties: '' }); // gửi lại sau khi bị từ chối ⇒ điền sẵn bản cũ
+  // Gửi lại sau khi bị từ chối ⇒ điền sẵn bản cũ; yêu cầu mới sau khi mở lại ⇒ điền sẵn đánh giá lần đóng trước (FR-022 🔶)
+  const [review, setReview] = useState<CloseReview>(() => (p.closeRequest?.state === 'Từ chối' && p.closeRequest.review) || (!p.closeRequest && p.reopenedClose?.review) || { strengths: '', weaknesses: '', advantages: '', difficulties: '' });
   const [missing, setMissing] = useState<(keyof CloseReview)[]>([]);
+  // E-004 lúc ghi: outsource phát sinh khi P-08 đang mở (D-22) — báo lỗi, không gửi
+  const [writeErr, setWriteErr] = useState('');
+  const outsourceErr = () => {
+    const n = pendingOutsource(p).length;
+    setWriteErr(n ? closeOutsourceError(n) : '');
+    return n > 0;
+  };
   const submit = () => {
+    if (outsourceErr()) return;
     const m = closeReviewMissing(review);
-    if (m.length) {
+    const long = CLOSE_REVIEW_FIELDS.filter((f) => review[f.key].trim().length > REVIEW_MAX).map((f) => f.key);
+    if (m.length || long.length) {
       setMissing(m);
-      document.querySelector<HTMLTextAreaElement>(`[data-testid=review-${m[0]}]`)?.focus();
+      const first = CLOSE_REVIEW_FIELDS.find((f) => m.includes(f.key) || long.includes(f.key))!.key;
+      document.querySelector<HTMLTextAreaElement>(`[data-testid=review-${first}]`)?.focus();
       return;
     }
     onRequest?.(review);
   };
   const c = p.closeRequest;
   const track = closeTrack(mode === 'request' ? undefined : c);
-  const blocked = mode === 'request' && pendingOutsource(p).length ? 'Còn mã outsource chờ GĐ khối duyệt — duyệt / từ chối trước khi đóng dự án' : '';
   const lossy = s.profit.actual < 0;
   const step = closePendingStep(c);
   const title = mode === 'request' ? 'Yêu cầu đóng dự án' : mode === 'decide' ? `${PAKD_STEP_LABEL[step!]} duyệt đóng dự án` : 'Báo cáo tổng kết dự án';
@@ -99,7 +133,7 @@ export const ProjectCloseModal: React.FC<{
               {title} — {p.masterCode} · {p.name}
             </span>
           </h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-white/10 cursor-pointer shrink-0">
+          <button onClick={onClose} title="Thoát" className="p-1 rounded hover:bg-white/10 cursor-pointer shrink-0">
             <X size={18} />
           </button>
         </div>
@@ -147,7 +181,7 @@ export const ProjectCloseModal: React.FC<{
                     </p>
                     <p className="text-[11px] leading-tight truncate" title={'note' in t ? t.note : undefined}>
                       {pre
-                        ? `Bạn (${role}) gửi`
+                        ? `Bạn (${ROLE_TEXT[role] || role}) gửi`
                         : preSkip || t.state === 'skip'
                           ? 'Bỏ qua — GĐ khối / GĐKD yêu cầu'
                           : t.state === 'current'
@@ -170,7 +204,7 @@ export const ProjectCloseModal: React.FC<{
           )}
 
           {/* KPI */}
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 md:[&>*:nth-child(-n+3)]:col-span-2 md:[&>*:nth-child(n+4)]:col-span-3">
             <KpiBox label="Doanh thu thực tế" value={money(s.revenue.actual)} valueText={money(s.revenue.actual)} badge={s.revenue.plan ? pct1(s.revenue.actual / s.revenue.plan) : undefined} tone={s.revenue.actual >= s.revenue.plan ? 'good' : 'bad'} sub={`Kế hoạch ${money(s.revenue.plan)}`} />
             <KpiBox label="Chi phí thực tế" value={money(s.cost.actual)} valueText={money(s.cost.actual)} badge={s.cost.plan ? pct1(s.cost.actual / s.cost.plan) : undefined} tone={s.cost.actual <= s.cost.plan ? 'good' : 'bad'} sub={`Kế hoạch ${money(s.cost.plan)}`} />
             <KpiBox
@@ -181,21 +215,26 @@ export const ProjectCloseModal: React.FC<{
               tone={lossy || s.profit.actual < s.profit.plan ? 'bad' : 'good'}
               sub={`Kế hoạch ${signed(s.profit.plan)}`}
             />
-            <KpiBox label="Dòng tiền thuần thực tế" value={<span className={s.net.actual < 0 ? 'text-rose-600' : ''}>{signed(s.net.actual)}</span>} valueText={signed(s.net.actual)} tone={s.net.actual >= s.net.plan ? 'good' : 'bad'} sub={`Kế hoạch ${signed(s.net.plan)}`} />
             <KpiBox
-              label="Thời gian hoàn thành"
+              label="Tiến độ dự án"
               value={timeText(s.time)}
               valueText={timeText(s.time)}
-              tone={s.time.lateDays > 0 ? 'bad' : 'good'}
-              sub={`KH ${dmy(s.time.planEnd)} · TT ${dmy(s.time.actualEnd)}`}
+              tone={!s.time.hasPlan ? 'neutral' : s.time.lateDays > 0 ? 'bad' : 'good'}
+              sub={`KH ${s.time.hasPlan ? dmy(s.time.planEnd) : '—'} · TT ${dmy(s.time.actualEnd)}`}
             />
             <KpiBox
               label="Tốc độ dòng tiền về"
               value={<span className={speedTxt(s.cashSpeed)} data-testid="cash-speed">{s.cashSpeed.label}</span>}
               valueText={s.cashSpeed.label}
               badge={s.cashSpeed.avg === null ? undefined : pct1(s.cashSpeed.avg)}
-              tone={s.cashSpeed.label === 'Chậm' ? 'bad' : 'good'}
-              sub={s.cashSpeed.months ? `TB ${s.cashSpeed.months} tháng · ${s.cashSpeed.fast} nhanh / ${s.cashSpeed.slow} chậm` : 'Chưa có số thu thực tế'}
+              tone={s.cashSpeed.label === 'Chậm' ? 'bad' : s.cashSpeed.label === 'Nhanh' ? 'good' : 'neutral'}
+              sub={
+                s.cashSpeed.months
+                  ? `TB ${s.cashSpeed.months} tháng · ${s.cashSpeed.fast} nhanh / ${s.cashSpeed.slow} chậm`
+                  : !s.hasMonthlyPlan && s.lastActualMonth
+                    ? 'Chưa có kế hoạch tiền thu'
+                    : 'Chưa có số thu thực tế'
+              }
               onClick={() => setTab('speed')}
             />
           </div>
@@ -216,7 +255,6 @@ export const ProjectCloseModal: React.FC<{
               <CompareTable
                 lines={s.lines}
                 time={s.time}
-                cashSpeed={s.cashSpeed}
                 edit={
                   acctStep
                     ? {
@@ -237,12 +275,17 @@ export const ProjectCloseModal: React.FC<{
             )}
             {acctStep && tab === 'compare' && (
               <p className="px-3 py-1.5 border-t border-amber-200 bg-amber-50 text-[12px] text-amber-800" data-testid="extra-hint">
-                <b>Kế toán nhập</b> Chi phí tài chính, Chi phí quản lý, Chi phí khác (bắt buộc, không có thì nhập 0) — cộng vào Tổng chi phí thực tế, lãi / lỗ và dòng tiền. Chi phí quản lý điền sẵn theo sổ CP quản lý phân bổ: <b>{money(base.mgmtLedger)}</b>.
+                <b>Kế toán nhập</b> Chi phí tài chính, Chi phí quản lý, Chi phí khác (bắt buộc, không có thì nhập 0) — cộng vào Tổng chi phí thực tế và lợi nhuận trước thuế.
                 {extraErr.length > 0 && <span className="text-rose-600 font-semibold"> Nhập đủ {extraErr.map((k) => CLOSE_EXTRA_FIELDS.find((f) => f.key === k)!.label.toLowerCase()).join(', ')}.</span>}
               </p>
             )}
-            <p className="px-3 py-1.5 border-t border-slate-200 text-[11.5px] text-slate-500">
-              Kế hoạch: {s.planSource === 'monthly' ? 'kế hoạch theo tháng đã import' : 'PAKD đã duyệt (chưa có kế hoạch tháng)'} · Thực tế: số Kế toán import{s.lastActualMonth ? ` đến tháng ${mmyy(s.lastActualMonth)}` : ''} · Đơn vị: VNĐ. Chi phí chung, chi phí tài chính / quản lý / khác không có trong kế hoạch; Chi phí chung = phân bổ từ sheet Chi phí chung riêng; Lợi nhuận trước thuế = Doanh thu − Tổng chi phí − CP tài chính − CP quản lý − CP khác{s.hasExtra ? '' : ' (chưa có số Kế toán nhập: CP quản lý tạm lấy sổ CP quản lý phân bổ, CP tài chính / khác = 0)'}; Tổng chi phí = SX + KD + Chi phí chung; Tiền chi ra gồm cả 3 khoản Kế toán nhập.
+            {s.frozen?.changed && (
+              <p className="px-3 py-1.5 border-t border-amber-200 bg-amber-50 text-[12px] text-amber-800" data-testid="close-frozen">
+                Số Kế toán import sau ngày chốt {dmy(s.frozen.at)} đã thay đổi — bảng dưới là số chốt lúc BOD duyệt.
+              </p>
+            )}
+            <p className="px-3 py-1.5 border-t border-slate-200 text-[11.5px] text-slate-500" data-testid="close-footnote">
+              Kế hoạch: PAKD đã duyệt{s.planVersion ? ` V${s.planVersion}` : ''}{s.hasMonthlyPlan ? '' : ' (không có kế hoạch theo tháng)'} · Thực tế: số Kế toán import{s.lastActualMonth ? ` đến tháng ${mmyy(s.lastActualMonth)}` : ''} · Đơn vị: VNĐ. Chi phí chung, chi phí tài chính / quản lý / khác không có trong kế hoạch; Chi phí chung = phân bổ từ sheet Chi phí chung; Tổng chi phí thực tế = SX + KD + Chi phí chung + CP tài chính + CP quản lý + CP khác; Lợi nhuận trước thuế = Doanh thu − Tổng chi phí{s.hasExtra ? '' : ' (chưa có số Kế toán nhập: CP tài chính / quản lý / khác tạm = 0)'}.
             </p>
           </div>
 
@@ -254,6 +297,8 @@ export const ProjectCloseModal: React.FC<{
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {CLOSE_REVIEW_FIELDS.map((f) => {
                   const err = missing.includes(f.key);
+                  const len = review[f.key].length;
+                  const long = review[f.key].trim().length > REVIEW_MAX;
                   return (
                     <label key={f.key} className="block">
                       <span className="text-[12px] font-semibold text-slate-700">
@@ -268,10 +313,15 @@ export const ProjectCloseModal: React.FC<{
                         }}
                         rows={3}
                         placeholder={f.hint}
-                        className={`${erp.inputFull} h-auto py-1.5 mt-1 ${err ? 'border-rose-500 bg-rose-50/40' : ''}`}
+                        className={`${erp.inputFull} h-auto py-1.5 mt-1 ${err || long ? 'border-rose-500 bg-rose-50/40' : ''}`}
                         data-testid={`review-${f.key}`}
                       />
-                      {err && <span className="text-[11.5px] text-rose-600">Nhập {f.label.toLowerCase()}.</span>}
+                      <span className="flex items-start justify-between gap-2 text-[11.5px]">
+                        <span className="text-rose-600">{err ? `Nhập ${f.label.toLowerCase()}.` : long ? tooLongText(REVIEW_MAX) : ''}</span>
+                        <span className={`tabular-nums shrink-0 ${long ? 'text-rose-600 font-semibold' : 'text-slate-400'}`} data-testid={`review-count-${f.key}`}>
+                          {len.toLocaleString('en-US')}/{REVIEW_MAX.toLocaleString('en-US')}
+                        </span>
+                      </span>
                     </label>
                   );
                 })}
@@ -294,17 +344,22 @@ export const ProjectCloseModal: React.FC<{
                 }}
                 rows={2}
                 placeholder="Nhập ý kiến…"
-                className={`${erp.inputFull} h-auto py-1.5 mt-1 ${needNote ? 'border-rose-500' : ''}`}
+                className={`${erp.inputFull} h-auto py-1.5 mt-1 ${needNote || note.trim().length > NOTE_MAX ? 'border-rose-500 bg-rose-50/40' : ''}`}
                 data-testid="close-note"
               />
-              {needNote && <span className="text-[11.5px] text-rose-600">Nhập lý do từ chối.</span>}
+              {note.trim().length > NOTE_MAX ? (
+                <span className="text-[11.5px] text-rose-600">{tooLongText(NOTE_MAX)}</span>
+              ) : (
+                needNote && <span className="text-[11.5px] text-rose-600">Nhập lý do từ chối.</span>
+              )}
             </label>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[3px]">
           <span className="flex-1 text-[12px] text-slate-500 min-w-[200px]">
-            {mode === 'request' && (blocked || <>Gửi ⇒ <b>{closeTargetLabel(closeEntryState(role))}</b>{role !== 'AM' && ' (bỏ qua bước GĐ khối)'}. Luồng: GĐ khối → Kế toán → BOD; BOD duyệt ⇒ dự án Đóng.</>)}
+            {writeErr && <span className="block text-rose-600 font-semibold" data-testid="close-write-error">{writeErr}</span>}
+            {mode === 'request' && (<>Gửi ⇒ <b>{closeTargetLabel(closeEntryState(role))}</b>{role !== 'AM' && ' (bỏ qua bước GĐ khối)'}. Luồng: GĐ khối → Kế toán → BOD; BOD duyệt ⇒ dự án Đóng.</>)}
             {mode === 'decide' && c && (
               <>
                 Duyệt ⇒ <b>{closeApproveTo(c.state) === 'Đã duyệt' ? 'Dự án Đóng, mã KD / SX / outsource Closed + gửi Jira pending' : closeTargetLabel(closeApproveTo(c.state))}</b> · Từ chối ⇒ trả về {c.requestedBy}.
@@ -316,15 +371,17 @@ export const ProjectCloseModal: React.FC<{
               </>
             )}
           </span>
-          <Btn onClick={onClose}>Đóng</Btn>
+          <Btn onClick={onClose} data-testid="close-exit">
+            Thoát
+          </Btn>
           {mode === 'request' && (
-            <Btn variant="primary" icon={Flag} disabled={!!blocked} title={blocked || undefined} onClick={submit} data-testid="close-submit">
+            <Btn variant="primary" icon={Flag} onClick={submit} data-testid="close-submit">
               Gửi yêu cầu đóng dự án
             </Btn>
           )}
           {mode === 'decide' && (
             <>
-              <Btn variant="danger" icon={XCircle} onClick={() => (note.trim() ? onDecide?.(false, note.trim()) : setNeedNote(true))} data-testid="close-reject">
+              <Btn variant="danger" icon={XCircle} onClick={reject} data-testid="close-reject">
                 Từ chối
               </Btn>
               <Btn variant="primary" icon={CheckCircle2} onClick={approve} data-testid="close-approve">
@@ -356,7 +413,7 @@ const ReviewView: React.FC<{ review: CloseReview; by: string }> = ({ review, by 
 );
 
 type ExtraEdit = { draft: Record<CloseExtraKey, string>; err: CloseExtraKey[]; onChange: (k: CloseExtraKey, v: string) => void };
-const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof closeSummary>['time']; cashSpeed: CashSpeed; edit?: ExtraEdit }> = ({ lines, time, cashSpeed, edit }) => {
+const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof closeSummary>['time']; edit?: ExtraEdit }> = ({ lines, time, edit }) => {
   const th = `${erp.th} border-t-0`;
   const group = (label: string) => (
     <tr>
@@ -386,7 +443,7 @@ const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof close
               value={edit.draft[l.extra]}
               onChange={(e) => edit.onChange(l.extra!, e.target.value)}
               onBlur={(e) => {
-                const v = parseAmount(e.target.value);
+                const v = parseCloseAmount(e.target.value);
                 if (e.target.value.trim() && v !== null) edit.onChange(l.extra!, money(v));
               }}
               inputMode="numeric"
@@ -397,9 +454,9 @@ const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof close
             />
           </td>
         ) : (
-          <td className={`${erp.td} ${erp.num} ${l.bold ? 'font-bold' : ''} ${!l.pct ? neg(l.actual) : ''}`}>{l.pct ? pct1(l.actual) : money(l.actual)}</td>
+          <td className={`${erp.td} ${erp.num} ${l.bold ? 'font-bold' : ''} ${!l.pct ? neg(l.actual) : ''}`}>{l.actualNA ? '—' : l.pct ? pct1(l.actual) : money(l.actual)}</td>
         )}
-        <td className={`${erp.td} ${erp.num} font-semibold ${TONE_TXT[tone]}`}>{d === null ? '—' : l.pct ? `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d * 100).toFixed(1)}%` : signed(d)}</td>
+        <td className={`${erp.td} ${erp.num} font-semibold ${TONE_TXT[tone]}`}>{d === null || l.actualNA ? '—' : l.pct ? pctDiff(d) : signed(d)}</td>
         <td className={`${erp.td} ${erp.num} border-r-0 ${TONE_TXT[tone]}`}>{l.pct || l.noRatio || !l.plan ? '—' : pct1(l.actual / l.plan)}</td>
       </tr>
     );
@@ -419,44 +476,39 @@ const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof close
         <tbody>
           {group('A. Kết quả kinh doanh (lãi / lỗ)')}
           {lines.filter((l) => l.group === 'pl').map(row)}
-          {group('B. Dòng tiền')}
-          {lines.filter((l) => l.group === 'cash').map(row)}
-          <tr className={erp.tr} data-testid="cash-speed-row">
-            <td className={`${erp.td} border-l-0 font-semibold`} title={CASH_SPEED_RULE}>
-              Tốc độ dòng tiền về <span className="text-slate-400 text-[11px] font-normal">(TB % thu luỹ kế TT ÷ KH {cashSpeed.months} tháng)</span>
-            </td>
-            <td className={`${erp.td} ${erp.num}`}>100.0%</td>
-            <td className={`${erp.td} ${erp.num} font-bold ${speedTxt(cashSpeed)}`}>{pct1(cashSpeed.avg)}</td>
-            <td className={`${erp.td} ${erp.num} font-semibold ${speedTxt(cashSpeed)}`}>{cashSpeed.avg === null ? '—' : `${cashSpeed.avg >= 1 ? '+' : '−'}${Math.abs((cashSpeed.avg - 1) * 100).toFixed(1)}%`}</td>
-            <td className={`${erp.td} border-r-0 text-right`}>
-              <SpeedTag ratio={cashSpeed.avg} />
-            </td>
-          </tr>
-          {group('C. Thời gian hoàn thành')}
+          {group('B. Tiến độ dự án')}
           <tr className={erp.tr}>
-            <td className={`${erp.td} border-l-0`}>Ngày bắt đầu</td>
+            <td className={`${erp.td} border-l-0`}>
+              Ngày bắt đầu <span className="text-slate-400 text-[11px]">(TT = ngày cấp mã dự án)</span>
+            </td>
             <td className={`${erp.td} ${erp.num}`}>{dmy(time.planStart)}</td>
-            <td className={`${erp.td} ${erp.num}`}>{dmy(time.planStart)}</td>
-            <td className={`${erp.td} ${erp.num}`}>—</td>
+            <td className={`${erp.td} ${erp.num}`}>{dmy(time.actualStart)}</td>
+            <td className={`${erp.td} ${erp.num} ${time.startDiff > 0 ? 'text-rose-600' : time.startDiff < 0 ? 'text-emerald-700' : ''}`}>{time.planStart && time.actualStart ? dayDiff(time.startDiff) : '—'}</td>
             <td className={`${erp.td} border-r-0`} />
           </tr>
           <tr className={erp.tr}>
-            <td className={`${erp.td} border-l-0`}>Ngày kết thúc {time.actualEnd && <span className="text-slate-400 text-[11px]">(TT = ngày đóng{time.actualEnd === new Date().toISOString().slice(0, 10) ? ' — tính đến hôm nay' : ''})</span>}</td>
-            <td className={`${erp.td} ${erp.num}`}>{dmy(time.planEnd)}</td>
-            <td className={`${erp.td} ${erp.num} font-semibold`}>{dmy(time.actualEnd)}</td>
-            <td className={`${erp.td} ${erp.num} font-semibold ${time.lateDays > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{time.lateDays ? `${time.lateDays > 0 ? '+' : '−'}${Math.abs(time.lateDays)} ngày` : '0'}</td>
-            <td className={`${erp.td} border-r-0 text-right font-semibold ${time.lateDays > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-              <span className="inline-flex items-center gap-1">
-                <CalendarClock size={13} /> {timeText(time)}
-              </span>
+            <td className={`${erp.td} border-l-0`}>
+              Ngày kết thúc <span className="text-slate-400 text-[11px]">(TT = ngày đóng{time.toToday ? ' — tính đến hôm nay' : ''})</span>
+            </td>
+            <td className={`${erp.td} ${erp.num}`}>{time.hasPlan ? dmy(time.planEnd) : '—'}</td>
+            <td className={`${erp.td} ${erp.num} font-semibold`}>{time.hasPlan ? dmy(time.actualEnd) : '—'}</td>
+            <td className={`${erp.td} ${erp.num} font-semibold ${time.lateDays > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{time.hasPlan ? dayDiff(time.lateDays) : '—'}</td>
+            <td className={`${erp.td} border-r-0 text-right font-semibold ${!time.hasPlan ? 'text-slate-400' : time.lateDays > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+              {time.hasPlan ? (
+                <span className="inline-flex items-center gap-1">
+                  <CalendarClock size={13} /> {timeText(time)}
+                </span>
+              ) : (
+                '—'
+              )}
             </td>
           </tr>
           <tr className={erp.tr}>
             <td className={`${erp.td} border-l-0`}>Số ngày thực hiện</td>
-            <td className={`${erp.td} ${erp.num}`}>{time.planDays.toLocaleString('en-US')}</td>
-            <td className={`${erp.td} ${erp.num}`}>{time.actualDays.toLocaleString('en-US')}</td>
-            <td className={`${erp.td} ${erp.num} ${time.actualDays > time.planDays ? 'text-rose-600' : 'text-emerald-700'}`}>{signed(time.actualDays - time.planDays)}</td>
-            <td className={`${erp.td} ${erp.num} border-r-0`}>{time.planDays ? pct1(time.actualDays / time.planDays) : '—'}</td>
+            <td className={`${erp.td} ${erp.num}`}>{time.hasPlan ? time.planDays.toLocaleString('en-US') : '—'}</td>
+            <td className={`${erp.td} ${erp.num}`}>{time.hasPlan ? time.actualDays.toLocaleString('en-US') : '—'}</td>
+            <td className={`${erp.td} ${erp.num} ${time.actualDays > time.planDays ? 'text-rose-600' : 'text-emerald-700'}`}>{time.hasPlan ? signed(time.actualDays - time.planDays) : '—'}</td>
+            <td className={`${erp.td} ${erp.num} border-r-0`}>{time.hasPlan && time.planDays ? pct1(time.actualDays / time.planDays) : '—'}</td>
           </tr>
         </tbody>
       </table>
@@ -468,9 +520,12 @@ const MonthTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
   const th = `${erp.th} border-t-0 text-right`;
   const tot = (k: 'planRevenue' | 'actualRevenue' | 'planCost' | 'actualCost' | 'planCash' | 'actualCash' | 'net') => s.months.reduce((a, m) => a + m[k], 0);
   const neg = (n: number) => (n < 0 ? 'text-rose-600' : '');
+  // PAKD đã duyệt cuối không có kế hoạch tháng ⇒ cột KH "—" (D-10)
+  const kh = (n: number) => (s.hasMonthlyPlan ? money(n) : '—');
   return (
+    <div>
     <div className="overflow-auto max-h-[360px]">
-      <table className={erp.table}>
+      <table className={erp.table} data-testid="close-month-table">
         <thead className="sticky top-0 z-[1]">
           <tr>
             <th rowSpan={2} className={`${erp.th} border-t-0 border-l-0 text-left`}>Tháng</th>
@@ -493,11 +548,11 @@ const MonthTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
             return (
               <tr key={m.month} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 tabular-nums`}>{mmyy(m.month)}</td>
-                <td className={`${erp.td} ${erp.num} text-slate-500`}>{money(m.planRevenue)}</td>
+                <td className={`${erp.td} ${erp.num} text-slate-500`}>{kh(m.planRevenue)}</td>
                 <td className={`${erp.td} ${erp.num}`}>{has ? money(m.actualRevenue) : '—'}</td>
-                <td className={`${erp.td} ${erp.num} text-slate-500`}>{money(m.planCost)}</td>
+                <td className={`${erp.td} ${erp.num} text-slate-500`}>{kh(m.planCost)}</td>
                 <td className={`${erp.td} ${erp.num}`}>{has ? money(m.actualCost) : '—'}</td>
-                <td className={`${erp.td} ${erp.num} text-slate-500`}>{money(m.planCash)}</td>
+                <td className={`${erp.td} ${erp.num} text-slate-500`}>{kh(m.planCash)}</td>
                 <td className={`${erp.td} ${erp.num}`}>{has ? money(m.actualCash) : '—'}</td>
                 <td className={`${erp.td} ${erp.num} ${neg(m.net)}`}>{has ? signed(m.net) : '—'}</td>
                 <td className={`${erp.td} ${erp.num} border-r-0 font-semibold ${neg(m.cumNet)}`}>{has ? signed(m.cumNet) : '—'}</td>
@@ -516,11 +571,11 @@ const MonthTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
           <tfoot>
             <tr className={erp.totalRow}>
               <td className={`${erp.td} border-l-0`}>Tổng cộng</td>
-              <td className={`${erp.td} ${erp.num}`}>{money(tot('planRevenue'))}</td>
+              <td className={`${erp.td} ${erp.num}`}>{kh(tot('planRevenue'))}</td>
               <td className={`${erp.td} ${erp.num}`}>{money(tot('actualRevenue'))}</td>
-              <td className={`${erp.td} ${erp.num}`}>{money(tot('planCost'))}</td>
+              <td className={`${erp.td} ${erp.num}`}>{kh(tot('planCost'))}</td>
               <td className={`${erp.td} ${erp.num}`}>{money(tot('actualCost'))}</td>
-              <td className={`${erp.td} ${erp.num}`}>{money(tot('planCash'))}</td>
+              <td className={`${erp.td} ${erp.num}`}>{kh(tot('planCash'))}</td>
               <td className={`${erp.td} ${erp.num}`}>{money(tot('actualCash'))}</td>
               <td className={`${erp.td} ${erp.num} ${neg(tot('net'))}`}>{signed(tot('net'))}</td>
               <td className={`${erp.td} ${erp.num} border-r-0 ${neg(tot('net'))}`}>{signed(tot('net'))}</td>
@@ -529,6 +584,12 @@ const MonthTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
         )}
       </table>
     </div>
+      {s.months.length > 0 && (
+        <p className="px-3 py-1.5 border-t border-slate-200 text-[11.5px] text-slate-500">
+          Chi phí thực tế theo tháng = SX + KD + Chi phí chung của tháng, không gồm CP tài chính / quản lý / khác (Kế toán nhập cho cả dự án) — vì vậy Tổng cộng chi phí thực tế ở đây nhỏ hơn Tổng chi phí ở tab Tổng kết đúng bằng tổng 3 khoản.
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -536,7 +597,7 @@ const MonthTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
 const SpeedTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => {
   const th = `${erp.th} border-t-0 text-right`;
   const rows = s.months.filter((m) => m.month <= s.lastActualMonth);
-  const tone = (r: number | null) => (r === null ? 'text-slate-400' : r >= 1 ? 'text-emerald-700' : 'text-rose-600');
+  const tone = (r: number | null) => (r === null ? 'text-slate-400' : isFast(r) ? 'text-emerald-700' : 'text-rose-600');
   return (
     <div>
       <div className="overflow-auto max-h-[360px]">
@@ -561,9 +622,9 @@ const SpeedTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
             {rows.map((m) => (
               <tr key={m.month} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 tabular-nums`}>{mmyy(m.month)}</td>
-                <td className={`${erp.td} ${erp.num} text-slate-500`}>{money(m.planCash)}</td>
+                <td className={`${erp.td} ${erp.num} text-slate-500`}>{s.hasMonthlyPlan ? money(m.planCash) : '—'}</td>
                 <td className={`${erp.td} ${erp.num}`}>{money(m.actualCash)}</td>
-                <td className={`${erp.td} ${erp.num} text-slate-500`}>{money(m.cumPlanCash)}</td>
+                <td className={`${erp.td} ${erp.num} text-slate-500`}>{s.hasMonthlyPlan ? money(m.cumPlanCash) : '—'}</td>
                 <td className={`${erp.td} ${erp.num} font-semibold`}>{money(m.cumActualCash)}</td>
                 <td className={`${erp.td} ${erp.num} font-semibold ${tone(m.cashRatio)}`}>{m.cashRatio === null ? 'Không tính' : pct1(m.cashRatio)}</td>
                 <td className={`${erp.td} border-r-0 text-center`}>
@@ -583,7 +644,7 @@ const SpeedTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
             <tfoot>
               <tr className={erp.totalRow}>
                 <td colSpan={5} className={`${erp.td} border-l-0 text-right`}>
-                  Trung bình cộng {s.cashSpeed.months} tháng ({s.cashSpeed.fast} tháng nhanh · {s.cashSpeed.slow} tháng chậm)
+                  {s.cashSpeed.months ? `Trung bình cộng ${s.cashSpeed.months} tháng (${s.cashSpeed.fast} tháng nhanh · ${s.cashSpeed.slow} tháng chậm)` : 'Không có tháng nào được tính — Chưa đánh giá'}
                 </td>
                 <td className={`${erp.td} ${erp.num} ${speedTxt(s.cashSpeed)}`} data-testid="cash-speed-avg">
                   {pct1(s.cashSpeed.avg)}
@@ -597,7 +658,8 @@ const SpeedTable: React.FC<{ s: ReturnType<typeof closeSummary> }> = ({ s }) => 
         </table>
       </div>
       <p className="px-3 py-1.5 border-t border-slate-200 text-[11.5px] text-slate-600 bg-[#f6faf6]">
-        <b>Cách đánh giá:</b> {CASH_SPEED_RULE} Tiền về sớm hơn kế hoạch ⇒ luỹ kế thực tế vượt kế hoạch ⇒ % ≥ 100%.
+        <b>Cách đánh giá:</b> {CASH_SPEED_RULE}
+        {!s.hasMonthlyPlan && ' PAKD đã duyệt cuối không có kế hoạch theo tháng ⇒ Chưa đánh giá.'}
       </p>
     </div>
   );

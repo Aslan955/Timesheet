@@ -252,9 +252,11 @@ const payslipLines = (r: MailItem['row']): [string, string][] => {
     ['Lương theo ngày công', n0(r.SalaryBasedOnWorkDays)],
     ['Tiền lương OT theo giờ', r.OvertimeHours.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })],
     ['Tiền OT theo giờ', n0(r.OvertimePay)],
-    // ĐỀ XUẤT: số đã chốt ở Báo cáo Onsite (tiền gồm < 30km, ≥ 30km, bổ sung tháng trước)
+    // ĐỀ XUẤT: số đã chốt ở Báo cáo Onsite (tiền gồm < 30km, ≥ 30km, bổ sung tháng trước, trừ truy thu)
     ['Số ngày Onsite', n2(r.OnsiteDays)],
     ['Tiền onsite', n0(r.OnsiteAllowance)],
+    ['  trong đó: bổ sung tháng trước', r.OnsiteCarryAmount ? n0(r.OnsiteCarryAmount) : ''],
+    ['  trong đó: truy thu tháng trước', r.OnsiteClawAmount ? n0(r.OnsiteClawAmount) : ''],
     ['Thưởng khác', n0(r.OtherBonuses)],
     ['Tiền thưởng Lễ, tết', n0(r.HolidayBonus)],
     ['Tiền lương T13', n0(r.YearEndBonus)],

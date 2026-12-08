@@ -40,7 +40,7 @@ export const DxGrid: React.FC<{
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
       if (q && !columns.some((c) => c.get(r).toLowerCase().includes(q))) return false;
-      return Object.entries(filters).every(([k, v]) => {
+      return (Object.entries(filters) as [string, string][]).every(([k, v]) => {
         const c = columns.find((x) => x.key === k);
         return !v.trim() || !c || c.get(r).toLowerCase().includes(v.trim().toLowerCase());
       });

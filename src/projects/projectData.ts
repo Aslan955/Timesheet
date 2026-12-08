@@ -338,7 +338,7 @@ export const rowColor = (p: QProject) => {
 // ---- Nguồn trạng thái (hiện cạnh Status ở General; /Projects không có nút đổi trạng thái) ----
 export const statusSource = (p: QProject): string => {
   if (!p.pakdId) return 'Dự án tạo tay — giữ nguyên trạng thái';
-  const kept = p.statusId === S.CLOSED && p.bizStatus !== 'Đóng' ? ' (mã KD / SX / outsource giữ Closed từ khi Kết thúc — đang giai đoạn bảo hành)' : '';
+  const kept = p.statusId === S.CLOSED && p.bizStatus !== 'Đóng' ? ' (mã KD / SX / outsource giữ Closed từ khi dự án Đóng — đang giai đoạn bảo hành)' : '';
   return `Trạng thái theo Dự án kinh doanh ${p.masterCode ?? ''}: ${p.bizStatus ?? '—'} ⇒ ${statusName(p.statusId)}${kept}`;
 };
 

@@ -2,8 +2,8 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Ban, Check, Copy, Info, Lock, Paperclip, Plus, Send, Trash2, UserCircle2, X } from 'lucide-react';
 import {
-  ELIGIBLE_CONTRACTS, EMPLOYEES, HODS, closingIdOf, closingName, creatableProjects, OnsiteRec, PROJECTS, RATE, RoleKey, SiteZone, Slot, USERS, ZONE_LABEL, ZONE_SHORT,
-  calcHours, dow, emp, endDate, fmtD, fmtDT, money, proj, recAddresses, recRates, startDate, toMin,
+  ELIGIBLE_CONTRACTS, EMPLOYEES, HODS, closingIdOf, closingName, closingStart, creatableProjects, targetMonthAt, OnsiteRec, PROJECTS, RATE, RoleKey, SiteZone, Slot, USERS, ZONE_LABEL, ZONE_SHORT,
+  calcHours, dow, emp, endDate, fmtD, fmtDT, money, nowIso, proj, recAddresses, recRates, startDate, toMin,
 } from '../../onsite/onsiteData';
 import { useOnsite } from '../../onsite/OnsiteContext';
 
@@ -89,17 +89,15 @@ export const OnsiteFormModal: React.FC<{
   /** Địa điểm chung: dòng mới / lịch tự sinh lấy theo; "Áp dụng" điền vào ô còn trống. Sửa đơn thì lấy theo dòng đầu. */
   const [defSite, setDefSite] = useState<{ address: string; zone: SiteZone | '' }>(rec?.slots[0] ? { address: rec.slots[0].address, zone: rec.slots[0].zone } : { address: '', zone: '' });
   const view = mode === 'view';
-  // Tháng của lịch đã khoá (kỳ lương đã duyệt) ⇒ đơn tính bổ sung vào kỳ đầu tiên còn mở sau khi HOD duyệt
+  // Tháng của lịch đã có mốc chốt ⇒ đơn (log bù) HOD duyệt từ giờ tính bổ sung vào kỳ đầu tiên chưa chốt
   const { closings } = useOnsite();
-  const isFinal = (yy: number, mm: number) => closings.some((c) => c.id === closingIdOf(yy, mm) && c.status === 'APPROVED');
   const closedMonth = (() => {
     const ym = [...slots].sort((a, b) => a.date.localeCompare(b.date))[0]?.date.slice(0, 7);
     if (!ym) return null;
-    let yy = Number(ym.slice(0, 4)), mm = Number(ym.slice(5, 7));
-    if (!isFinal(yy, mm)) return null;
-    const own = closingName({ year: yy, month: mm });
-    do { mm += 1; if (mm > 12) { mm = 1; yy += 1; } } while (isFinal(yy, mm));
-    return { own, next: closingName({ year: yy, month: mm }) };
+    if (rec?.heldClosingId) return null; // đơn bỏ chốt để sửa — giữ kỳ gốc
+    const tg = targetMonthAt(ym, closings, nowIso());
+    const own = closingName({ year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)) });
+    return tg.name === own ? null : { own, start: closingStart(closings.find((c) => c.id === closingIdOf(Number(ym.slice(0, 4)), Number(ym.slice(5, 7))))), next: tg.name };
   })();
   const p = PROJECTS.find((x) => x.id === projectId);
   const total = slots.reduce((s, x) => s + x.hours, 0);
@@ -427,11 +425,15 @@ export const OnsiteFormModal: React.FC<{
             </div>
           </div>
 
+          {!view && rec?.heldClosingId && (
+            <div className="mt-2 p-2 bg-sky-50 border border-sky-300 rounded text-[11px] text-sky-800">
+              ⓘ Đơn được bỏ chốt để sửa — <b>giữ kỳ gốc {rec.heldClosingId.slice(3).split('-').reverse().join('/')}</b>: HOD duyệt lại xong, HCNS chốt lại vào đúng kỳ đó (thay số cũ).
+            </div>
+          )}
           {!view && closedMonth && (
             <div className="mt-2 p-2 bg-sky-50 border border-sky-300 rounded text-[11px] text-sky-800">
-              ⓘ Kỳ lương tháng <b>{closedMonth.own}</b> đã duyệt (onsite tháng đó đã khoá). Đơn này được tính <b>bổ sung vào kỳ đầu tiên còn mở sau khi HOD duyệt</b>:
-              nếu HOD duyệt <b>trước</b> khi duyệt kỳ lương tháng <b>{closedMonth.next}</b> thì trả cùng lương tháng {closedMonth.next};
-              duyệt <b>sau</b> lúc đó thì chuyển tiếp sang tháng kế tiếp. Hiện ở cột "Bổ sung tháng trước" của kỳ được tính.
+              ⓘ HCNS đã chốt onsite tháng <b>{closedMonth.own}</b>{closedMonth.start ? <> (mốc {fmtDT(closedMonth.start)})</> : null}. Đơn này là <b>log bù</b>:
+              HOD duyệt từ giờ ⇒ tính <b>bổ sung vào kỳ {closedMonth.next}</b> (cột "Bổ sung tháng trước" ở Báo cáo Onsite), không vào lại tháng {closedMonth.own}.
             </div>
           )}
           {slots.some((x) => x.hours > 0 && x.hours < 8) && (

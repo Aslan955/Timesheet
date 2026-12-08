@@ -7,7 +7,7 @@
  * Bản prototype: chọn "Đang dùng với tài khoản" để thử vai người tạo / người duyệt.
  */
 import { useSyncExternalStore } from 'react';
-import { PROC_PEOPLE, PROC_UNITS, getProcesses, renderTitle, uidP, type ProcStep, type Process } from './processStore';
+import { PROC_PEOPLE, PROC_UNITS, getProcesses, renderTitle, resolveAssign, uidP, type ProcStep, type Process } from './processStore';
 
 export type ReqStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'recalled';
 export type RunStatus = 'waiting' | 'pending' | 'approved' | 'rejected' | 'skipped';
@@ -379,13 +379,37 @@ export const saveRequest = (r: ProcRequest) => updateRequests((l) => (l.some((x)
 // ==========================================================================
 // Xử lý đơn
 // ==========================================================================
+/** Người theo dõi của 1 bước (theo các quy tắc thiết lập ở quy trình). */
+export const followersFor = (def: ProcStep | undefined, creator: string, prev: string) => [
+  ...new Set([
+    // thành viên "theo dõi" trong Nhóm người cụ thể của người thực hiện
+    ...(def?.assign?.kind === 'people' ? def.assign.watchers || [] : []),
+    ...(def?.followers || []).flatMap((f) => (f.kind === 'self' ? [] : [...resolveAssign(f, { creator, prev }), ...(f.kind === 'people' ? f.watchers || [] : [])])),
+  ]),
+];
+/** Người thực hiện bước theo quy tắc: danh sách được chọn + có cho chọn người ngoài danh sách không. */
+export const assigneeOptions = (def: ProcStep | undefined, creator: string, prev: string) => {
+  const rule = def?.assign;
+  const list = resolveAssign(rule, { creator, prev });
+  const free = !rule || rule.kind === 'self' || !!rule.allowChange;
+  return { list, free, rule, auto: !free && list.length === 1 ? list[0] : '' };
+};
 /** Gửi đơn: bước 1 hoàn tất, giao bước 2 cho người được chọn. */
 export const submitRequest = (r: ProcRequest, next: string): ProcRequest => {
   const t = nowIso();
   const runs = r.runs.map((x, i) =>
     i === 0 ? { ...x, status: 'approved' as RunStatus, actedAt: t } : i === 1 ? { ...x, assignee: next, status: 'pending' as RunStatus, startedAt: t, deadline: deadlineOf(x.def, t) } : { ...x, status: 'waiting' as RunStatus, assignee: null, startedAt: null, deadline: null, actedAt: null, comment: '' },
   );
-  return { ...r, runs, status: 'pending', current: 1, submittedAt: t, history: [...r.history, { at: t, by: r.creator, action: `Gửi đơn — chuyển ${next} xử lý bước 2: ${r.runs[1]?.name}` }] };
+  const fol = followersFor(r.runs[1]?.def, r.creator, r.creator).filter((x) => !r.related.includes(x) && x !== next);
+  return {
+    ...r,
+    runs,
+    status: 'pending',
+    current: 1,
+    submittedAt: t,
+    related: [...r.related, ...fol],
+    history: [...r.history, { at: t, by: r.creator, action: `Gửi đơn — chuyển ${next} xử lý bước 2: ${r.runs[1]?.name}` }, ...(fol.length ? [{ at: t, by: 'Hệ thống', action: `Thêm người theo dõi bước 2: ${fol.join(', ')}` }] : [])],
+  };
 };
 /** Phê duyệt bước hiện tại. next = người xử lý bước kế tiếp; forward = chuyển tiếp thêm người (bước cuối, quy trình không giới hạn bước). */
 export const approveStep = (r: ProcRequest, user: string, comment: string, data: Record<string, FieldValue>, next?: string, forward?: string): ProcRequest => {
@@ -404,7 +428,9 @@ export const approveStep = (r: ProcRequest, user: string, comment: string, data:
   if (last) return { ...r, runs, status: 'approved', history: [...history, { at: t, by: user, action: 'Hoàn tất — đơn đã được phê duyệt' }] };
   runs[i + 1] = { ...runs[i + 1], assignee: next || null, status: 'pending', startedAt: t, deadline: deadlineOf(runs[i + 1].def, t) };
   history.push({ at: t, by: user, action: `Chuyển ${next} xử lý bước ${i + 2}: ${runs[i + 1].name}` });
-  return { ...r, runs, current: i + 1, history };
+  const fol = followersFor(runs[i + 1].def, r.creator, user).filter((x) => !r.related.includes(x) && x !== next);
+  if (fol.length) history.push({ at: t, by: 'Hệ thống', action: `Thêm người theo dõi bước ${i + 2}: ${fol.join(', ')}` });
+  return { ...r, runs, current: i + 1, history, related: [...r.related, ...fol] };
 };
 export const rejectStep = (r: ProcRequest, user: string, comment: string, data: Record<string, FieldValue>): ProcRequest => {
   const t = nowIso();

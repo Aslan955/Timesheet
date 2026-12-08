@@ -13,8 +13,8 @@ import {
   Target, ChevronRight, Plus, Search, Filter, Eye, Pencil, Trash2, Check, Ban, Send, Lock, X, History, Info, AlertTriangle,
   Plane, Briefcase, CalendarCheck, Clock, HeartHandshake, Columns3, RotateCcw,
 } from 'lucide-react';
-import { canCreateOnsite, creatableProjects,
-  EMPLOYEES, HCNS_MAIL, HODS, HOD_LABEL, LEAVES, OnsiteRec, PROJECTS, Slot, USERS, emp, endDate, fmtD, fmtDT, log, money, monthOf, nowIso, overlap, proj,
+import { approvedTime, canCreateOnsite, creatableProjects, recMonth, targetMonthAt,
+  EMPLOYEES, HCNS_MAIL, HODS, HOD_LABEL, approvedLeaves, OnsiteRec, PROJECTS, Slot, USERS, emp, endDate, fmtD, fmtDT, log, money, monthOf, nowIso, overlap, proj,
   startDate,
 } from '../onsite/onsiteData';
 import { useOnsite } from '../onsite/OnsiteContext';
@@ -25,25 +25,30 @@ export type Scope = 'all' | 'mine' | 'pending';
 /** Đếm "Y/c của tôi" / "Cần phê duyệt" cho thẻ Onsite (TotalRequestsService.BuildOnsiteCounts). */
 export function onsiteRequestCounts(records: OnsiteRec[], role: keyof typeof USERS) {
   const me = USERS[role];
-  const isHod = role === 'hod', isPmo = role === 'pmo', managerRole = role === 'hr' || role === 'pmo';
+  const isHod = role === 'hod', isPmo = role === 'pmo', isHrAdmin = role === 'hr' || role === 'admin';
+  // ĐỀ XUẤT: HR / Admin / PMO xem toàn bộ; PMO không còn duyệt nên không có "Cần phê duyệt"
+  const managerRole = isHrAdmin || isPmo;
   const hodCovers = (r: OnsiteRec) => isHod && proj(r.projectId).org === 'Khối Delivery 1';
   const isPmOf = (r: OnsiteRec) => proj(r.projectId).pmId === me.id;
-  const base = records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id) && (r.creatorId === me.id || hodCovers(r) || isPmOf(r) || isPmo || managerRole));
+  // ĐỀ XUẤT: nhân viên thấy đơn mình được cử đi (chỉ xem)
+  const myEmpId = EMPLOYEES.find((e) => e.userId === me.id)?.id;
+  const isMine = (r: OnsiteRec) => r.creatorId === me.id || (!!myEmpId && r.employeeId === myEmpId && r.hodStatus !== 'DRAFT');
+  const base = records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id) && (isMine(r) || hodCovers(r) || isPmOf(r) || isPmo || managerRole));
   const pending = base.filter((r) => {
     const waitPmo = r.hodStatus === 'APPROVED' && r.status !== 'APPROVED';
     const rejected = r.hodStatus === 'REJECTED' || r.status === 'REJECTED';
     return (isPmOf(r) && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM' || waitPmo || r.hodStatus === 'REJECTED_PM' || rejected))
       || (hodCovers(r) && (r.hodStatus === 'APPROVED_PM' || waitPmo || rejected))
-      || ((managerRole || isPmo) && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM' || waitPmo));
+      || (isHrAdmin && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM'));
   });
-  return { my: base.filter((r) => r.creatorId === me.id).length, pending: pending.length, canCreate: canCreateOnsite(role) };
+  return { my: base.filter(isMine).length, pending: pending.length, canCreate: canCreateOnsite(role) };
 }
 
 export const OnsitePage: React.FC = () => <OnsiteRequestPanel />;
 
 /** embedded = nhúng vào màn Request Management của prototype (bỏ breadcrumb + hàng thẻ, scope / tạo mới điều khiển từ ngoài). */
 export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: Scope; createTick?: number; onClose?: () => void }> = ({ embedded, initialScope = 'all', createTick = 0, onClose }) => {
-  const { records, setRecords, periods, role, setRole } = useOnsite();
+  const { records, setRecords, periods, closings, role, setRole } = useOnsite();
   const [scope, setScope] = useState<Scope>(initialScope);
   const [open, setOpen] = useState(true);
   const [search, setSearch] = useState('');
@@ -64,18 +69,33 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
   const me = USERS[role];
   const isAdmin = role === 'admin', isHr = role === 'hr', isPmo = role === 'pmo', isHod = role === 'hod';
   const isRegular = role === 'emp';
-  // Quyền permission: Onsite.Approve (PM/HOD/PMO/HR/Admin), Onsite.PmoApprove (PMO; Admin luôn qua)
-  const hasHodApprove = !isRegular;
-  const hasPmoApprove = isPmo || isAdmin;
+  // ĐỀ XUẤT: đơn onsite chỉ duyệt 1 lần (PM cấp 1 → HOD); bỏ bước PMO duyệt / từ chối. HR / Admin duyệt thay được.
+  const hasHodApprove = !isRegular && !isPmo;
   const isHrOrAdmin = isHr || isAdmin;
   // ĐỀ XUẤT: chỉ PM dự án / HOD / HR / Admin được tạo (code: mọi vai trò không phải nhân viên thường, gồm cả PMO)
   const canCreate = canCreateOnsite(role);
   const hasEdit = !isRegular;
-  // GetOnsiteContext: HasApprove = vai trò IT / HR / PMO (Admin KHÔNG nằm trong danh sách này)
-  const managerRole = isHr || isPmo;
+  // ĐỀ XUẤT: HR / Admin / PMO xem toàn bộ (code: Admin chỉ thấy đơn liên quan); PMO chỉ xem
+  const managerRole = isHr || isAdmin || isPmo;
 
   const hodCovers = (r: OnsiteRec) => isHod && proj(r.projectId).org === 'Khối Delivery 1';
   const isPmOf = (r: OnsiteRec) => proj(r.projectId).pmId === me.id;
+  // ĐỀ XUẤT: nhân viên thấy đơn mình được cử đi (chỉ Xem + Lịch sử, kèm cột "Tính vào kỳ")
+  const myEmpId = EMPLOYEES.find((e) => e.userId === me.id)?.id;
+  const isMine = (r: OnsiteRec) => r.creatorId === me.id || (!!myEmpId && r.employeeId === myEmpId && r.hodStatus !== 'DRAFT');
+  /** ĐỀ XUẤT: cột "Tính vào kỳ" — kỳ đã chốt, đang sửa (giữ kỳ gốc) hoặc kỳ dự kiến theo mốc chốt. */
+  const kyOf = (r: OnsiteRec): { t: string; cls: string; tip: string } | null => {
+    if (r.closingId) return { t: `Đã chốt ${closingLabel(r.closingId)}`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', tip: 'Đã chốt ở Báo cáo Onsite — đơn bị khoá' };
+    if (r.heldClosingId) return { t: `Đang sửa · giữ kỳ ${closingLabel(r.heldClosingId)}`, cls: 'bg-amber-50 text-amber-700 border-amber-200', tip: 'Bỏ chốt để sửa — duyệt lại xong chốt lại vào kỳ gốc' };
+    if (r.legacy && !r.legacy.decision) return { t: 'Đơn cũ · chờ HCNS rà soát', cls: 'bg-amber-50 text-amber-700 border-amber-200', tip: 'Đơn cũ chưa được trả (chuyển dữ liệu) — HCNS rà soát ở Báo cáo Onsite' };
+    if (r.legacy?.decision === 'SKIP') return { t: 'Đơn cũ · bỏ qua', cls: 'bg-slate-50 text-slate-500 border-slate-200', tip: `HCNS bỏ qua khi rà soát (${r.legacy.decidedBy})` };
+    if (r.hodStatus === 'APPROVED' && r.status === 'APPROVED') {
+      const tg = targetMonthAt(recMonth(r), closings, approvedTime(r)), own = recMonth(r).slice(5) + '/' + recMonth(r).slice(0, 4);
+      return { t: `Dự kiến ${tg.name}${tg.name !== own ? ' (bổ sung)' : ''}`, cls: 'bg-sky-50 text-sky-700 border-sky-200', tip: tg.name !== own ? `HOD duyệt sau mốc chốt kỳ ${own} ⇒ tính bổ sung vào kỳ ${tg.name}` : 'Chờ HCNS chốt ở Báo cáo Onsite' };
+    }
+    if (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM') return { t: 'Chờ HOD duyệt', cls: 'bg-slate-50 text-slate-500 border-slate-200', tip: 'Duyệt sau mốc chốt kỳ của tháng ⇒ tính bổ sung kỳ sau' };
+    return null;
+  };
   /** ĐỀ XUẤT: đơn đã chốt ở Báo cáo Onsite (có closingId) bị khoá — chỉ còn Xem + Lịch sử. */
   const closed = (r: OnsiteRec) => !!r.closingId;
   const blockReason = (r: OnsiteRec) => (r.isLocked ? 'Bản ghi đã khoá, không thể thay đổi.'
@@ -83,22 +103,22 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
 
   // ── GetOnsiteBaseQuery: nháp chỉ người tạo thấy; còn lại: người tạo, HOD trong khối, PM dự án, PMO, IT/HR/PMO ──
   const base = useMemo(() => records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id)
-    && (r.creatorId === me.id || hodCovers(r) || isPmOf(r) || isPmo || managerRole)), [records, role]);
+    && (isMine(r) || hodCovers(r) || isPmOf(r) || isPmo || managerRole)), [records, role]);
   // ── GetOnsiteScopeQuery(PendingApproval) / BuildOnsiteCounts ──
   const isPending = (r: OnsiteRec) => {
     const waitPmo = r.hodStatus === 'APPROVED' && r.status !== 'APPROVED';
     const rejected = r.hodStatus === 'REJECTED' || r.status === 'REJECTED';
     return (isPmOf(r) && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM' || waitPmo || r.hodStatus === 'REJECTED_PM' || rejected))
       || (hodCovers(r) && (r.hodStatus === 'APPROVED_PM' || waitPmo || rejected))
-      || ((managerRole || isPmo) && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM' || waitPmo));
+      || (isHrOrAdmin && (r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM'));
   };
-  const myCount = base.filter((r) => r.creatorId === me.id).length;
+  const myCount = base.filter(isMine).length;
   const pendingCount = base.filter(isPending).length;
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return base
-      .filter((r) => scope === 'all' || (scope === 'mine' ? r.creatorId === me.id : isPending(r)))
+      .filter((r) => scope === 'all' || (scope === 'mine' ? isMine(r) : isPending(r)))
       .filter((r) => !applied.project || r.projectId === applied.project)
       .filter((r) => !applied.from || endDate(r) >= applied.from)
       .filter((r) => !applied.to || startDate(r) <= applied.to)
@@ -111,21 +131,19 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
   const canRequest = (r: OnsiteRec) => !closed(r) && (r.hodStatus === 'DRAFT' || r.hodStatus === 'REJECTED' || r.hodStatus === 'REJECTED_PM' || r.status === 'REJECTED');
   const canApprove = (r: OnsiteRec) => {
     if (r.isLocked || closed(r)) return false;
-    if (isAdmin || isHr || isPmo) return r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM';
+    if (isAdmin || isHr) return r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM';
     if (isPmOf(r) && r.hodStatus === 'REQUESTED') return true;
     return hodCovers(r) && r.hodStatus === 'APPROVED_PM';
   };
   const canReject = (r: OnsiteRec) => {
     if (r.isLocked || closed(r)) return false;
-    if (r.hodStatus === 'APPROVED') return hodCovers(r) || isAdmin || isHr || isPmo;
-    if (isAdmin || isHr || isPmo) return r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM';
+    if (r.hodStatus === 'APPROVED') return hodCovers(r) || isAdmin || isHr;
+    if (isAdmin || isHr) return r.hodStatus === 'REQUESTED' || r.hodStatus === 'APPROVED_PM';
     if (isPmOf(r) && r.hodStatus === 'REQUESTED') return true;
     return hodCovers(r) && r.hodStatus === 'APPROVED_PM';
   };
-  /** OnsiteCRUComponent.CanApprove (nút Duyệt trong popup Xem): không phân biệt người tạo, Admin/HR/PMO thấy cả đơn
-   *  HodStatus = Approved mà Status rỗng — bấm sẽ bị service từ chối "not requested/pending initial". */
-  const canApprovePopup = (r: OnsiteRec) => canApprove(r) || (!r.isLocked && !closed(r) && (isAdmin || isHr || isPmo) && r.hodStatus === 'APPROVED' && r.status === null);
-  const isPmoOrAdminHrApprove = (r: OnsiteRec) => !closed(r) && ((hasPmoApprove && r.hodStatus === 'APPROVED' && r.status === null) || (isHrOrAdmin && r.hodStatus === 'APPROVED'));
+  /** Nút Duyệt trong popup Xem — ĐỀ XUẤT: không còn bước PMO nên trùng canApprove. */
+  const canApprovePopup = canApprove;
 
   // ── Thao tác (OnsiteService) ──
   const update = (id: string, fn: (r: OnsiteRec) => OnsiteRec) => setRecords((rs) => rs.map((r) => (r.id === id ? fn(r) : r)));
@@ -143,8 +161,8 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
         .flatMap((o) => o.slots.filter((s) => slots.some((n) => overlap(s, n))).map((s) => ({ o, s })))
         .sort((a, b) => (a.s.date + a.s.start).localeCompare(b.s.date + b.s.start))[0];
       if (hit) errs.push(`Nhân sự ${emp(eid).name} đã có lịch onsite dự án [${proj(hit.o.projectId).name}] (đơn ${hit.o.code}) ngày ${fmtD(hit.s.date)} lúc ${hit.s.start} - ${hit.s.end}.`);
-      const lv = [...slots].sort((a, b) => a.date.localeCompare(b.date)).find((s) => LEAVES.some((l) => l.employeeId === eid && `${s.date}T${s.start}` < l.end && l.start < `${s.date}T${s.end}`));
-      if (lv) errs.push(`Nhân sự ${emp(eid).name} đang có lịch nghỉ phép (${LEAVES.find((l) => l.employeeId === eid)!.label}) vào ngày ${fmtD(lv.date)}, vui lòng kiểm tra lại lịch onsite.`);
+      const lv = [...slots].sort((a, b) => a.date.localeCompare(b.date)).find((s) => approvedLeaves().some((l) => l.employeeId === eid && `${s.date}T${s.start}` < l.end && l.start < `${s.date}T${s.end}`));
+      if (lv) errs.push(`Nhân sự ${emp(eid).name} đang có lịch nghỉ phép (${approvedLeaves().find((l) => l.employeeId === eid)!.label}) vào ngày ${fmtD(lv.date)}, vui lòng kiểm tra lại lịch onsite.`);
     });
     return errs;
   };
@@ -154,22 +172,14 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
     if (!['REQUESTED', 'APPROVED_PM', 'REJECTED', 'REJECTED_PM'].includes(r.hodStatus)) return 'Entity not found or not requested/pending initial';
     const br = blockReason(r); if (br) return br;
     const c = conflicts([r.employeeId], r.slots, r.id, true); if (c.length) return c.join('\n');
-    if (r.hodStatus === 'REQUESTED' && !(isAdmin || isHr || isPmo)) {
+    if (r.hodStatus === 'REQUESTED' && !(isAdmin || isHr)) {
       if (!isPmOf(r)) return 'You do not have permission to approve this request in its current state.';
       update(r.id, (x) => ({ ...x, hodStatus: 'APPROVED_PM', history: [...x.history, log(t, me.name, 'Duyệt', `Đã được phê duyệt cấp 1 (PM) bởi ${me.name}`)] }));
       return null;
     }
-    if (r.hodStatus !== 'REQUESTED' && !(hodCovers(r) || isAdmin || isHr || isPmo)) return 'You do not have permission to approve this request in its current state.';
-    const msg = r.hodStatus === 'REQUESTED' ? `Đã được duyệt trực tiếp (bỏ qua PM) bởi Admin/HR/PMO ${me.name}` : `Đã được phê duyệt cấp 2 (HOD/Admin) bởi ${me.name}`;
+    if (r.hodStatus !== 'REQUESTED' && !(hodCovers(r) || isAdmin || isHr)) return 'You do not have permission to approve this request in its current state.';
+    const msg = r.hodStatus === 'REQUESTED' ? `Đã được duyệt trực tiếp (bỏ qua PM) bởi HR/Admin ${me.name}` : `Đã được phê duyệt cấp 2 (HOD/Admin) bởi ${me.name}`;
     update(r.id, (x) => ({ ...x, hodStatus: 'APPROVED', hodApprovedAt: t, hodApprovedBy: me.name, status: 'APPROVED', approvedAt: t, approveBy: me.name, history: [...x.history, log(t, me.name, 'Duyệt', msg)] }));
-    return null;
-  };
-  /** ApproveInitial (bước PMO) — chỉ gọi từ "Duyệt hàng loạt" cho đơn HOD đã duyệt: ghi đè ApprovedAt / ApproveBy. */
-  const pmoApproveOne = (r: OnsiteRec, t: string): string | null => {
-    if (r.hodStatus !== 'APPROVED' && r.hodStatus !== 'REJECTED') return 'Entity not found or not approved';
-    const br = blockReason(r); if (br) return br;
-    const c = conflicts([r.employeeId], r.slots, r.id, true); if (c.length) return c.join('\n');
-    update(r.id, (x) => ({ ...x, status: 'APPROVED', approvedAt: t, approveBy: me.name, history: [...x.history, log(t, me.name, 'Duyệt', `Đã được duyệt bởi ${me.name} (PMO duyệt — ApprovedAt bị ghi lại thành ${fmtDT(t)})`)] }));
     return null;
   };
   /** HodRejectInitial */
@@ -177,7 +187,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
     if (!['REQUESTED', 'APPROVED_PM', 'APPROVED'].includes(r.hodStatus)) return 'Entity not found or not in a rejectable state';
     const br = blockReason(r); if (br) return br;
     const lv1 = r.hodStatus === 'REQUESTED';
-    if (lv1 ? !(isPmOf(r) || isAdmin || isHr || isPmo) : !(hodCovers(r) || isAdmin || isHr || isPmo)) return 'You do not have permission to reject this request in its current state.';
+    if (lv1 ? !(isPmOf(r) || isAdmin || isHr) : !(hodCovers(r) || isAdmin || isHr)) return 'You do not have permission to reject this request in its current state.';
     const msg = lv1 ? `Đã bị từ chối cấp 1 (PM) bởi ${proj(r.projectId).pmName}, lý do: ${note}` : `Đã bị từ chối cấp 2 (HOD/Admin) bởi ${me.name}, lý do: ${note}`;
     update(r.id, (x) => ({ ...x, hodStatus: lv1 ? 'REJECTED_PM' : 'REJECTED', status: 'REJECTED', hodApprovedAt: t, hodApprovedBy: me.name, approvedAt: t, approveBy: me.name, note, history: [...x.history, log(t, me.name, 'Từ chối', msg)] }));
     return null;
@@ -246,13 +256,13 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
     if (!selected.length) return showToast('Vui lòng chọn ít nhất một yêu cầu!', true);
     const sel = records.filter((r) => selected.includes(r.id));
     const skipped = sel.filter(closed).length, skipNote = skippedNote(skipped);
-    const items = sel.filter((r) => canApprove(r) || isPmoOrAdminHrApprove(r));
+    const items = sel.filter(canApprove);
     if (!items.length) return showToast('Không có yêu cầu hợp lệ nào được chọn để duyệt!' + skipNote, true);
     setConfirm({
       text: `Bạn có chắc chắn muốn duyệt ${items.length} yêu cầu đã chọn?` + (skipped ? ` (bỏ qua ${skipped} đơn đã chốt onsite)` : ''),
       onOk: () => {
         const t = nowIso();
-        const ok = items.filter((r) => !(canApprove(r) ? approveOne(r, t) : pmoApproveOne(r, t))).length;
+        const ok = items.filter((r) => !approveOne(r, t)).length;
         setSelected([]);
         showToast((ok ? `Đã duyệt thành công ${ok}/${items.length} yêu cầu!` : 'Duyệt hàng loạt thất bại!') + skipNote, ok === 0);
       },
@@ -370,7 +380,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
 
             {/* Toolbar */}
             <div className="flex items-center gap-2 mb-2 text-xs">
-              {(hasHodApprove || hasPmoApprove || isHrOrAdmin) && (
+              {(hasHodApprove || isHrOrAdmin) && (
                 <>
                   <button onClick={bulkApprove} className="px-3 py-1.5 bg-green-600 text-white rounded flex items-center gap-1"><Check size={13} />Duyệt hàng loạt</button>
                   <button onClick={bulkReject} className="px-3 py-1.5 bg-red-600 text-white rounded flex items-center gap-1"><Ban size={13} />Từ chối hàng loạt</button>
@@ -392,21 +402,16 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
               <table className="w-full text-[11px] border-collapse">
                 <thead>
                   <tr className="bg-gray-50 text-gray-600">
-                    <th rowSpan={2} className="px-2 border-r border-b border-gray-200 w-8"><input type="checkbox" checked={allChecked} onChange={() => setSelected(allChecked ? [] : rows.map((r) => r.id))} /></th>
-                    <th rowSpan={2} className="px-2 border-r border-b border-gray-200 w-8">#</th>
-                    {['Mã đơn', 'Mã dự án', 'Tên dự án', 'Tháng', 'Ngày bắt đầu', 'Ngày kết thúc', 'Nhân viên đi onsite', 'Mã nhân viên', 'Ngày tạo', 'Người tạo'].map((h) => (
-                      <th key={h} rowSpan={2} className="px-3 py-2 text-left font-semibold border-r border-b border-gray-200 whitespace-nowrap"><span className="flex items-center justify-between gap-2">{h}<Filter size={10} className="text-gray-400" /></span></th>
+                    <th className="px-2 border-r border-b border-gray-200 w-8"><input type="checkbox" checked={allChecked} onChange={() => setSelected(allChecked ? [] : rows.map((r) => r.id))} /></th>
+                    <th className="px-2 border-r border-b border-gray-200 w-8">#</th>
+                    {['Mã đơn', 'Nhân viên đi onsite', 'Dự án', 'Thời gian onsite', 'HOD duyệt', 'Tính vào kỳ', 'Người tạo'].map((h) => (
+                      <th key={h} className="px-3 py-2 text-left font-semibold border-r border-b border-gray-200 whitespace-nowrap"><span className="flex items-center justify-between gap-2">{h}<Filter size={10} className="text-gray-400" /></span></th>
                     ))}
-                    <th colSpan={3} className="px-3 py-1 font-semibold border-r border-b border-gray-200 bg-blue-50">HOD</th>
-                    <th rowSpan={2} className="px-3 py-2 text-left font-semibold border-r border-b border-gray-200 whitespace-nowrap bg-emerald-50/60">Chốt onsite</th>
-                    <th rowSpan={2} className="px-3 py-2 font-semibold border-b border-gray-200 sticky right-0 bg-gray-50 min-w-[150px]">Thao tác</th>
-                  </tr>
-                  <tr className="bg-gray-50 text-gray-600">
-                    {['Người phê duyệt', 'Ngày duyệt', 'Trạng thái'].map((h) => <th key={h} className="px-3 py-1.5 text-left font-semibold border-r border-b border-gray-200 whitespace-nowrap bg-blue-50/60">{h}</th>)}
+                    <th className="px-3 py-2 font-semibold border-b border-gray-200 sticky right-0 bg-gray-50 text-center">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.length === 0 && <tr><td colSpan={17} className="text-center text-gray-400 py-8">Không có dữ liệu</td></tr>}
+                  {rows.length === 0 && <tr><td colSpan={10} className="text-center text-gray-400 py-8">Không có dữ liệu</td></tr>}
                   {rows.map((r, i) => {
                     const p = proj(r.projectId), e = emp(r.employeeId);
                     const owner = ownerBranch(r), lock = closed(r);
@@ -418,23 +423,31 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
                           {r.code}
                           {r.isLocked && <span title="Bản ghi đã khoá (khoá ở màn /Onsite)"><Lock size={10} className="inline ml-1 text-gray-500" /></span>}
                         </td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">{p.code}</td>
-                        <td className="px-3 border-r border-gray-200 max-w-[200px] truncate" title={p.name}>{p.name}</td>
-                        <td className="px-3 border-r border-gray-200 text-center">{monthOf(r)}</td>
-                        <td className="px-3 border-r border-gray-200 text-center">{fmtD(startDate(r))}</td>
-                        <td className="px-3 border-r border-gray-200 text-center">{fmtD(endDate(r))}</td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">{e.name}</td>
-                        <td className="px-3 border-r border-gray-200">{e.code}</td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">{fmtDT(r.createdAt)}</td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">{r.createdBy}</td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">{r.hodApprovedBy || ''}</td>
-                        <td className="px-3 border-r border-gray-200 text-center">{fmtD(r.hodApprovedAt)}</td>
-                        <td className="px-3 border-r border-gray-200"><Badge v={HOD_LABEL[r.hodStatus]} sub={r.hodStatus === 'APPROVED_PM' ? 'chờ HOD' : r.hodStatus === 'REQUESTED' ? 'chờ PM (dữ liệu cũ)' : r.hodStatus === 'REJECTED_PM' ? 'PM từ chối' : undefined} /></td>
-                        <td className="px-3 border-r border-gray-200 whitespace-nowrap">
-                          {r.closingId ? <span title="Đã chốt ở Báo cáo Onsite — đơn bị khoá" className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1"><Lock size={9} />Đã chốt {closingLabel(r.closingId)}</span> : <span className="text-gray-300">—</span>}
+                        <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">
+                          <div className="font-medium text-gray-800">{e.name}</div>
+                          <div className="text-[10.5px] text-gray-500">{e.code}</div>
+                        </td>
+                        <td className="px-3 py-1.5 border-r border-gray-200 max-w-[220px]">
+                          <div className="font-mono text-[11px] text-gray-700">{p.code}</div>
+                          <div className="text-[10.5px] text-gray-500 truncate" title={p.name}>{p.name}</div>
+                        </td>
+                        <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">
+                          <div>{fmtD(startDate(r)).slice(0, 5)} – {fmtD(endDate(r))}</div>
+                          <div className="text-[10.5px] text-gray-500">{new Set(r.slots.map((x) => x.date)).size} ngày · tháng {monthOf(r)}</div>
+                        </td>
+                        <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">
+                          <Badge v={HOD_LABEL[r.hodStatus]} sub={r.hodStatus === 'APPROVED_PM' ? 'chờ HOD' : r.hodStatus === 'REQUESTED' ? 'chờ PM' : r.hodStatus === 'REJECTED_PM' ? 'PM từ chối' : undefined} />
+                          {r.hodApprovedBy && <div className="text-[10.5px] text-gray-500 mt-0.5">{r.hodApprovedBy} · {fmtD(r.hodApprovedAt)}</div>}
+                        </td>
+                        <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">
+                          {(() => { const k = kyOf(r); return k ? <span title={k.tip} className={`text-[10.5px] px-1.5 py-0.5 rounded border inline-flex items-center gap-1 whitespace-nowrap ${k.cls}`}>{r.closingId && <Lock size={9} />}{k.t}</span> : <span className="text-gray-300">—</span>; })()}
+                        </td>
+                        <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">
+                          <div className="text-gray-700">{r.createdBy}</div>
+                          <div className="text-[10.5px] text-gray-500">{fmtDT(r.createdAt)}</div>
                         </td>
                         <td className="px-2 sticky right-0 bg-white">
-                          <div className="flex items-center gap-0.5">
+                          <div className="flex items-center justify-center gap-1">
                             <IconBtn t="Xem" c="text-blue-600" onClick={() => setForm({ mode: 'view', rec: r })}><Eye size={13} /></IconBtn>
                             {lock ? null : owner ? (
                               <>
@@ -496,10 +509,10 @@ const RuleNote: React.FC = () => (
     <div className="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3">
       <div className="font-semibold mb-1 flex items-center gap-1"><AlertTriangle size={12} />Theo code hiện tại — điểm lệch / lỗi phát hiện khi rà code</div>
       <ul className="list-disc ml-4 space-y-0.5">
-        <li><b>Nhân viên được cử đi onsite không thấy đơn của mình</b> (chỉ thấy đơn mình tạo, mà nhân viên thường không được tạo). Màn /Onsite cũ thì có cho xem.</li>
+        <li>Code: <b>nhân viên được cử đi onsite không thấy đơn của mình</b> — <b>ĐỀ XUẤT</b>: cho xem (chỉ Xem + Lịch sử, cột "Tính vào kỳ").</li>
         <li><b>Admin không có trong nhóm xem toàn bộ</b> (chỉ IT / HR / PMO) — Admin chỉ thấy đơn mình tạo / dự án mình làm PM / khối mình làm HOD.</li>
         <li>"Cần phê duyệt" của PM và HOD đếm cả đơn <b>đã bị từ chối</b> và đơn đã Approved mà Status chưa Approved ⇒ con số không bao giờ về 0.</li>
-        <li>"Duyệt hàng loạt" với đơn đã Approved (HR / Admin) gọi bước PMO ApproveInitial ⇒ <b>ghi đè ApprovedAt / Người duyệt</b> — làm lệch cột "Lũy kế" ở Báo cáo Onsite.</li>
+        <li>Code hiện có bước PMO duyệt (ApproveInitial) ghi đè ApprovedAt / Người duyệt — <b>ĐỀ XUẤT bỏ</b>: đơn chỉ duyệt 1 lần (HOD), HOD / HR / Admin duyệt / từ chối hàng loạt.</li>
         <li>Nút Sửa vẫn hiện với đơn đã khoá; bấm Lưu mới báo lỗi. PM không phải người tạo bấm Xoá sẽ nhận "Remove failed!".</li>
         <li>Lọc Từ ngày / Đến ngày ở thanh trên của thẻ không áp cho nhóm Onsite (chỉ nhóm Nghỉ phép, OT) — dùng bộ lọc trong danh sách.</li>
       </ul>
@@ -522,9 +535,9 @@ const RuleNote: React.FC = () => (
             <li><b>Một đơn nhiều địa điểm</b>: bảng lịch trình có cột bắt buộc <b>Địa điểm làm việc</b> + <b>Khoảng cách từ trụ sở</b> cho từng ngày (thay cho 1 địa điểm / 1 khoảng cách của cả đơn); mức hỗ trợ tính theo khoảng cách của từng ngày. Thanh <b>Địa điểm chung</b>: dòng mới và lịch tự sinh theo tuần / tháng tự lấy, ngày ở nơi khác thì bấm "Áp cho ngày…" chọn các ngày đó (hoặc sửa riêng). <b>Thêm ngày</b> chép giờ, địa điểm, khoảng cách của dòng trước.</li>
             <li><b>Quyền tạo đơn</b>: chỉ <b>PM dự án</b> (dự án mình quản lý), <b>HOD</b> (dự án thuộc khối, hoặc dự án khối khác mà mình làm PM), <b>HR</b>, <b>Admin</b>. Nhân viên thường và PMO không tạo được; PMO vẫn duyệt như code (code hiện cho cả PMO tạo và chọn mọi dự án).</li>
             <li>Chip nhân viên hiện loại HĐ; HĐ thực tập / cộng tác viên có cảnh báo vàng nhưng <b>vẫn cho đăng ký</b> (đơn không được tính phụ cấp).</li>
-            <li>Grid thêm cột <b>Chốt onsite</b>. Mức hỗ trợ không hiện trên grid — xem trong chi tiết đơn (theo từng khoảng cách) và ở Báo cáo Onsite.</li>
+            <li>Grid thêm cột <b>Tính vào kỳ</b>: Đã chốt mm/yyyy · Đang sửa (giữ kỳ gốc) · Dự kiến mm/yyyy (bổ sung nếu HOD duyệt sau mốc chốt kỳ) · Chờ HOD duyệt. Mức hỗ trợ không hiện trên grid — xem trong chi tiết đơn (theo từng khoảng cách) và ở Báo cáo Onsite.</li>
             <li><b>Gửi yêu cầu</b> (từ form hoặc nút trên grid) = bước B1: mô phỏng gửi mail cho HOD, cc {HCNS_MAIL}, ghi vào lịch sử đơn.</li>
-            <li>Việc <b>chốt onsite</b> chuyển sang màn <b>Báo cáo Onsite</b>: HCNS chốt từng dòng / nhiều dòng (gắn kỳ chốt cho đơn) — chốt là số vào Payroll ngay, không có bước hoàn tất tháng. Bỏ chốt được đến khi kỳ lương cùng tháng được duyệt.</li>
+            <li>Việc <b>chốt onsite</b> chuyển sang màn <b>Báo cáo Onsite</b>: HCNS chốt từng dòng / nhiều dòng (gắn kỳ chốt cho đơn) rồi bấm Chốt kỳ tháng (chốt hết + đặt mốc + khoá tháng) — chốt là điều kiện để vào lương, không phụ thuộc duyệt kỳ lương. Đơn HOD duyệt sau mốc (log bù / duyệt bù) ⇒ tính bổ sung tháng sau.</li>
             <li><b>Đơn đã chốt bị khoá</b>: không còn Sửa / Xoá / Gửi yêu cầu / Duyệt / Từ chối trên grid và popup, chỉ còn Xem + Lịch sử. Duyệt / Từ chối hàng loạt bỏ qua đơn đã chốt và báo số đơn bị bỏ qua.</li>
           </ul>
         </div>

@@ -2,14 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LogOut, Menu, User } from 'lucide-react';
 import type { LoginUser } from './LoginPage';
 import { NotificationBell, WishHost } from '../marcom/WishUi';
+import { HelpButton } from '../help/HelpCenter';
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
   user?: LoginUser;
   onLogout?: () => void;
+  /** Màn đang mở — nút "Hướng dẫn sử dụng" mở hướng dẫn của màn này. */
+  screen?: string;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, user, onLogout }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, user, onLogout, screen }) => {
   const [menu, setMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -31,6 +34,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, user, onLogout 
       </div>
       
       <div className="flex items-center space-x-4">
+        <HelpButton screen={screen} />
         <NotificationBell />
         
         <div className="relative pl-4 border-l border-gray-200" ref={box}>

@@ -5,14 +5,14 @@
  *  - Chi tiết: tiến trình các bước, dữ liệu từng bước, người xử lý bước hiện tại điền trường của bước + ý kiến,
  *    chọn người xử lý bước kế tiếp, Phê duyệt / Từ chối; người tạo thu hồi / tạo lại; lịch sử xử lý.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, Check, CheckCircle2, CircleDot, Clock, Eye, FilePlus2, Inbox, ListChecks, Plus, RotateCcw, Save, Search, Send, Undo2, UserRound, Users, X, XCircle, Zap,
 } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Tag, erp } from '../erp/Erp';
-import { PROC_GROUPS, PROC_PEOPLE, emailOf, personLabel, useProcesses, type Process } from './processStore';
+import { PROC_GROUPS, PROC_PEOPLE, assignText, emailOf, orgOf, personLabel, useProcesses, type ProcStep, type Process } from './processStore';
 import {
-  REQ_STATUS, UNIT_OF, approveStep, canUse, currentRun, getRequests, isOverdue, newRequest, nextReqCode, recallRequest, rejectStep, saveRequest, setUser, submitRequest, updateRequests, useRequests, useUser,
+  REQ_STATUS, UNIT_OF, approveStep, assigneeOptions, canUse, currentRun, getRequests, isOverdue, newRequest, nextReqCode, recallRequest, rejectStep, saveRequest, setUser, submitRequest, updateRequests, useRequests, useUser,
   type FieldValue, type ProcRequest,
 } from './requestStore';
 import { FieldInput, FieldView, autoCodeOf, fieldError, formulaValue, hiddenByDep, initialValue, type FormCtx } from './FieldInput';
@@ -43,6 +43,59 @@ const leftText = (iso: string | null) => {
   return `Còn ${Math.ceil(h / 24)} ngày`;
 };
 const sel = `${erp.inputFull}`;
+
+/** Chọn người xử lý bước kế tiếp theo quy tắc "Người thực hiện" của bước (thiết lập ở quy trình). */
+const NextAssignee: React.FC<{ def: ProcStep | undefined; creator: string; prev: string; value: string; onChange: (v: string) => void; invalid?: boolean; testid?: string; className?: string }> = ({ def, creator, prev, value, onChange, invalid, testid, className = '' }) => {
+  const o = assigneeOptions(def, creator, prev);
+  const ruled = !!o.rule && o.rule.kind !== 'self';
+  useEffect(() => {
+    if (!value && ruled && o.list.length === 1) onChange(o.list[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [def?.id, value, ruled, o.list.join()]);
+  const label = (p: string) => `${personLabel(p)}${orgOf(p) ? ` · ${orgOf(p)!.position}` : ''}`;
+  const others = PROC_PEOPLE.filter((p) => !o.list.includes(p));
+  const locked = ruled && !o.free && o.list.length === 1;
+  return (
+    <span className={`block ${className}`}>
+      {locked ? (
+        <span className="flex items-center gap-1.5 h-8 px-2 rounded-[3px] border border-slate-300 bg-slate-50 text-[12.5px] font-semibold" data-testid={testid}>
+          <UserRound size={13} className="text-[#1f5fa8]" /> {label(o.list[0])}
+        </span>
+      ) : (
+        <select value={value} onChange={(e) => onChange(e.target.value)} className={`${erp.inputFull} ${invalid ? '!border-rose-400' : ''}`} data-testid={testid}>
+          <option value="">— Chọn người xử lý —</option>
+          {ruled ? (
+            <>
+              {o.list.length > 0 && (
+                <optgroup label={`Theo quy tắc: ${assignText(o.rule)}`}>
+                  {o.list.map((p) => (
+                    <option key={p} value={p}>{label(p)}</option>
+                  ))}
+                </optgroup>
+              )}
+              {(o.free || !o.list.length) && (
+                <optgroup label={o.list.length ? 'Người khác' : 'Không xác định được người theo quy tắc — chọn người khác'}>
+                  {others.map((p) => (
+                    <option key={p} value={p}>{label(p)}</option>
+                  ))}
+                </optgroup>
+              )}
+            </>
+          ) : (
+            PROC_PEOPLE.map((p) => (
+              <option key={p} value={p}>{label(p)}</option>
+            ))
+          )}
+        </select>
+      )}
+      {ruled && (
+        <span className={`block text-[11px] mt-0.5 ${o.list.length ? 'text-slate-500' : 'text-rose-600'}`} data-testid={testid ? `${testid}-rule` : undefined}>
+          {o.list.length ? `Người thực hiện: ${assignText(o.rule)}${locked ? ' — hệ thống tự xác định' : ''}` : `Không tìm được người theo quy tắc "${assignText(o.rule)}"`}
+        </span>
+      )}
+    </span>
+  );
+};
 
 /** Chọn người dùng (prototype) */
 const UserSwitch: React.FC = () => {
@@ -324,12 +377,7 @@ const QuickApprove: React.FC<{ r: ProcRequest; onClose: () => void; flash: (m: s
               <span className="text-slate-600">
                 Người xử lý bước {r.current + 2}: {r.runs[r.current + 1].name} <span className="text-rose-600">*</span>
               </span>
-              <select value={next} onChange={(e) => setNext(e.target.value)} className={`${sel} mt-1`}>
-                <option value="">— Chọn người xử lý —</option>
-                {PROC_PEOPLE.filter((p) => p !== user).map((p) => (
-                  <option key={p} value={p}>{personLabel(p)}</option>
-                ))}
-              </select>
+              <NextAssignee def={r.runs[r.current + 1].def} creator={r.creator} prev={user} value={next} onChange={setNext} className="mt-1" testid="quick-next" />
             </label>
           )}
           <label className="block">
@@ -577,16 +625,11 @@ const RequestForm: React.FC<{ id: string; setMode: (m: Mode) => void; flash: (m:
                       <span className="block text-[11.5px] text-slate-500">Bạn — người tạo</span>
                     ) : i === 1 ? (
                       <span className="block mt-1">
-                        <select value={next} onChange={(e) => setNext(e.target.value)} className={`${erp.inputFull} h-7 text-[12px] ${tried && !next ? '!border-rose-400' : ''}`} data-testid="next-assignee">
-                          <option value="">— Chọn người xử lý * —</option>
-                          {others.map((p) => (
-                            <option key={p} value={p}>{personLabel(p)}</option>
-                          ))}
-                        </select>
+                        <NextAssignee def={x.def} creator={r.creator} prev={r.creator} value={next} onChange={setNext} invalid={tried && !next} testid="next-assignee" />
                         {next && <span className="block text-[11px] text-[#1f5fa8] mt-0.5 truncate" title={emailOf(next)}>✉ {emailOf(next)}</span>}
                       </span>
                     ) : (
-                      <span className="block text-[11.5px] text-slate-400">Do người xử lý bước {i} chọn</span>
+                      <span className="block text-[11.5px] text-slate-400">{x.def.assign && x.def.assign.kind !== 'self' ? `Theo quy tắc: ${assignText(x.def.assign)}` : `Do người xử lý bước ${i} chọn`}</span>
                     )}
                     {i > 0 && <span className="block text-[11px] text-slate-400 mt-0.5">Hạn xử lý: {x.def.deadlineDays ? `${x.def.deadlineDays} ngày` : 'không giới hạn'}</span>}
                   </span>
@@ -839,12 +882,7 @@ const RequestDetail: React.FC<{ id: string; setMode: (m: Mode) => void; flash: (
                       <span className="text-[12.5px] text-slate-600 pt-1.5">
                         Người xử lý bước {r.current + 2}: {r.runs[r.current + 1].name} <span className="text-rose-600">*</span>
                       </span>
-                      <select value={next} onChange={(e) => setNext(e.target.value)} className={`${erp.inputFull} max-w-[320px] ${tried === 'approve' && !next ? '!border-rose-400' : ''}`} data-testid="act-next">
-                        <option value="">— Chọn người xử lý —</option>
-                        {PROC_PEOPLE.filter((p) => p !== user).map((p) => (
-                          <option key={p} value={p}>{personLabel(p)}</option>
-                        ))}
-                      </select>
+                      <NextAssignee def={r.runs[r.current + 1].def} creator={r.creator} prev={user} value={next} onChange={setNext} invalid={tried === 'approve' && !next} testid="act-next" className="max-w-[360px]" />
                     </>
                   ) : r.unlimitedSteps ? (
                     <>

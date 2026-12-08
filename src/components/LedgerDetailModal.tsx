@@ -122,7 +122,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
 
   const heading =
     kind === 'revenue'
-      ? 'BÁO CÁO DOANH THU PHÁT SINH TRONG KỲ'
+      ? 'DOANH THU THỰC TẾ — ĐỒNG BỘ TỪ CÔNG NỢ PHẢI THU'
       : kind === 'cashIn'
         ? 'BÁO CÁO DÒNG TIỀN THU TRONG KỲ'
         : isVhc
