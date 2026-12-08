@@ -11,7 +11,7 @@
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BizProject, CashInEntry, matchProject, useBusinessProjects } from './BusinessProjectContext';
-import { ACCOUNTANT, DEFAULT_SETTINGS, PlannedMail, RemindMail, RemindSettings, Viewer, planDay, visibleFor } from './receivableReminder';
+import { DEFAULT_PERMS, PermMatrix, canWrite, visibleFor } from './receivablePermission';
 
 /** Mã loại tiền (ISO 4217, 3 chữ cái in hoa) — danh mục thêm được ngay trên màn Tạo công nợ (nút +). */
 export type Currency = string;
@@ -227,14 +227,14 @@ const seedPayments = (recs: Receivable[], cash: CashInEntry[], projects: BizProj
 };
 
 /**
- * Dữ liệu mẫu cho chức năng Nhắc công nợ: 3 công nợ mẫu còn nợ mới nhất được đặt lại hạn TT theo hôm nay
- * — 1 công nợ đến hạn hôm nay, 2 công nợ còn 2 và 4 ngày đến hạn — để thấy đủ 3 loại email nhắc (Đến hạn / Sắp đến hạn / Quá hạn).
+ * Dữ liệu mẫu cho email nhắc công nợ: 3 công nợ mẫu còn nợ mới nhất được đặt lại hạn TT theo hôm nay
+ * — đến hạn hôm nay, còn 2 ngày, còn 4 ngày — để thấy đủ email Đến hạn / Sắp đến hạn (các công nợ cũ là Quá hạn).
  */
 const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
   const today = todayIso();
   const picks = recs
     .filter((r) => r.seed && remainingOf(r) > 0 && r.invoiceDate <= today)
-    .sort((a, b) => b.dueDate.localeCompare(a.dueDate)) // công nợ mới nhất còn nợ
+    .sort((a, b) => b.dueDate.localeCompare(a.dueDate))
     .slice(0, 3);
   const shift = [0, 2, 4];
   return recs.map((r) => {
@@ -297,22 +297,20 @@ type Ctx = {
   remove: (id: string) => void;
   /** Import dữ liệu cũ: thêm các công nợ đã kiểm tra (kèm lần thu = số Đã TT trong file). */
   importMany: (recs: Receivable[]) => void;
-  // ---- Nhắc công nợ qua email ----
-  remind: RemindSettings;
-  saveRemind: (s: RemindSettings) => void;
-  /** Nhật ký email nhắc đã gửi (mới nhất trước). */
-  mails: RemindMail[];
-  /** Khoá chống gửi trùng (công nợ + quy tắc + hạn TT [+ ngày gửi]). */
-  sentKeys: Set<string>;
-  /** Ghi nhận gửi các email đã lập lịch (bỏ email thiếu địa chỉ); trả số email đã gửi. */
-  sendMails: (plan: PlannedMail[], by: string) => number;
-  /** Người đang xem (giả lập phân quyền xem: Kế toán / Tài chính / BOD xem tất cả; GĐK / AM / GĐKD chỉ dự án mình). */
-  viewer: Viewer;
-  setViewer: (v: Viewer) => void;
+  /** Ma trận quyền theo vai trò (xem theo dự án / xem toàn bộ / ghi / nhận email nhắc). */
+  perms: PermMatrix;
+  savePerms: (m: PermMatrix) => void;
+  /** Người đang xem (giả lập tài khoản đăng nhập để thử phân quyền). */
+  viewer: string;
+  setViewer: (name: string) => void;
   /** Công nợ người đang xem được phép thấy. */
   visible: Receivable[];
+  /** Người đang xem có quyền Ghi công nợ. */
+  writable: boolean;
 };
 const C = createContext<Ctx | null>(null);
+/** Tài khoản mặc định khi mở prototype. */
+export const DEFAULT_VIEWER = 'Kế toán công nợ';
 const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '—');
 const n = (v: number) => v.toLocaleString('en-US');
 
@@ -387,49 +385,13 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const remove: Ctx['remove'] = (id) => setItems((xs) => xs.filter((x) => x.id !== id));
   const importMany: Ctx['importMany'] = (recs) => setItems((xs) => [...recs, ...xs]);
 
-  // ---------- Nhắc công nợ ----------
-  const [remind, saveRemind] = useState<RemindSettings>(DEFAULT_SETTINGS);
-  const [mails, setMails] = useState<RemindMail[]>([]);
-  const [viewer, setViewer] = useState<Viewer>(ACCOUNTANT);
-  const sentKeys = React.useMemo(() => new Set(mails.flatMap((m) => m.keys)), [mails]);
-  const sendMails: Ctx['sendMails'] = (plan, by) => {
-    const ok = plan.filter((m) => !m.missingEmail && m.rows.length);
-    if (!ok.length) return 0;
-    const at = now();
-    setMails((xs) => [...ok.map(({ missingEmail, ...m }, i) => ({ ...m, id: `RM-${Date.now()}-${i}`, at, by })), ...xs]);
-    return ok.length;
-  };
-  // Tự động gửi theo lịch (giả lập job chạy hằng ngày): kiểm tra mỗi phút, quy tắc nào đã tới giờ gửi hôm nay thì gửi phần chưa gửi.
-  const auto = useRef({ items, projects, remind, sentKeys });
-  auto.current = { items, projects, remind, sentKeys };
-  useEffect(() => {
-    const tick = () => {
-      const { items: xs, projects: ps, remind: s, sentKeys: sent } = auto.current;
-      if (!s.autoSend) return;
-      const d = new Date();
-      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      const today = todayIso();
-      const plan = (['soon', 'due', 'overdue'] as const).filter((k) => s.rules[k].time <= hm).flatMap((k) => planDay(today, xs, ps, s, sent, k));
-      const ok = plan.filter((m) => !m.missingEmail);
-      if (!ok.length) return;
-      const at = new Date().toISOString();
-      setMails((ms) => {
-        const have = new Set(ms.flatMap((m) => m.keys));
-        const fresh = ok.filter((m) => m.keys.some((k) => !have.has(k)));
-        return fresh.length ? [...fresh.map(({ missingEmail, ...m }, i) => ({ ...m, id: `RM-A-${Date.now()}-${i}`, at, by: 'Hệ thống (tự động theo lịch)' })), ...ms] : ms;
-      });
-    };
-    const t0 = setTimeout(tick, 1500);
-    const t = setInterval(tick, 60_000);
-    return () => (clearTimeout(t0), clearInterval(t));
-  }, []);
-  const visible = React.useMemo(() => visibleFor(viewer, items, projects, remind), [viewer, items, projects, remind]);
+  // ---------- Phân quyền (xem theo dự án, ghi, nhận email nhắc) ----------
+  const [perms, savePerms] = useState<PermMatrix>(DEFAULT_PERMS);
+  const [viewer, setViewer] = useState(DEFAULT_VIEWER);
+  const visible = React.useMemo(() => visibleFor(viewer, items, projects, perms), [viewer, items, projects, perms]);
+  const writable = canWrite(viewer, projects, perms);
 
-  return (
-    <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, remind, saveRemind, mails, sentKeys, sendMails, viewer, setViewer, visible }}>
-      {children}
-    </C.Provider>
-  );
+  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable }}>{children}</C.Provider>;
 };
 
 export const useReceivables = () => {

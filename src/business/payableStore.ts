@@ -5,7 +5,8 @@
  *   · M Khối · N Mã dự án · O Tên dự án (tự lấy theo mã) · P Nội dung · Q Số hóa đơn · R Loại tiền · S Số tiền nguyên tệ · T Tỷ giá
  *   · U Quy đổi VNĐ (= S × T) · V Số tiền đã thanh toán (nguyên tệ, = Σ các đợt CFO đã chi) · W Còn phải thanh toán (= (S − V) × T)
  *   · X Công ty · Y–AA Ngày thanh toán thực tế + AB Hình thức (CFO điền; 1 dòng có nhiều đợt, sửa ngày được nhiều lần) · AC Ghi chú (nhóm Tài chính).
- *  Người dùng: Kế toán (nhập A–X, import), CFO (điền các đợt thanh toán Y–AB — điền là chi luôn), nhóm Tài chính (ghi chú).
+ *  Người dùng: Kế toán (nhập A–X, import, bấm Chi tiền theo kế hoạch), CFO (lên kế hoạch chi từng dòng: toàn bộ hoặc 1 phần, lập tiếp lần 2, 3…;
+ *  vẫn tự chi được), nhóm Tài chính (ghi chú). Mỗi lần Chi tiền = 1 đợt thanh toán Y–AB (điền là chi luôn).
  *  Nguồn: nhập tay, import Excel, tự sinh từ Đề nghị thanh toán (QT-003) đã duyệt ở phân hệ Quy trình. Dữ liệu mẫu giả lập.
  */
 import { useSyncExternalStore } from 'react';
@@ -49,8 +50,12 @@ export const AP_ROLE_LABEL: Record<ApRole, string> = { accountant: 'Kế toán',
 export const roleOf = (u: string): ApRole => AP_USERS.find((x) => x.name === u)?.role || 'finance';
 /** Kế toán: nhập / sửa / xoá / import dòng công nợ (A–X). */
 export const canEditLine = (u: string) => roleOf(u) === 'accountant';
-/** CFO: điền các đợt thanh toán (Y–AB). */
-export const canPay = (u: string) => roleOf(u) === 'cfo';
+/** Chi tiền (ghi đợt thanh toán Y–AB): Kế toán công nợ (theo kế hoạch CFO đã lập) và CFO. */
+export const canPay = (u: string) => roleOf(u) === 'accountant' || roleOf(u) === 'cfo';
+/** Lên kế hoạch chi: chỉ CFO. */
+export const canPlan = (u: string) => roleOf(u) === 'cfo';
+/** Chi tiền không theo kế hoạch: chỉ CFO (cho phần chưa lên kế hoạch). */
+export const canPayFree = (u: string) => roleOf(u) === 'cfo';
 /** Ghi chú (AC): mọi người thuộc nhóm Tài chính (gồm Kế toán, CFO). */
 export const canNote = (_u: string) => true;
 
@@ -63,13 +68,28 @@ export interface ApPayment {
   /** Hình thức (AB). */
   method: string;
   note?: string;
+  /** Chi theo lần kế hoạch nào (không có = CFO chi ngoài kế hoạch / số liệu import). */
+  planId?: string;
+  by: string;
+  at: string;
+}
+/** Kế hoạch chi do CFO lập — 1 dòng công nợ có nhiều lần (chi toàn bộ hoặc 1 phần, lần 2, 3…). */
+export interface ApPlan {
+  id: string;
+  /** Ngày dự kiến chi. */
+  date: string;
+  /** Số tiền kế hoạch (nguyên tệ). */
+  amountFx: number;
+  /** Hình thức dự kiến. */
+  method: string;
+  note?: string;
   by: string;
   at: string;
 }
 export interface ApLog {
   at: string;
   by: string;
-  action: 'Tạo công nợ' | 'Tự sinh từ đề nghị thanh toán' | 'Import Excel' | 'Sửa thông tin' | 'Thanh toán' | 'Sửa đợt thanh toán' | 'Xoá đợt thanh toán' | 'Ghi chú';
+  action: 'Tạo công nợ' | 'Tự sinh từ đề nghị thanh toán' | 'Import Excel' | 'Sửa thông tin' | 'Thanh toán' | 'Sửa đợt thanh toán' | 'Xoá đợt thanh toán' | 'Ghi chú' | 'Lập kế hoạch chi' | 'Sửa kế hoạch chi' | 'Xoá kế hoạch chi';
   detail: string;
   reason?: string;
 }
@@ -103,6 +123,8 @@ export interface Payable {
   company: string; // X
   note: string; // AC
   payments: ApPayment[];
+  /** Kế hoạch chi (CFO) — sắp theo ngày dự kiến: lần 1, 2, 3… */
+  plans: ApPlan[];
   history: ApLog[];
 }
 
@@ -120,6 +142,32 @@ export const remVndOf = (p: Payable) => Math.round(remFxOf(p) * p.rate);
 export type ApState = 'Đã thanh toán đủ' | 'Thanh toán một phần' | 'Chưa thanh toán';
 export const stateOf = (p: Payable): ApState => (remFxOf(p) <= 0 ? 'Đã thanh toán đủ' : p.payments.length ? 'Thanh toán một phần' : 'Chưa thanh toán');
 export const lastPayDate = (p: Payable) => p.payments.map((x) => x.date).sort().pop() || '';
+
+// ---- Kế hoạch chi ----
+/** Đã chi theo 1 lần kế hoạch (nguyên tệ). */
+export const planPaidOf = (p: Payable, planId: string) => r2(p.payments.filter((x) => x.planId === planId).reduce((s, x) => s + x.amountFx, 0));
+/** Còn phải chi của 1 lần kế hoạch. */
+export const planRemOf = (p: Payable, pl: ApPlan) => Math.max(0, r2(pl.amountFx - planPaidOf(p, pl.id)));
+export type PlanState = 'Chờ chi' | 'Chi một phần' | 'Đã chi đủ';
+export const planStateOf = (p: Payable, pl: ApPlan): PlanState => (planRemOf(p, pl) <= 0 ? 'Đã chi đủ' : planPaidOf(p, pl.id) > 0 ? 'Chi một phần' : 'Chờ chi');
+/** Lần thứ mấy (theo ngày dự kiến). */
+export const planNoOf = (p: Payable, planId?: string) => (planId ? p.plans.findIndex((x) => x.id === planId) + 1 : 0);
+/** Tổng số tiền đã lên kế hoạch. */
+export const plannedFxOf = (p: Payable) => r2(p.plans.reduce((s, x) => s + x.amountFx, 0));
+/** Số đã chi ngoài kế hoạch (CFO tự chi / số liệu import). */
+export const freePaidOf = (p: Payable) => r2(p.payments.filter((x) => !x.planId || !p.plans.some((pl) => pl.id === x.planId)).reduce((s, x) => s + x.amountFx, 0));
+/** Phần chưa lên kế hoạch = Số tiền − Σ kế hoạch − Σ đã chi ngoài kế hoạch (CFO lập thêm được tối đa số này). */
+export const unplannedOf = (p: Payable) => Math.max(0, r2(p.amountFx - plannedFxOf(p) - freePaidOf(p)));
+/** Các lần kế hoạch còn chờ chi. */
+export const openPlansOf = (p: Payable) => p.plans.filter((pl) => planRemOf(p, pl) > 0);
+/** Nút Chi tiền: được bấm không, vì sao. */
+export const payGate = (p: Payable, u: string): { ok: boolean; why: string } => {
+  if (remFxOf(p) <= 0) return { ok: false, why: 'Đã trả đủ' };
+  if (!canPay(u)) return { ok: false, why: 'Chỉ Kế toán công nợ hoặc CFO được chi tiền — chọn ở ô "Đang dùng với tư cách"' };
+  if (!canPayFree(u) && !openPlansOf(p).length) return { ok: false, why: 'Chưa có kế hoạch chi — chờ CFO lên kế hoạch' };
+  return { ok: true, why: '' };
+};
+const sortPlans = (xs: ApPlan[]) => [...xs].sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
 
 export const todayIso = () => {
   const d = new Date();
@@ -163,7 +211,9 @@ export const useApUser = () => useSyncExternalStore((cb) => (U_SUBS.add(cb), () 
 
 const nowIso = () => new Date().toISOString();
 const log = (by: string, action: ApLog['action'], detail: string, reason?: string): ApLog => ({ at: nowIso(), by, action, detail, reason });
-const payText = (p: Payable, x: ApPayment) => `${fx(x.amountFx)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(x.amountFx * p.rate)} VNĐ)` : ''} ngày ${dmy(x.date)} · ${x.method}`;
+const payText = (p: Payable, x: ApPayment) => `${fx(x.amountFx)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(x.amountFx * p.rate)} VNĐ)` : ''} ngày ${dmy(x.date)} · ${x.method}${x.planId && planNoOf(p, x.planId) ? ` · theo kế hoạch lần ${planNoOf(p, x.planId)}` : ''}`;
+const planText = (p: Payable, x: ApPlan) => `${fx(x.amountFx)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(x.amountFx * p.rate)} VNĐ)` : ''} dự kiến ${dmy(x.date)} · ${x.method}${x.note ? ` · ${x.note}` : ''}`;
+type PlanInput = Omit<ApPlan, 'id' | 'by' | 'at'>;
 
 /** Số ID tiếp theo cho dòng nhập tay (CNPT-0001). */
 export const nextCode = (items: Payable[]) => `CNPT-${String(items.filter((x) => x.reqCode.startsWith('CNPT-')).length + 1).padStart(4, '0')}`;
@@ -208,6 +258,7 @@ export const apActions = {
           old.amountFx !== x.amountFx && `số tiền ${fx(old.amountFx)} → ${fx(x.amountFx)} ${p.currency}`,
           old.method !== x.method && `hình thức ${old.method} → ${x.method}`,
           (old.note || '') !== (x.note || '') && `ghi chú "${old.note || ''}" → "${x.note || ''}"`,
+          'planId' in x && (old.planId || '') !== (x.planId || '') && `theo kế hoạch ${old.planId ? `lần ${planNoOf(p, old.planId)}` : 'ngoài kế hoạch'} → ${x.planId ? `lần ${planNoOf(p, x.planId)}` : 'ngoài kế hoạch'}`,
         ].filter(Boolean);
         if (!parts.length) return p;
         return { ...p, payments: p.payments.map((z) => (z.id === pid ? { ...z, ...x, by, at: nowIso() } : z)), history: [...p.history, log(by, 'Sửa đợt thanh toán', `Đợt ${k + 1}: ${parts.join('; ')}`, reason || undefined)] };
@@ -221,6 +272,49 @@ export const apActions = {
         if (p.id !== id) return p;
         const k = p.payments.findIndex((z) => z.id === pid);
         return { ...p, payments: p.payments.filter((z) => z.id !== pid), history: [...p.history, log(by, 'Xoá đợt thanh toán', `Đợt ${k + 1}: ${payText(p, p.payments[k])}`, reason || undefined)] };
+      }),
+    }));
+  },
+  /** CFO lên kế hoạch chi 1 lần (chi toàn bộ phần còn lại hoặc 1 phần). */
+  addPlan(by: string, id: string, x: PlanInput) {
+    set((s) => ({
+      ...s,
+      items: s.items.map((p) => {
+        if (p.id !== id) return p;
+        const pl: ApPlan = { ...x, id: `KH-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, by, at: nowIso() };
+        const plans = sortPlans([...p.plans, pl]);
+        const full = x.amountFx >= unplannedOf(p) - 0.005;
+        return { ...p, plans, history: [...p.history, log(by, 'Lập kế hoạch chi', `Lần ${plans.indexOf(pl) + 1} (${full ? 'chi toàn bộ phần còn lại' : 'chi 1 phần'}): ${planText(p, pl)}`)] };
+      }),
+    }));
+  },
+  editPlan(by: string, id: string, planId: string, x: PlanInput, reason: string) {
+    set((s) => ({
+      ...s,
+      items: s.items.map((p) => {
+        if (p.id !== id) return p;
+        const old = p.plans.find((z) => z.id === planId);
+        if (!old) return p;
+        const parts = [
+          old.date !== x.date && `ngày dự kiến ${dmy(old.date)} → ${dmy(x.date)}`,
+          old.amountFx !== x.amountFx && `số tiền ${fx(old.amountFx)} → ${fx(x.amountFx)} ${p.currency}`,
+          old.method !== x.method && `hình thức ${old.method} → ${x.method}`,
+          (old.note || '') !== (x.note || '') && `ghi chú "${old.note || ''}" → "${x.note || ''}"`,
+        ].filter(Boolean);
+        if (!parts.length) return p;
+        const plans = sortPlans(p.plans.map((z) => (z.id === planId ? { ...z, ...x } : z)));
+        return { ...p, plans, history: [...p.history, log(by, 'Sửa kế hoạch chi', `Lần ${planNoOf(p, planId)}: ${parts.join('; ')}`, reason || undefined)] };
+      }),
+    }));
+  },
+  /** Xoá 1 lần kế hoạch — chỉ khi chưa chi theo lần đó. */
+  deletePlan(by: string, id: string, planId: string, reason: string) {
+    set((s) => ({
+      ...s,
+      items: s.items.map((p) => {
+        const pl = p.plans.find((z) => z.id === planId);
+        if (p.id !== id || !pl || planPaidOf(p, planId) > 0) return p;
+        return { ...p, plans: p.plans.filter((z) => z.id !== planId), history: [...p.history, log(by, 'Xoá kế hoạch chi', `Lần ${planNoOf(p, planId)}: ${planText(p, pl)}`, reason || undefined)] };
       }),
     }));
   },
@@ -313,6 +407,7 @@ export const pendingFromRequests = (items: Payable[], projects: BizProject[], re
           company: 'AQT',
           note: '',
           payments: [],
+          plans: [],
           history: [{ at: done, by: 'Hệ thống', action: 'Tự sinh từ đề nghị thanh toán', detail: `Đề nghị ${r.code} "${r.title}" đã duyệt — dòng ${k + 1}/${rows.length}` }],
         });
       });
@@ -335,7 +430,8 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
   const ps = projects.filter((p) => p.masterCode).slice(0, 8);
   const today = todayIso();
   const items: Payable[] = [];
-  const mk = (k: number, x: Partial<Payable> & { pays?: [number, number, string][] }) => {
+  /** pays: [ngày lệch so với hôm nay, số tiền, hình thức, lần kế hoạch (1, 2…; bỏ trống = ngoài kế hoạch)] · plans: [ngày lệch, số tiền, ghi chú] */
+  const mk = (k: number, x: Partial<Payable> & { pays?: [number, number, string, number?][]; plan?: [number, number, string?][] }) => {
     const p = ps[k % Math.max(1, ps.length)];
     const req = x.requestDate || (x.dueDate ? addDays(x.dueDate, -30) : addDays(today, -40 + k * 3));
     const cur = x.currency || 'VND';
@@ -360,24 +456,31 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
       company: x.company || COMPANIES[k % 3 === 0 ? 0 : k % 3 === 1 ? 4 : 1],
       note: x.note || '',
       payments: [],
+      plans: [],
       history: [{ at: `${req}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Tạo công nợ', detail: 'Dữ liệu mẫu' }],
     };
-    (x.pays || []).forEach(([dd, amt, method], j) => {
-      const pm: ApPayment = { id: `TT-seed-${k}-${j}`, date: addDays(today, dd), amountFx: amt, method, by: 'CFO', at: `${addDays(today, dd)}T10:00:00.000Z` };
+    (x.plan || []).forEach(([dd, amt, note], j) => {
+      const at = `${addDays(today, Math.min(dd, 0) - 3 + j)}T08:00:00.000Z`;
+      const pl: ApPlan = { id: `KH-seed-${k}-${j}`, date: addDays(today, dd), amountFx: amt, method: 'Chuyển khoản', note, by: 'CFO', at };
+      rec.plans.push(pl);
+      rec.history.push({ at, by: 'CFO', action: 'Lập kế hoạch chi', detail: `Lần ${j + 1}: ${planText(rec, pl)}` });
+    });
+    (x.pays || []).forEach(([dd, amt, method, no], j) => {
+      const pm: ApPayment = { id: `TT-seed-${k}-${j}`, date: addDays(today, dd), amountFx: amt, method, planId: no ? rec.plans[no - 1]?.id : undefined, by: no ? 'Kế toán công nợ' : 'CFO', at: `${addDays(today, dd)}T10:00:00.000Z` };
       rec.payments.push(pm);
-      rec.history.push({ at: pm.at, by: 'CFO', action: 'Thanh toán', detail: `Đợt ${j + 1}: ${payText(rec, pm)}` });
+      rec.history.push({ at: pm.at, by: pm.by, action: 'Thanh toán', detail: `Đợt ${j + 1}: ${payText(rec, pm)}` });
     });
     items.push(rec);
   };
-  mk(0, { content: 'Thuê máy chủ đám mây tháng 11', amountFx: 48_500_000, dueDate: addDays(today, -12), pays: [[-10, 48_500_000, 'Chuyển khoản']] });
-  mk(1, { content: 'Mua bản quyền phần mềm cơ sở dữ liệu', currency: 'USD', amountFx: 12_000, dueDate: addDays(today, -5), pays: [[-8, 5_000, 'Chuyển khoản'], [-2, 3_000, 'Chuyển khoản']], note: 'Đợt cuối chờ nghiệm thu' });
-  mk(2, { content: 'Thuê chuyên gia tư vấn triển khai giai đoạn 2', currency: 'SGD', amountFx: 8_400, dueDate: addDays(today, 4), pays: [[-3, 4_200, 'Chuyển khoản']] });
-  mk(3, { content: 'Thiết bị mạng lắp đặt tại khách hàng', amountFx: 126_000_000, dueDate: addDays(today, -20), note: 'Chờ bố trí nguồn' });
-  mk(4, { content: 'Chi phí thuê ngoài kiểm thử (outsource)', amountFx: 75_000_000, dueDate: addDays(today, 2) });
+  mk(0, { content: 'Thuê máy chủ đám mây tháng 11', amountFx: 48_500_000, dueDate: addDays(today, -12), plan: [[-10, 48_500_000]], pays: [[-10, 48_500_000, 'Chuyển khoản', 1]] });
+  mk(1, { content: 'Mua bản quyền phần mềm cơ sở dữ liệu', currency: 'USD', amountFx: 12_000, dueDate: addDays(today, -5), plan: [[-8, 5_000], [-2, 3_000], [6, 4_000, 'Sau nghiệm thu']], pays: [[-8, 5_000, 'Chuyển khoản', 1], [-2, 3_000, 'Chuyển khoản', 2]], note: 'Đợt cuối chờ nghiệm thu' });
+  mk(2, { content: 'Thuê chuyên gia tư vấn triển khai giai đoạn 2', currency: 'SGD', amountFx: 8_400, dueDate: addDays(today, 4), plan: [[-3, 4_200], [4, 4_200]], pays: [[-3, 4_200, 'Chuyển khoản', 1]] });
+  mk(3, { content: 'Thiết bị mạng lắp đặt tại khách hàng', amountFx: 126_000_000, dueDate: addDays(today, -20), plan: [[1, 60_000_000, 'Ưu tiên chi trước'], [20, 66_000_000]], note: 'Chờ bố trí nguồn' });
+  mk(4, { content: 'Chi phí thuê ngoài kiểm thử (outsource)', amountFx: 75_000_000, dueDate: addDays(today, 2), plan: [[2, 75_000_000]] });
   mk(5, { content: 'Phí tư vấn pháp lý hợp đồng', amountFx: 22_000_000, dueDate: addDays(today, 10), invoiceNo: '' });
   mk(6, { content: 'In ấn, truyền thông hội thảo', amountFx: 15_400_000, dueDate: addDays(today, -1), pays: [[-1, 10_000_000, 'Chuyển khoản'], [0, 5_400_000, 'Tiền mặt']] });
   mk(7, { content: 'Gia hạn chứng thư số và tên miền', currency: 'USD', amountFx: 1_850, dueDate: addDays(today, 15) });
-  mk(8, { content: 'Mua máy trạm cho đội dự án', amountFx: 96_000_000, dueDate: addDays(today, -35), pays: [[-30, 40_000_000, 'Chuyển khoản']], note: 'Nhà cung cấp đồng ý giãn đợt 2' });
+  mk(8, { content: 'Mua máy trạm cho đội dự án', amountFx: 96_000_000, dueDate: addDays(today, -35), plan: [[-30, 40_000_000], [0, 56_000_000, 'Nhà cung cấp đồng ý giãn']], pays: [[-30, 40_000_000, 'Chuyển khoản', 1], [-1, 20_000_000, 'Chuyển khoản', 2]], note: 'Nhà cung cấp đồng ý giãn đợt 2' });
   mk(9, { content: 'Hoàn ứng chi phí đi lại triển khai tại Đà Nẵng', payee: 'Đặng Quốc Huy', amountFx: 18_600_000, dueDate: addDays(today, 6), invoiceNo: '' });
   set((s) => ({ ...s, seeded: true, items: [...items, ...s.items] }));
   syncFromRequests(projects, refRate);
