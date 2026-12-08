@@ -867,19 +867,21 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const [q, setQ] = useState('');
   const [hidden, setHiddenState] = useState<ColKey[]>(loadHidden);
   const v = (k: ColKey) => !hidden.includes(k);
-  const [quick, setQuick] = useState<'' | 'overdue' | 'week' | 'unpaid' | 'noplan' | 'planned'>('');
+  const [quick, setQuick] = useState<'' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planned'>('');
   const [dlg, setDlg] = useState<{ k: 'pay'; id: string; planId?: string } | { k: 'plan'; id: string } | { k: 'date'; id: string; pid: string } | { k: 'import' } | null>(null);
   const today = todayIso();
   const needle = q.trim().toLowerCase();
   const isOverdue = (p: Payable) => remFxOf(p) > 0 && !!p.dueDate && p.dueDate < today;
   /** Còn nợ, chưa có lần kế hoạch nào chờ chi ⇒ chờ CFO lên kế hoạch. */
   const isNoPlan = (p: Payable) => remFxOf(p) > 0 && !openPlansOf(p).length && unplannedOf(p) > 0;
+  /** Đến hạn hôm nay: còn nợ, Hạn thanh toán = hôm nay. */
+  const isToday = (p: Payable) => remFxOf(p) > 0 && p.dueDate === today;
   const isWeek = (p: Payable) => remFxOf(p) > 0 && !!p.dueDate && p.dueDate >= today && p.dueDate <= addDays(today, 7);
   const base = useMemo(
     () =>
       items
         .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.bankAccount, p.bankName, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
-        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planned' ? openPlansOf(p).length > 0 : true))
+        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planned' ? openPlansOf(p).length > 0 : true))
         .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.requestDate.localeCompare(a.requestDate)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, needle, quick],
@@ -919,6 +921,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const tot = { vnd: sum(vndOf), paid: sum(paidVndOf), rem: sum(remVndOf) };
   const overdue = items.filter(isOverdue);
   const week = items.filter(isWeek);
+  const dueToday = items.filter(isToday);
   const unpaid = items.filter((p) => !p.payments.length);
   const cur = dlg?.k === 'pay' ? items.find((p) => p.id === dlg.id) : undefined;
   const curPl = dlg?.k === 'plan' ? items.find((p) => p.id === dlg.id) : undefined;
@@ -1030,6 +1033,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           {(
             [
               ['overdue', 'Quá hạn chưa trả đủ'],
+              ['today', `Đến hạn hôm nay (${dueToday.length})`],
               ['week', 'Đến hạn trong 7 ngày'],
               ['unpaid', `Chưa thanh toán đợt nào (${unpaid.length})`],
               ['noplan', `Chờ CFO lên kế hoạch (${noPlan.length})`],

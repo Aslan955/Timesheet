@@ -477,7 +477,7 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
   mk(2, { content: 'Thuê chuyên gia tư vấn triển khai giai đoạn 2', currency: 'SGD', amountFx: 8_400, dueDate: addDays(today, 4), plan: [[-3, 4_200], [4, 4_200]], pays: [[-3, 4_200, 'Chuyển khoản', 1]] });
   mk(3, { content: 'Thiết bị mạng lắp đặt tại khách hàng', amountFx: 126_000_000, dueDate: addDays(today, -20), plan: [[1, 60_000_000, 'Ưu tiên chi trước'], [20, 66_000_000]], note: 'Chờ bố trí nguồn' });
   mk(4, { content: 'Chi phí thuê ngoài kiểm thử (outsource)', amountFx: 75_000_000, dueDate: addDays(today, 2), plan: [[2, 75_000_000]] });
-  mk(5, { content: 'Phí tư vấn pháp lý hợp đồng', amountFx: 22_000_000, dueDate: addDays(today, 10), invoiceNo: '' });
+  mk(5, { content: 'Phí tư vấn pháp lý hợp đồng', amountFx: 22_000_000, dueDate: today, invoiceNo: '' });
   mk(6, { content: 'In ấn, truyền thông hội thảo', amountFx: 15_400_000, dueDate: addDays(today, -1), pays: [[-1, 10_000_000, 'Chuyển khoản'], [0, 5_400_000, 'Tiền mặt']] });
   mk(7, { content: 'Gia hạn chứng thư số và tên miền', currency: 'USD', amountFx: 1_850, dueDate: addDays(today, 15) });
   mk(8, { content: 'Mua máy trạm cho đội dự án', amountFx: 96_000_000, dueDate: addDays(today, -35), plan: [[-30, 40_000_000], [0, 56_000_000, 'Nhà cung cấp đồng ý giãn']], pays: [[-30, 40_000_000, 'Chuyển khoản', 1], [-1, 20_000_000, 'Chuyển khoản', 2]], note: 'Nhà cung cấp đồng ý giãn đợt 2' });
