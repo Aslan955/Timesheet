@@ -11,10 +11,30 @@
 import { useSyncExternalStore } from 'react';
 import type { BizProject } from './BusinessProjectContext';
 import { ProcRequest, getRequests } from '../components/process/requestStore';
+import { PROC_PEOPLE } from '../components/process/processStore';
 
 export const COMPANIES = ['AQT', 'SND', 'MT', 'A89', 'VTX', 'BDA'];
 export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV', 'HC'];
 export const PAY_METHODS = ['Chuyển khoản', 'Tiền mặt', 'Bù trừ công nợ', 'Thẻ tín dụng', 'Khác'];
+
+// ---- Đối tượng nhận tiền + tài khoản nhận ----
+export type PayeeType = 'employee' | 'external';
+export const PAYEE_TYPE_LABEL: Record<PayeeType, string> = { employee: 'Nhân viên công ty', external: 'Cá nhân / tổ chức bên ngoài công ty' };
+export const PAYEE_TYPE_SHORT: Record<PayeeType, string> = { employee: 'Nhân viên', external: 'Bên ngoài' };
+export const BANKS = ['Vietcombank', 'VietinBank', 'BIDV', 'Agribank', 'Techcombank', 'MB Bank', 'ACB', 'VPBank', 'TPBank', 'Sacombank', 'HDBank', 'VIB', 'SHB', 'OCB'];
+/** Nhân viên công ty (danh mục dùng chung — bản chính thức lấy từ hồ sơ nhân viên IMIS). */
+export const EMPLOYEES = PROC_PEOPLE;
+/** Tài khoản nhận tiền theo hồ sơ nhân viên — dữ liệu mẫu giả lập, không phải số thật. */
+export const empBankOf = (name: string): { account: string; bank: string } | undefined => {
+  const i = EMPLOYEES.indexOf(name.trim());
+  return i < 0 ? undefined : { account: `9999${String(10_000_000 + i * 731).padStart(8, '0')}`, bank: BANKS[(i * 5) % 8] };
+};
+/** Tự nhận biết đối tượng nhận tiền theo tên (dùng khi import / tự sinh). */
+export const payeeInfo = (name: string, account = '', bank = '') => {
+  const emp = empBankOf(name);
+  return { payeeType: (emp ? 'employee' : 'external') as PayeeType, bankAccount: account || emp?.account || '', bankName: bank || emp?.bank || '' };
+};
+export const bankText = (p: { bankAccount: string; bankName: string }) => [p.bankAccount, p.bankName].filter(Boolean).join(' · ');
 
 // ---- Người dùng ----
 export type ApRole = 'accountant' | 'cfo' | 'finance';
@@ -67,6 +87,11 @@ export interface Payable {
   dueDate: string; // H–J
   requester: string; // K
   payee: string; // L
+  /** Đối tượng nhận tiền: nhân viên công ty / cá nhân, tổ chức bên ngoài (thêm ngoài file mẫu). */
+  payeeType: PayeeType;
+  /** Số tài khoản – ngân hàng nhận tiền (thêm ngoài file mẫu). */
+  bankAccount: string;
+  bankName: string;
   division: string; // M
   projectCode: string; // N
   projectName: string; // O
@@ -211,6 +236,9 @@ const LABEL: Partial<Record<keyof Payable, string>> = {
   dueDate: 'Hạn thanh toán',
   requester: 'Người đề nghị',
   payee: 'Người nhận tiền',
+  payeeType: 'Đối tượng nhận tiền',
+  bankAccount: 'Số tài khoản',
+  bankName: 'Ngân hàng',
   division: 'Khối',
   projectCode: 'Mã dự án',
   content: 'Nội dung',
@@ -223,7 +251,10 @@ const LABEL: Partial<Record<keyof Payable, string>> = {
 const diff = (a: Payable, b: Payable) =>
   (Object.keys(LABEL) as (keyof Payable)[])
     .filter((k) => a[k] !== b[k])
-    .map((k) => `${LABEL[k]}: ${String(a[k] ?? '') || '—'} → ${String(b[k] ?? '') || '—'}`)
+    .map((k) => {
+      const v = (x: Payable) => (k === 'payeeType' ? PAYEE_TYPE_LABEL[x.payeeType] : String(x[k] ?? '')) || '—';
+      return `${LABEL[k]}: ${v(a)} → ${v(b)}`;
+    })
     .join('; ');
 
 // ==========================================================================
@@ -269,6 +300,7 @@ export const pendingFromRequests = (items: Payable[], projects: BizProject[], re
           dueDate: String(fieldOf(r, 'Hạn thanh toán') || ''),
           requester: Array.isArray(who) ? who.join(', ') : String(who || r.creator),
           payee: String(fieldOf(r, 'Tổ chức/Cá nhân nhận tiền') || ''),
+          ...payeeInfo(String(fieldOf(r, 'Tổ chức/Cá nhân nhận tiền') || ''), String(fieldOf(r, 'Số tài khoản') || ''), String(fieldOf(r, 'Ngân hàng') || '')),
           division: bp?.division || '',
           // Khoản không thuộc dự án trong Danh sách dự án (VD "NỘI BỘ · Chi phí chung") ⇒ để trống mã, giữ tên theo đề nghị
           projectCode: bp ? code : '',
@@ -315,7 +347,8 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
       docDate: x.docDate || addDays(req, 3),
       dueDate: x.dueDate || addDays(req, 30),
       requester: PEOPLE[k % PEOPLE.length],
-      payee: PAYEES[k % PAYEES.length],
+      payee: x.payee || PAYEES[k % PAYEES.length],
+      ...(x.payee ? payeeInfo(x.payee) : { payeeType: 'external' as const, bankAccount: `8888${String(20_000_000 + (k % PAYEES.length) * 977).padStart(8, '0')}`, bankName: BANKS[((k % PAYEES.length) * 3 + 1) % BANKS.length] }),
       division: p?.division || DIVISIONS[k % DIVISIONS.length],
       projectCode: p?.masterCode || '',
       projectName: p?.name || '',
@@ -345,7 +378,7 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
   mk(6, { content: 'In ấn, truyền thông hội thảo', amountFx: 15_400_000, dueDate: addDays(today, -1), pays: [[-1, 10_000_000, 'Chuyển khoản'], [0, 5_400_000, 'Tiền mặt']] });
   mk(7, { content: 'Gia hạn chứng thư số và tên miền', currency: 'USD', amountFx: 1_850, dueDate: addDays(today, 15) });
   mk(8, { content: 'Mua máy trạm cho đội dự án', amountFx: 96_000_000, dueDate: addDays(today, -35), pays: [[-30, 40_000_000, 'Chuyển khoản']], note: 'Nhà cung cấp đồng ý giãn đợt 2' });
-  mk(9, { content: 'Chi phí đi lại triển khai tại Đà Nẵng', amountFx: 18_600_000, dueDate: addDays(today, 6), invoiceNo: '' });
+  mk(9, { content: 'Hoàn ứng chi phí đi lại triển khai tại Đà Nẵng', payee: 'Đặng Quốc Huy', amountFx: 18_600_000, dueDate: addDays(today, 6), invoiceNo: '' });
   set((s) => ({ ...s, seeded: true, items: [...items, ...s.items] }));
   syncFromRequests(projects, refRate);
 };

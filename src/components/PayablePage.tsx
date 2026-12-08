@@ -14,11 +14,11 @@ import { AlertCircle, CalendarClock, CheckCircle2, Download, FileInput, FileText
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { useReceivables } from '../business/ReceivableContext';
 import {
-  AP_ROLE_LABEL, AP_USERS, ApPayment, COMPANIES, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
+  AP_ROLE_LABEL, AP_USERS, ApPayment, BANKS, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, payeeInfo, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
   pendingFromRequests, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, syncFromRequests, todayIso, useApUser, usePayables, vndOf,
 } from '../business/payableStore';
 import { useRequests } from './process/requestStore';
-import { PROC_PEOPLE } from './process/processStore';
+import { PROC_PEOPLE, personLabel } from './process/processStore';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
@@ -101,7 +101,11 @@ const InfoLine: React.FC<{ p: Payable }> = ({ p }) => (
   <div className="grid grid-cols-2 gap-x-4 gap-y-1 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2 text-[12px]">
     <span className="text-slate-500">ID · Người nhận tiền</span>
     <span className="font-semibold">
-      {p.reqCode} · {p.payee || '—'}
+      {p.reqCode} · {p.payee || '—'} <span className="font-normal text-slate-500">({PAYEE_TYPE_SHORT[p.payeeType]})</span>
+    </span>
+    <span className="text-slate-500">Số tài khoản · Ngân hàng</span>
+    <span className={`font-semibold ${p.bankAccount ? 'font-mono' : 'text-amber-700'}`} data-testid="info-bank">
+      {bankText(p) || 'Chưa có tài khoản nhận'}
     </span>
     <span className="text-slate-500">Nội dung</span>
     <span className="font-semibold truncate" title={p.content}>
@@ -141,32 +145,32 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; onClose: () => void; fla
     if (pay) apActions.editPayment(user, p.id, pay.id, x, reason.trim());
     else apActions.pay(user, p.id, x);
     const remAfter = Math.max(0, Math.round((max - a!) * 100) / 100);
-    flash(pay ? `Đã sửa đợt trả tiền ${p.reqCode}` : remAfter ? `Đã trả ${fx(a!, p.currency)} ${p.currency} — còn phải trả ${fx(remAfter, p.currency)} ${p.currency}` : `Đã trả đủ ${p.reqCode}`);
+    flash(pay ? `Đã sửa đợt chi tiền ${p.reqCode}` : remAfter ? `Đã chi ${fx(a!, p.currency)} ${p.currency} — còn phải chi ${fx(remAfter, p.currency)} ${p.currency}` : `Đã trả đủ ${p.reqCode}`);
     onClose();
   };
   return (
     <Modal
-      title={`${pay ? 'Sửa đợt trả tiền' : 'Trả tiền'} — ${p.reqCode}`}
+      title={`${pay ? 'Sửa đợt chi tiền' : 'Chi tiền'} — ${p.reqCode}`}
       icon={HandCoins}
       onClose={onClose}
       footer={
         <>
           <Btn onClick={onClose}>Huỷ</Btn>
           <Btn variant="success" icon={pay ? Save : HandCoins} onClick={ok} disabled={!!err} data-testid="pay-ok">
-            {pay ? 'Lưu đợt trả tiền' : 'Xác nhận trả tiền'}
+            {pay ? 'Lưu đợt chi tiền' : 'Xác nhận chi tiền'}
           </Btn>
         </>
       }
     >
       <InfoLine p={p} />
-      <FormRow label={`Số tiền cần trả (${p.currency})`} required hint={`Còn phải trả ${fx(max, p.currency)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(max * p.rate)} VNĐ theo tỷ giá ${fx(p.rate)})` : ''}. Trả một phần thì nhập số nhỏ hơn.`}>
+      <FormRow label={`Số tiền chi (${p.currency})`} required hint={`Còn phải chi ${fx(max, p.currency)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(max * p.rate)} VNĐ theo tỷ giá ${fx(p.rate)})` : ''}. Chi một phần thì nhập số nhỏ hơn.`}>
         <span className="flex h-8 items-stretch rounded-[3px] border border-slate-300 overflow-hidden bg-white focus-within:border-[#1f5fa8]">
           <input value={amt} onChange={(e) => setAmt(e.target.value)} onBlur={() => a != null && setAmt(fx(a, p.currency))} className="min-w-0 flex-1 px-2 text-right text-[13px] tabular-nums outline-none" data-testid="pay-amount" />
           <span className="flex w-[70px] items-center justify-center border-l border-slate-300 bg-slate-50 text-[12px] font-semibold text-slate-500">{p.currency}</span>
         </span>
         <span className="flex flex-wrap gap-1 mt-1">
           {[
-            ['Trả hết', max],
+            ['Chi hết', max],
             ['50%', Math.round(max * 50) / 100],
             ['30%', Math.round(max * 30) / 100],
           ].map(([l, v]) => (
@@ -176,7 +180,7 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; onClose: () => void; fla
           ))}
         </span>
       </FormRow>
-      <FormRow label="Ngày trả tiền (ngày thanh toán thực tế)" required hint="Ngày CFO chi tiền (cột Y–AA). Sửa lại được nhiều lần, mỗi lần sửa đều lưu lịch sử.">
+      <FormRow label="Ngày chi tiền (ngày thanh toán thực tế)" required hint="Ngày CFO chi tiền (cột Y–AA). Sửa lại được nhiều lần, mỗi lần sửa đều lưu lịch sử.">
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={erp.inputFull} data-testid="pay-date" />
       </FormRow>
       <FormRow label="Hình thức" required>
@@ -323,7 +327,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const base = useMemo(
     () =>
       items
-        .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
+        .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.bankAccount, p.bankName, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
         .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : true))
         .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.requestDate.localeCompare(a.requestDate)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -373,10 +377,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     ];
     ws['!cols'] = [12, 5, 5, 6, 5, 5, 6, 5, 5, 6, 18, 28, 7, 10, 28, 36, 12, 7, 14, 9, 16, 14, 16, 7, 5, 5, 6, 14, 30].map((w) => ({ wch: w }));
     const pays = XLSX.utils.aoa_to_sheet([
-      ['ID', 'Người nhận tiền', 'Nội dung', 'Đợt', 'Ngày thanh toán thực tế', 'Số tiền nguyên tệ', 'Loại tiền', 'Quy đổi VNĐ', 'Hình thức', 'Ghi chú', 'Người ghi nhận'],
-      ...rows.flatMap((p) => [...p.payments].sort((a, b) => a.date.localeCompare(b.date)).map((x, i) => [p.reqCode, p.payee, p.content, i + 1, dmy(x.date), x.amountFx, p.currency, Math.round(x.amountFx * p.rate), x.method, x.note || '', x.by])),
+      ['ID', 'Người nhận tiền', 'Đối tượng nhận tiền', 'Số tài khoản', 'Ngân hàng', 'Nội dung', 'Đợt', 'Ngày thanh toán thực tế', 'Số tiền nguyên tệ', 'Loại tiền', 'Quy đổi VNĐ', 'Hình thức', 'Ghi chú', 'Người ghi nhận'],
+      ...rows.flatMap((p) => [...p.payments].sort((a, b) => a.date.localeCompare(b.date)).map((x, i) => [p.reqCode, p.payee, PAYEE_TYPE_LABEL[p.payeeType], p.bankAccount, p.bankName, p.content, i + 1, dmy(x.date), x.amountFx, p.currency, Math.round(x.amountFx * p.rate), x.method, x.note || '', x.by])),
     ]);
-    pays['!cols'] = [12, 28, 36, 5, 14, 14, 8, 14, 14, 30, 16].map((w) => ({ wch: w }));
+    pays['!cols'] = [12, 28, 30, 16, 14, 36, 5, 14, 14, 8, 14, 14, 30, 16].map((w) => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Phải trả');
     XLSX.utils.book_append_sheet(wb, pays, 'Các đợt thanh toán');
@@ -411,14 +415,14 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             </Btn>
             {canEditLine(user) && (
               <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="ap-create">
-                Tạo công nợ phải trả
+                Tạo khoản chi
               </Btn>
             )}
           </>
         }
       />
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <KpiBox label="Tổng phải trả (quy đổi VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
+        <KpiBox label="Tổng khoản chi (quy đổi VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
         <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các đợt CFO đã chi" />
         <KpiBox label="Còn phải thanh toán" value={fmt(tot.rem)} valueText={fmt(tot.rem)} tone={tot.rem ? 'bad' : 'good'} sub="= (Số tiền nguyên tệ − Đã TT) × Tỷ giá" />
         <KpiBox
@@ -440,7 +444,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       </div>
 
       <Panel
-        title="Tổng hợp công nợ phải trả"
+        title="Tổng hợp khoản chi"
         icon={Wallet}
         noPad
         footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt (nguyên tệ) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng (Ngày thanh toán thực tế, Hình thức) do CFO điền — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
@@ -468,20 +472,20 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           <UserCog size={13} className="shrink-0" />
           {role === 'accountant' ? (
             <span>
-              <b>Kế toán</b>: tạo, sửa, xoá, import dòng công nợ (cột A–X) và ghi chú. Nút <b>Trả tiền</b> chỉ CFO bấm được.
+              <b>Kế toán</b>: tạo, sửa, xoá, import dòng công nợ (cột A–X) và ghi chú. Nút <b>Chi tiền</b> chỉ CFO bấm được.
             </span>
           ) : role === 'cfo' ? (
             <span>
-              <b>CFO</b>: bấm <b>Trả tiền</b> để nhập số tiền cần trả, ngày, hình thức của từng đợt (điền là chi luôn, cộng ngay vào Số tiền đã thanh toán); bấm biểu tượng bút cạnh ngày ở cột Ngày thanh toán thực tế (hoặc "Sửa ngày" trong chi tiết) để sửa ngày, sửa được nhiều lần, có lưu lịch sử. Thông tin A–X chỉ xem.
+              <b>CFO</b>: bấm <b>Chi tiền</b> để nhập số tiền chi, ngày, hình thức của từng đợt (điền là chi luôn, cộng ngay vào Số tiền đã thanh toán); bấm biểu tượng bút cạnh ngày ở cột Ngày thanh toán thực tế (hoặc "Sửa ngày" trong chi tiết) để sửa ngày, sửa được nhiều lần, có lưu lịch sử. Thông tin A–X chỉ xem.
             </span>
           ) : (
             <span>
-              <b>{user}</b> (nhóm Tài chính): xem toàn bộ và nhập <b>Ghi chú</b> trong chi tiết từng dòng. Nút <b>Trả tiền</b> chỉ CFO bấm được.
+              <b>{user}</b> (nhóm Tài chính): xem toàn bộ và nhập <b>Ghi chú</b> trong chi tiết từng dòng. Nút <b>Chi tiền</b> chỉ CFO bấm được.
             </span>
           )}
           {role !== 'cfo' && (
             <button type="button" className="ml-auto h-6 px-2 rounded-[3px] border border-indigo-300 bg-white text-indigo-800 font-semibold hover:bg-indigo-100" onClick={() => setApUser('CFO')} data-testid="ap-as-cfo">
-              Thử với tư cách CFO để trả tiền
+              Thử với tư cách CFO để chi tiền
             </button>
           )}
         </div>
@@ -489,7 +493,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-sky-50/70 text-[11.5px] text-sky-900" data-testid="ap-req-info">
             <FileInput size={13} className="shrink-0" />
             <span>
-              Đề nghị thanh toán (QT-003) đã duyệt ở phân hệ Quy trình tự sinh dòng công nợ phải trả (mỗi dòng bảng chi tiết = 1 dòng): đang có <b>{items.filter((p) => p.source === 'request').length}</b> dòng
+              Đề nghị thanh toán (QT-003) đã duyệt ở phân hệ Quy trình tự sinh khoản chi (mỗi dòng bảng chi tiết = 1 dòng): đang có <b>{items.filter((p) => p.source === 'request').length}</b> dòng
               {pending.length > 0 && (
                 <>
                   , <b className="text-sky-800">{pending.length}</b> dòng mới chờ lấy về
@@ -554,7 +558,13 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(p.docDate)}</td>
                     <td className={`${erp.td} text-center whitespace-nowrap font-semibold`}>{dmy(p.dueDate)}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>{p.requester}</td>
-                    <td className={`${erp.td} min-w-[170px]`}>{p.payee}</td>
+                    <td className={`${erp.td} min-w-[170px]`}>
+                      {p.payee}
+                      <span className="block text-[11px] text-slate-500 leading-tight mt-0.5">
+                        {PAYEE_TYPE_SHORT[p.payeeType]}
+                        {p.bankAccount ? <> · <span className="font-mono">{p.bankAccount}</span> · {p.bankName}</> : ' · chưa có tài khoản'}
+                      </span>
+                    </td>
                     <td className={`${erp.td} text-center font-semibold`}>{p.division}</td>
                     <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{p.projectCode}</td>
                     <td className={`${erp.td} min-w-[160px]`}>{p.projectName}</td>
@@ -588,11 +598,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                           icon={HandCoins}
                           className="h-6 !px-2 text-[11.5px]"
                           disabled={!rem || !canPay(user)}
-                          title={!rem ? 'Đã trả đủ' : canPay(user) ? `Trả tiền — còn phải trả ${fx(rem, p.currency)} ${p.currency}` : 'Chỉ CFO được trả tiền — chọn CFO ở ô "Đang dùng với tư cách"'}
+                          title={!rem ? 'Đã trả đủ' : canPay(user) ? `Chi tiền — còn phải chi ${fx(rem, p.currency)} ${p.currency}` : 'Chỉ CFO được chi tiền — chọn CFO ở ô "Đang dùng với tư cách"'}
                           onClick={() => setDlg({ k: 'pay', id: p.id })}
                           data-testid={`pay-${p.reqCode}`}
                         >
-                          Trả tiền
+                          Chi tiền
                         </Btn>
                         {!canPay(user) && (
                           <Btn icon={canEditLine(user) ? Pencil : FileText} className="h-6 !px-2 text-[11.5px]" onClick={() => onOpen(p.id)}>
@@ -607,7 +617,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               {!rows.length && (
                 <tr>
                   <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                    Không có khoản công nợ phải trả nào phù hợp.
+                    Không có khoản chi nào phù hợp.
                   </td>
                 </tr>
               )}
@@ -641,11 +651,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
 // ==========================================================================
 // Màn 2 — Tạo / Chi tiết
 // ==========================================================================
-type Draft = { reqCode: string; requestDate: string; docDate: string; dueDate: string; requester: string; payee: string; division: string; projectCode: string; content: string; invoiceNo: string; currency: string; amountFx: string; rate: string; company: string; note: string };
+type Draft = { reqCode: string; requestDate: string; docDate: string; dueDate: string; requester: string; payee: string; payeeType: PayeeType; bankAccount: string; bankName: string; division: string; projectCode: string; content: string; invoiceNo: string; currency: string; amountFx: string; rate: string; company: string; note: string };
 const toDraft = (p: Payable | undefined, code: string): Draft =>
   p
-    ? { reqCode: p.reqCode, requestDate: p.requestDate, docDate: p.docDate, dueDate: p.dueDate, requester: p.requester, payee: p.payee, division: p.division, projectCode: p.projectCode, content: p.content, invoiceNo: p.invoiceNo, currency: p.currency, amountFx: fx(p.amountFx, p.currency), rate: fx(p.rate), company: p.company, note: p.note }
-    : { reqCode: code, requestDate: todayIso(), docDate: todayIso(), dueDate: addDays(todayIso(), 30), requester: '', payee: '', division: '', projectCode: '', content: '', invoiceNo: '', currency: 'VND', amountFx: '', rate: '1', company: 'AQT', note: '' };
+    ? { reqCode: p.reqCode, requestDate: p.requestDate, docDate: p.docDate, dueDate: p.dueDate, requester: p.requester, payee: p.payee, payeeType: p.payeeType, bankAccount: p.bankAccount, bankName: p.bankName, division: p.division, projectCode: p.projectCode, content: p.content, invoiceNo: p.invoiceNo, currency: p.currency, amountFx: fx(p.amountFx, p.currency), rate: fx(p.rate), company: p.company, note: p.note }
+    : { reqCode: code, requestDate: todayIso(), docDate: todayIso(), dueDate: addDays(todayIso(), 30), requester: '', payee: '', payeeType: 'external', bankAccount: '', bankName: '', division: '', projectCode: '', content: '', invoiceNo: '', currency: 'VND', amountFx: '', rate: '1', company: 'AQT', note: '' };
 
 const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
   const { items } = usePayables();
@@ -673,7 +683,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     requestDate: !f.requestDate ? 'Nhập ngày đề nghị.' : '',
     docDate: f.docDate && f.requestDate && f.docDate < f.requestDate ? 'Ngày hoàn thiện hồ sơ không được trước ngày đề nghị.' : '',
     dueDate: !f.dueDate ? 'Nhập hạn thanh toán.' : '',
-    payee: !f.payee.trim() ? 'Nhập người nhận tiền.' : '',
+    payee: f.payeeType === 'employee' ? (!f.payee ? 'Chọn nhân viên nhận tiền.' : !EMPLOYEES.includes(f.payee) ? 'Chọn nhân viên trong danh sách.' : '') : !f.payee.trim() ? 'Nhập tên cá nhân / tổ chức nhận tiền.' : '',
+    bankAccount: f.bankAccount.trim() && !/^\d{6,20}$/.test(f.bankAccount.replace(/\s/g, '')) ? 'Số tài khoản chỉ gồm chữ số (6–20 số).' : f.bankAccount.trim() && !f.bankName.trim() ? 'Nhập ngân hàng của tài khoản.' : '',
     projectCode: f.projectCode.trim() && !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án.' : '',
     division: !(proj?.division || f.division) ? 'Chọn khối.' : '',
     content: !f.content.trim() ? 'Nhập nội dung.' : '',
@@ -696,6 +707,9 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       dueDate: f.dueDate,
       requester: f.requester.trim(),
       payee: f.payee.trim(),
+      payeeType: f.payeeType,
+      bankAccount: f.bankAccount.replace(/\s/g, ''),
+      bankName: f.bankName.trim(),
       division: proj?.division || f.division,
       projectCode: proj?.code || '',
       projectName: proj?.name || '',
@@ -720,10 +734,10 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   return (
     <>
       <ErpTitleBar
-        crumbs={[...CRUMBS, p ? p.reqCode : 'Tạo công nợ phải trả']}
-        title={p ? `Chi tiết công nợ phải trả — ${p.reqCode}` : 'Tạo công nợ phải trả'}
+        crumbs={[...CRUMBS, p ? p.reqCode : 'Tạo khoản chi']}
+        title={p ? `Chi tiết khoản chi — ${p.reqCode}` : 'Tạo khoản chi'}
         onBack={onBack}
-        backLabel="Tổng hợp công nợ phải trả"
+        backLabel="Tổng hợp khoản chi"
         backVariant="primary"
         actions={<UserSelect />}
       />
@@ -737,13 +751,13 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
         </div>
       )}
       <Panel
-        title={p ? 'Thông tin công nợ phải trả (cột A–X — Kế toán nhập)' : 'Thông tin khoản phải trả'}
+        title={p ? 'Thông tin khoản chi (cột A–X — Kế toán nhập)' : 'Thông tin khoản chi'}
         icon={FileText}
         actions={
           p && (
             <>
-              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remFxOf(p) || !canPay(user)} title={!remFxOf(p) ? 'Đã trả đủ' : canPay(user) ? 'Nhập số tiền cần trả' : 'Chỉ CFO được trả tiền — chọn CFO ở ô "Đang dùng với tư cách"'} onClick={() => setDlg({ k: 'pay' })} data-testid="detail-pay">
-                Trả tiền
+              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remFxOf(p) || !canPay(user)} title={!remFxOf(p) ? 'Đã trả đủ' : canPay(user) ? 'Nhập số tiền chi' : 'Chỉ CFO được chi tiền — chọn CFO ở ô "Đang dùng với tư cách"'} onClick={() => setDlg({ k: 'pay' })} data-testid="detail-pay">
+                Chi tiền
               </Btn>
               {editor && !editing && (
                 <Btn icon={Pencil} className="h-7" onClick={() => (setF(toDraft(p, p.reqCode)), setTouched(false), setEditing(true))} data-testid="ap-edit">
@@ -806,8 +820,54 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               ))}
             </datalist>
           </FormRow>
-          <FormRow label="Người nhận tiền" required error={show('payee')}>
-            <input value={f.payee} disabled={ro} onChange={(e) => set({ payee: e.target.value })} placeholder="Tổ chức / cá nhân nhận tiền" className={inp('payee')} data-testid="f-payee" />
+          <FormRow label="Đối tượng nhận tiền" required>
+            <select
+              value={f.payeeType}
+              disabled={ro}
+              onChange={(e) => set({ payeeType: e.target.value as PayeeType, payee: '', bankAccount: '', bankName: '' })}
+              className={inp('payeeType')}
+              data-testid="f-payee-type"
+            >
+              {(['employee', 'external'] as PayeeType[]).map((t) => (
+                <option key={t} value={t}>
+                  {PAYEE_TYPE_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </FormRow>
+          <FormRow label="Người nhận tiền" required error={show('payee')} hint={f.payeeType === 'employee' && !ro ? 'Chọn nhân viên ⇒ tự lấy số tài khoản, ngân hàng theo hồ sơ nhân viên' : undefined}>
+            {f.payeeType === 'employee' ? (
+              <select
+                value={f.payee}
+                disabled={ro}
+                onChange={(e) => {
+                  const b = empBankOf(e.target.value);
+                  set({ payee: e.target.value, bankAccount: b?.account || '', bankName: b?.bank || '' });
+                }}
+                className={inp('payee')}
+                data-testid="f-payee"
+              >
+                <option value="">— Chọn nhân viên —</option>
+                {[...new Set([...EMPLOYEES, f.payee].filter(Boolean))].map((x) => (
+                  <option key={x} value={x}>
+                    {personLabel(x)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={f.payee} disabled={ro} onChange={(e) => set({ payee: e.target.value })} placeholder="Tên cá nhân / tổ chức bên ngoài công ty" className={inp('payee')} data-testid="f-payee" />
+            )}
+          </FormRow>
+          <FormRow label="Số tài khoản – Ngân hàng" error={show('bankAccount')} hint={f.payeeType === 'employee' && f.payee && !ro ? 'Theo hồ sơ nhân viên — sửa được nếu nhận vào tài khoản khác' : !ro ? 'Tài khoản nhận tiền để CFO chuyển khoản' : undefined}>
+            <div className="flex gap-2">
+              <input value={f.bankAccount} disabled={ro} onChange={(e) => set({ bankAccount: e.target.value })} inputMode="numeric" placeholder="Số tài khoản" className={inp('bankAccount', 'font-mono flex-[3] min-w-0')} data-testid="f-bank-account" />
+              <input list="ap-banks" value={f.bankName} disabled={ro} onChange={(e) => set({ bankName: e.target.value })} placeholder="Ngân hàng" className={`${erp.inputFull} flex-[2] min-w-0`} data-testid="f-bank-name" />
+              <datalist id="ap-banks">
+                {BANKS.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </div>
           </FormRow>
           <FormRow label="Mã dự án" error={show('projectCode')} hint="Bỏ trống nếu không thuộc dự án">
             <input list="ap-codes" value={f.projectCode} disabled={ro} onChange={(e) => set({ projectCode: e.target.value })} placeholder="VD 022.688" className={inp('projectCode', 'font-mono')} data-testid="f-code" />
@@ -876,8 +936,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             icon={HandCoins}
             noPad
             actions={
-              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remFxOf(p) || !canPay(user)} title={!remFxOf(p) ? 'Đã trả đủ' : canPay(user) ? 'Nhập số tiền cần trả' : 'Chỉ CFO được trả tiền — chọn CFO ở ô "Đang dùng với tư cách"'} onClick={() => setDlg({ k: 'pay' })} data-testid="add-pay">
-                Trả tiền
+              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remFxOf(p) || !canPay(user)} title={!remFxOf(p) ? 'Đã trả đủ' : canPay(user) ? 'Nhập số tiền chi' : 'Chỉ CFO được chi tiền — chọn CFO ở ô "Đang dùng với tư cách"'} onClick={() => setDlg({ k: 'pay' })} data-testid="add-pay">
+                Chi tiền
               </Btn>
             }
           >
@@ -931,7 +991,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 {!p.payments.length && (
                   <tr>
                     <td colSpan={10} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
-                      Chưa trả đợt nào. {canPay(user) ? 'Bấm "Trả tiền" và nhập số tiền cần trả khi có nguồn.' : 'CFO bấm "Trả tiền" khi có nguồn thanh toán.'}
+                      Chưa trả đợt nào. {canPay(user) ? 'Bấm "Chi tiền" và nhập số tiền chi khi có nguồn.' : 'CFO bấm "Chi tiền" khi có nguồn thanh toán.'}
                     </td>
                   </tr>
                 )}
@@ -940,7 +1000,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             </div>
           </Panel>
           <Panel title="Ghi chú (nhóm Tài chính)" icon={MessageSquare}>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Ghi chú cho khoản phải trả — mọi người trong nhóm Tài chính nhập được" className={`${erp.inputFull} h-auto py-1.5`} data-testid="ap-note" />
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Ghi chú cho khoản chi — mọi người trong nhóm Tài chính nhập được" className={`${erp.inputFull} h-auto py-1.5`} data-testid="ap-note" />
             <div className="flex justify-between items-center mt-2 text-[11.5px] text-slate-500">
               <span>Đang nhập với tư cách {user}</span>
               <Btn variant="primary" icon={Save} className="h-7" disabled={note.trim() === p.note} onClick={() => (apActions.setNote(user, p.id, note.trim()), flash('Đã lưu ghi chú'))} data-testid="ap-note-save">
@@ -1003,7 +1063,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       )}
       {p && dlg?.k === 'delete' && (
         <Modal
-          title="Xoá công nợ phải trả"
+          title="Xoá khoản chi"
           icon={Trash2}
           onClose={() => setDlg(null)}
           footer={
@@ -1117,6 +1177,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
             dueDate: due,
             requester: s(10),
             payee: s(11),
+            ...payeeInfo(s(11)),
             division: div,
             projectCode: code,
             projectName: bp?.name || s(14),
@@ -1147,14 +1208,14 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
   const good = rows?.filter((r) => r.rec) || [];
   return (
     <Modal
-      title="Import công nợ phải trả từ Excel"
+      title="Import khoản chi từ Excel"
       icon={Upload}
       width="max-w-4xl"
       onClose={onClose}
       footer={
         <>
           <Btn onClick={onClose}>Huỷ</Btn>
-          <Btn variant="primary" icon={Upload} disabled={!good.length} onClick={() => (apActions.addMany(good.map((r) => r.rec!)), flash(`Đã import ${good.length} dòng công nợ phải trả`), onClose())} data-testid="imp-ok">
+          <Btn variant="primary" icon={Upload} disabled={!good.length} onClick={() => (apActions.addMany(good.map((r) => r.rec!)), flash(`Đã import ${good.length} khoản chi`), onClose())} data-testid="imp-ok">
             Import {good.length} dòng hợp lệ
           </Btn>
         </>
