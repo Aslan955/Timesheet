@@ -652,23 +652,6 @@ const NextPlanCell: React.FC<{ p: Payable }> = ({ p }) => {
     </div>
   );
 };
-/** Ô "Chưa lên kế hoạch": số tiền CFO còn phải lên kế hoạch. */
-const UnplannedCell: React.FC<{ p: Payable; onPlan?: () => void }> = ({ p, onPlan }) => {
-  const un = unplannedOf(p);
-  if (remFxOf(p) <= 0) return <span className="text-slate-300">—</span>;
-  return (
-    <div className="min-w-[110px] leading-tight">
-      <div className={`tabular-nums font-semibold whitespace-nowrap ${un ? 'text-amber-700' : 'text-slate-400'}`}>{fx(un, p.currency)}</div>
-      {!p.plans.length && un > 0 && <div className="text-[11px] text-amber-700">Chờ CFO lên kế hoạch</div>}
-      {onPlan && un > 0 && (
-        <button type="button" className="inline-flex items-center gap-0.5 text-[11.5px] text-[#1f5fa8] font-semibold hover:underline" onClick={(e) => (e.stopPropagation(), onPlan())} data-testid={`plancell-${p.reqCode}`}>
-          <Plus size={11} /> Lên kế hoạch
-        </button>
-      )}
-    </div>
-  );
-};
-
 /** Popup "Sửa ngày thanh toán thực tế" (CFO): chỉ đổi ngày của 1 đợt, sửa được nhiều lần, mỗi lần lưu lịch sử + lý do. */
 const DateModal: React.FC<{ p: Payable; pay: ApPayment; onClose: () => void; flash: Flash }> = ({ p, pay, onClose, flash }) => {
   const user = useApUser();
@@ -766,7 +749,7 @@ const PaysCell: React.FC<{ p: Payable; part: 'date' | 'method'; onEditDate?: (pi
 // ==========================================================================
 type ColKey =
   | 'reqDate' | 'docDate' | 'due' | 'requester' | 'payee' | 'division' | 'code' | 'pname' | 'content' | 'invoice' | 'currency' | 'amount' | 'rate'
-  | 'vnd' | 'paid' | 'rem' | 'company' | 'nextPlan' | 'unplanned' | 'payDate' | 'method' | 'late' | 'note' | 'source' | 'state';
+  | 'vnd' | 'paid' | 'rem' | 'company' | 'nextPlan' | 'payDate' | 'method' | 'late' | 'note' | 'source' | 'state';
 const COL_GROUPS: { title: string; cols: [ColKey, string][] }[] = [
   {
     title: 'Thông tin khoản chi (cột A–X)',
@@ -776,12 +759,12 @@ const COL_GROUPS: { title: string; cols: [ColKey, string][] }[] = [
       ['amount', 'Số tiền nguyên tệ'], ['rate', 'Tỷ giá'], ['vnd', 'Quy đổi thành tiền VNĐ'], ['paid', 'Số tiền đã thanh toán'], ['rem', 'Còn phải thanh toán'], ['company', 'Công ty'],
     ],
   },
-  { title: 'Kế hoạch chi (CFO)', cols: [['nextPlan', 'Kế hoạch chi lần tới'], ['unplanned', 'Chưa lên kế hoạch']] },
+  { title: 'Kế hoạch chi (CFO)', cols: [['nextPlan', 'Kế hoạch chi']] },
   { title: 'Đã chi (cột Y–AB) và khác', cols: [['payDate', 'Ngày thanh toán thực tế'], ['method', 'Hình thức'], ['late', 'Quá hạn'], ['note', 'Ghi chú'], ['source', 'Nguồn'], ['state', 'Trạng thái']] },
 ];
 const ALL_COLS = COL_GROUPS.flatMap((g) => g.cols.map(([k]) => k));
 /** Phễu lọc gắn với cột — ẩn cột thì bỏ luôn lọc của cột đó. */
-const COL_FILTER: Partial<Record<ColKey, string>> = { due: 'due', requester: 'requester', payee: 'payee', division: 'division', code: 'code', currency: 'currency', company: 'company', nextPlan: 'nextPlan', unplanned: 'unplanned', method: 'method', source: 'source', state: 'state' };
+const COL_FILTER: Partial<Record<ColKey, string>> = { due: 'due', requester: 'requester', payee: 'payee', division: 'division', code: 'code', currency: 'currency', company: 'company', nextPlan: 'nextPlan', method: 'method', source: 'source', state: 'state' };
 const COLS_KEY = 'imis.payable.hiddenCols';
 const loadHidden = (): ColKey[] => {
   try {
@@ -876,12 +859,14 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const isNoPlan = (p: Payable) => remFxOf(p) > 0 && !openPlansOf(p).length && unplannedOf(p) > 0;
   /** Đến hạn hôm nay: còn nợ, Hạn thanh toán = hôm nay. */
   const isToday = (p: Payable) => remFxOf(p) > 0 && p.dueDate === today;
+  /** Có lần kế hoạch chi còn chờ chi, ngày dự kiến trong 7 ngày tới (từ hôm nay đến hôm nay + 7). */
+  const isPlanWeek = (p: Payable) => openPlansOf(p).some((pl) => pl.date >= today && pl.date <= addDays(today, 7));
   const isWeek = (p: Payable) => remFxOf(p) > 0 && !!p.dueDate && p.dueDate >= today && p.dueDate <= addDays(today, 7);
   const base = useMemo(
     () =>
       items
         .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.bankAccount, p.bankName, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
-        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planned' ? openPlansOf(p).length > 0 : true))
+        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planned' ? isPlanWeek(p) : true))
         .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.requestDate.localeCompare(a.requestDate)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, needle, quick],
@@ -889,7 +874,6 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const getters = useMemo(
     () => ({
       nextPlan: (p: Payable) => nextPlanKey(p),
-      unplanned: (p: Payable) => (remFxOf(p) <= 0 ? 'Đã trả đủ' : unplannedOf(p) > 0 ? 'Còn phải lên kế hoạch' : 'Đã lên kế hoạch đủ'),
       requester: (p: Payable) => p.requester,
       payee: (p: Payable) => p.payee,
       division: (p: Payable) => p.division,
@@ -903,7 +887,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     }),
     [],
   );
-  const LABEL: Record<string, string> = { nextPlan: 'Kế hoạch chi lần tới', unplanned: 'Chưa lên kế hoạch', requester: 'Người đề nghị', payee: 'Người nhận tiền', division: 'Khối', code: 'Mã dự án', currency: 'Loại tiền', company: 'Công ty', due: 'Hạn thanh toán', method: 'Hình thức', state: 'Trạng thái', source: 'Nguồn' };
+  const LABEL: Record<string, string> = { nextPlan: 'Kế hoạch chi', requester: 'Người đề nghị', payee: 'Người nhận tiền', division: 'Khối', code: 'Mã dự án', currency: 'Loại tiền', company: 'Công ty', due: 'Hạn thanh toán', method: 'Hình thức', state: 'Trạng thái', source: 'Nguồn' };
   const colF = useColumnFilters<Payable>(base, getters);
   const setHidden = (h: ColKey[]) => {
     // ẩn cột thì bỏ luôn lọc của cột đó
@@ -913,7 +897,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     setHiddenState(h);
     saveHidden(h);
   };
-  /** Cột trước "Quy đổi VNĐ" (gộp ô TỔNG) và cột sau "Chưa lên kế hoạch" (ô trống dòng TỔNG). */
+  /** Cột trước "Quy đổi VNĐ" (gộp ô TỔNG) và cột sau "Kế hoạch chi" (ô trống dòng TỔNG). */
   const LEAD: ColKey[] = ['reqDate', 'docDate', 'due', 'requester', 'payee', 'division', 'code', 'pname', 'content', 'invoice', 'currency', 'amount', 'rate'];
   const TAIL: ColKey[] = ['payDate', 'method', 'late', 'note', 'source', 'state'];
   const rows = colF.rows;
@@ -926,7 +910,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const cur = dlg?.k === 'pay' ? items.find((p) => p.id === dlg.id) : undefined;
   const curPl = dlg?.k === 'plan' ? items.find((p) => p.id === dlg.id) : undefined;
   const noPlan = items.filter(isNoPlan);
-  const planned = items.filter((p) => openPlansOf(p).length > 0);
+  const planned = items.filter(isPlanWeek);
   const curD = dlg?.k === 'date' ? items.find((p) => p.id === dlg.id) : undefined;
   const curPay = dlg?.k === 'date' ? curD?.payments.find((x) => x.id === dlg.pid) : undefined;
 
@@ -1023,7 +1007,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         title="Tổng hợp khoản chi"
         icon={Wallet}
         noPad
-        footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt (nguyên tệ) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi lần tới = lần kế hoạch sớm nhất còn chờ chi do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+        footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt (nguyên tệ) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi = lần kế hoạch tiếp theo (sớm nhất còn chờ chi) do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <span className="relative">
@@ -1037,7 +1021,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               ['week', 'Đến hạn trong 7 ngày'],
               ['unpaid', `Chưa thanh toán đợt nào (${unpaid.length})`],
               ['noplan', `Chờ CFO lên kế hoạch (${noPlan.length})`],
-              ['planned', `Có kế hoạch chờ chi (${planned.length})`],
+              ['planned', `Có kế hoạch chi trong 7 ngày tới (${planned.length})`],
             ] as const
           ).map(([k, l]) => (
             <label key={k} className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
@@ -1114,15 +1098,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                 {v('paid') && <th className={`${th} text-right`}>Số tiền đã thanh toán</th>}
                 {v('rem') && <th className={`${th} text-right`}>Còn phải thanh toán</th>}
                 {v('company') && thF('Công ty', 'company', 'text-center')}
-                {v('nextPlan') && thF('Kế hoạch chi lần tới', 'nextPlan', `text-left ${CFO_TH}`)}
-                {v('unplanned') && (
-                  <th className={`${th} text-right ${CFO_TH}`} title="Số tiền CFO còn phải lên kế hoạch">
-                    <span className="inline-flex items-center gap-1">
-                      Chưa lên kế hoạch
-                      {colF.funnel('unplanned', 'Chưa lên kế hoạch')}
-                    </span>
-                  </th>
-                )}
+                {v('nextPlan') && thF('Kế hoạch chi', 'nextPlan', `text-left ${CFO_TH}`)}
                 {v('payDate') && (
                   <th className={`${th} text-left ${CFO_TH}`} title="Ngày chi thực tế từng đợt — nhiều đợt / dòng">
                     Ngày thanh toán thực tế
@@ -1179,11 +1155,6 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     {v('nextPlan') && (
                       <td className={`${erp.td} bg-[#fffaf0]`} data-testid={`ap-next-${p.reqCode}`}>
                         <NextPlanCell p={p} />
-                      </td>
-                    )}
-                    {v('unplanned') && (
-                      <td className={`${erp.td} bg-[#fffaf0] text-right`} data-testid={`ap-unplanned-${p.reqCode}`}>
-                        <UnplannedCell p={p} onPlan={canPlan(user) ? () => setDlg({ k: 'plan', id: p.id }) : undefined} />
                       </td>
                     )}
                     {v('payDate') && (
@@ -1284,11 +1255,6 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   {v('nextPlan') && (
                     <td className={`${erp.td} ${erp.num}`} title="Còn phải chi theo kế hoạch lần tới (quy đổi VNĐ)">
                       {fmt(rows.reduce((t, p) => t + (nextPlanOf(p) ? planRemOf(p, nextPlanOf(p)!) * p.rate : 0), 0))}
-                    </td>
-                  )}
-                  {v('unplanned') && (
-                    <td className={`${erp.td} ${erp.num}`} title="Chưa lên kế hoạch (quy đổi VNĐ)">
-                      {fmt(rows.reduce((t, p) => t + (remFxOf(p) > 0 ? unplannedOf(p) * p.rate : 0), 0))}
                     </td>
                   )}
                   {TAIL.filter(v).length > 0 && <td colSpan={TAIL.filter(v).length} className={erp.td} />}
