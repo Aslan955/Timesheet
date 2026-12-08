@@ -1368,6 +1368,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     requestDate: !f.requestDate ? 'Nhập ngày đề nghị.' : '',
     docDate: f.docDate && f.requestDate && f.docDate < f.requestDate ? 'Ngày hoàn thiện hồ sơ không được trước ngày đề nghị.' : '',
     dueDate: !f.dueDate ? 'Nhập hạn thanh toán.' : '',
+    requester: !f.requester.trim() ? 'Nhập người đề nghị.' : '',
     payee: f.payeeType === 'employee' ? (!f.payee ? 'Chọn nhân viên nhận tiền.' : !EMPLOYEES.includes(f.payee) ? 'Chọn nhân viên trong danh sách.' : '') : !f.payee.trim() ? 'Nhập tên cá nhân / tổ chức nhận tiền.' : '',
     bankAccount: f.bankAccount.trim() && !/^\d{6,20}$/.test(f.bankAccount.replace(/\s/g, '')) ? 'Số tài khoản chỉ gồm chữ số (6–20 số).' : f.bankAccount.trim() && !f.bankName.trim() ? 'Nhập ngân hàng của tài khoản.' : '',
     projectCode: f.projectCode.trim() && !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án.' : '',
@@ -1497,8 +1498,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
           <FormRow label="Hạn thanh toán" required error={show('dueDate')}>
             <input type="date" value={f.dueDate} disabled={ro} onChange={(e) => set({ dueDate: e.target.value })} className={inp('dueDate')} data-testid="f-due" />
           </FormRow>
-          <FormRow label="Người đề nghị">
-            <input list="ap-people" value={f.requester} disabled={ro} onChange={(e) => set({ requester: e.target.value })} className={inp('requester')} data-testid="f-requester" />
+          <FormRow label="Người đề nghị" required error={show('requester')}>
+            <input list="ap-people" value={f.requester} disabled={ro} onChange={(e) => set({ requester: e.target.value })} placeholder="Chọn hoặc nhập tên người đề nghị" className={inp('requester')} data-testid="f-requester" />
             <datalist id="ap-people">
               {PROC_PEOPLE.map((x) => (
                 <option key={x} value={x} />
@@ -1947,6 +1948,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
         else if (id.length > 30 || id.split(/\s+/).length > 3) e.push('ID không hợp lệ (dòng ghi chú / hướng dẫn?)');
         else if (seen.has(id.toLowerCase())) e.push(`ID ${id} đã có trong danh sách`);
         if (!s(15)) e.push('Thiếu Nội dung');
+        if (!s(10)) e.push('Thiếu Người đề nghị');
         if (!s(11)) e.push('Thiếu Người nhận tiền');
         if (!Number.isFinite(amount) || amount <= 0) e.push('Số tiền nguyên tệ phải > 0');
         if (!currencies.some((c) => c.code === cur)) e.push(`Loại tiền ${cur} chưa có trong danh mục`);
