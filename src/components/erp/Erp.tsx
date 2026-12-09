@@ -7,7 +7,7 @@
  * góc bo nhỏ, không đổ bóng lớn; chữ 12–13px.
  */
 import React from 'react';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight } from 'lucide-react';
 
 // ==========================================================================
 // Class dùng chung
@@ -102,20 +102,47 @@ export const Panel: React.FC<{
   noPad?: boolean;
   className?: string;
   footer?: React.ReactNode;
-}> = ({ title, icon: Icon, actions, children, noPad, className = '', footer }) => (
-  <section className={`bg-white border border-slate-300 rounded-[4px] overflow-hidden min-w-0 ${className}`}>
-    <header className="flex flex-wrap items-center justify-between gap-2 px-3 min-h-9 py-1 bg-gradient-to-b from-[#f7f9fc] to-[#edf1f6] border-b border-slate-300">
-      <h2 className="text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f] flex items-center gap-1.5">
-        <span className="w-[3px] h-3.5 bg-[#1f5fa8] rounded-sm" />
-        {Icon && <Icon size={13} className="text-[#1f5fa8]" />}
-        {title}
-      </h2>
-      {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">{actions}</div>}
-    </header>
-    <div className={noPad ? '' : 'p-3'}>{children}</div>
-    {footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">{footer}</div>}
-  </section>
-);
+  /** Cho phép ẩn / hiện nội dung khối bằng nút ở góc phải tiêu đề. */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+}> = ({ title, icon: Icon, actions, children, noPad, className = '', footer, collapsible, defaultOpen = true }) => {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const shown = !collapsible || open;
+  return (
+    <section className={`bg-white border border-slate-300 rounded-[4px] overflow-hidden min-w-0 ${className}`}>
+      <header className={`flex flex-wrap items-center justify-between gap-2 px-3 min-h-9 py-1 bg-gradient-to-b from-[#f7f9fc] to-[#edf1f6] ${shown ? 'border-b border-slate-300' : ''}`}>
+        <h2
+          className={`text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f] flex items-center gap-1.5 ${collapsible ? 'cursor-pointer select-none' : ''}`}
+          onClick={collapsible ? () => setOpen(!open) : undefined}
+        >
+          <span className="w-[3px] h-3.5 bg-[#1f5fa8] rounded-sm" />
+          {Icon && <Icon size={13} className="text-[#1f5fa8]" />}
+          {title}
+        </h2>
+        {(actions || collapsible) && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            {shown && actions}
+            {collapsible && (
+              <button
+                type="button"
+                onClick={() => setOpen(!open)}
+                title={open ? 'Ẩn khối' : 'Hiện khối'}
+                aria-expanded={open}
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-[3px] border border-slate-300 bg-white text-[11.5px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                data-testid="panel-toggle"
+              >
+                {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                {open ? 'Ẩn' : 'Hiện'}
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+      {shown && <div className={noPad ? '' : 'p-3'}>{children}</div>}
+      {shown && footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">{footer}</div>}
+    </section>
+  );
+};
 
 // ==========================================================================
 // Nút

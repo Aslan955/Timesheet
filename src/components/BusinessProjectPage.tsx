@@ -139,6 +139,8 @@ import type { CloseExtraCost, CloseExtraKey } from '../business/BusinessProjectC
 type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
 import { BizMonthlyImportModal, fmtMonth } from './BizMonthlyImportModal';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
+import { useMgmtMm } from '../business/mgmtHours';
+import { lockedAllocOf } from '../business/mgmtAllocStore';
 import { AttachmentList, ContractModal } from './ContractModal';
 import { ProjectTracker } from './ProjectTracker';
 import { PakdForm, PakdHeaderActions } from './PakdForm';
@@ -1317,7 +1319,7 @@ const FIN_ROWS: FinRow[] = [
   { label: { plan: 'Chi dự kiến', actual: 'Chi thực tế' }, get: (r) => totalCost(r), labelCls: 'text-rose-800', drill: { kind: 'cost' } },
   { label: { plan: 'Chi cho dự án sản xuất (SX)', actual: 'Chi cho dự án sản xuất (SX)' }, get: (r) => r.costSx, labelCls: 'text-rose-700', sub: true, drill: { kind: 'cost', part: 'sx' } },
   { label: { plan: 'Chi cho dự án kinh doanh (KD)', actual: 'Chi cho dự án kinh doanh (KD)' }, get: (r) => r.costKd, labelCls: 'text-rose-700', sub: true, drill: { kind: 'cost', part: 'kd' } },
-  { label: { plan: 'Chi phí quản lý', actual: 'Chi phí quản lý' }, get: (r) => r.costMgmt || 0, labelCls: 'text-rose-700', sub: true, drill: { kind: 'cost', part: 'mgmt' }, only: 'actual' },
+  { label: { plan: 'CP quản lý phân bổ từ tập đoàn', actual: 'CP quản lý phân bổ từ tập đoàn' }, get: (r) => r.costMgmt || 0, labelCls: 'text-rose-700', sub: true, drill: { kind: 'cost', part: 'mgmt' }, only: 'actual' },
   { label: { plan: 'Chi phí chung', actual: 'Chi phí chung' }, get: (r) => r.costAlloc || 0, labelCls: 'text-rose-700', sub: true, drill: { kind: 'cost', part: 'alloc' }, only: 'actual' },
   { label: { plan: 'Khối lượng công việc (SP)', actual: 'Khối lượng công việc (SP)' }, get: (r) => r.workload, labelCls: 'text-indigo-800' },
 ];
@@ -1351,7 +1353,23 @@ const FinanceSection: React.FC<{
     setShowImport(true);
   }, [importRequest]);
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
-  const data = p[kind];
+  // Thực tế: CP quản lý = CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất, đến tháng chốt số) — thay sổ Chi phí quản lý, khớp Báo cáo hiệu quả dự án
+  const { st: mg, src: mmSrc, projects: all } = useMgmtMm();
+  const groupCut = useMemo(() => latestActualMonth(all), [all]);
+  const actualG = useMemo(() => {
+    const byMonth = new Map<string, BizMonthRow>(p.actual.map((r) => [r.month, { ...r, costMgmt: 0 }]));
+    Object.keys(mg.versions)
+      .filter((m) => m <= groupCut)
+      .forEach((m) => {
+        const v = lockedAllocOf(mg, mmSrc, p, m) ?? 0;
+        if (!v) return;
+        const r: BizMonthRow = byMonth.get(m) || { month: m, revenue: 0, cashIn: 0, costSx: 0, costKd: 0, workload: 0 };
+        byMonth.set(m, { ...r, costMgmt: v });
+      });
+    return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
+  }, [p, mg, mmSrc, groupCut]);
+  const pg = useMemo(() => ({ ...p, actual: actualG }), [p, actualG]);
+  const data = kind === 'actual' ? actualG : p.plan;
   const info = kind === 'plan' ? p.planImport : p.actualImport;
   const text = KIND_TEXT[kind];
   const years = useMemo(() => Array.from(new Set(data.map((r) => r.month.slice(0, 4)))).sort(), [data]);
@@ -1363,7 +1381,7 @@ const FinanceSection: React.FC<{
 
   const canDrill = (fr: FinRow) => kind === 'actual' && !!fr.drill;
   const openDrill = (fr: FinRow, from: string, to: string, expected: number) =>
-    setDrill({ ...fr.drill!, projects: [p], from, to, title: `${p.masterCode} — ${p.name}`, expected });
+    setDrill({ ...fr.drill!, projects: [pg], from, to, title: `${p.masterCode} — ${p.name}`, expected });
 
   const reconcile = [
     { label: 'Doanh thu dự kiến', plan: sumRows(p.plan, 'revenue'), info: p.expectedRevenue, infoLabel: 'Doanh thu dự kiến' },
@@ -1517,7 +1535,7 @@ const FinanceSection: React.FC<{
             }}
           />
         )}
-        {drill && <LedgerDetailModal key="ledger-detail" {...drill} onClose={() => setDrill(null)} />}
+        {drill && <LedgerDetailModal key="ledger-detail" {...drill} mgmtFromGroup onClose={() => setDrill(null)} />}
       </AnimatePresence>
     </Panel>
   );

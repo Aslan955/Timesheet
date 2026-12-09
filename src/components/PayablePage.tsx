@@ -12,7 +12,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
-import { useReceivables } from '../business/ReceivableContext';
+import { CurrencyDef, currencyError, useReceivables } from '../business/ReceivableContext';
 import {
   AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByCode, empCodeOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
   payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
@@ -1310,6 +1310,74 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
 };
 
 // ==========================================================================
+// Popup "Thêm loại tiền tệ" (nút + cạnh ô Loại tiền) — dùng chung danh mục loại tiền với Công nợ phải thu
+// ==========================================================================
+const CurrencyModal: React.FC<{ user: string; onClose: () => void; onAdded: (c: CurrencyDef) => void; flash: Flash }> = ({ user, onClose, onAdded, flash }) => {
+  const { currencies, addCurrency } = useReceivables();
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [rate, setRate] = useState('');
+  const [touched, setTouched] = useState(false);
+  const refRate = rate.trim() ? parseNum(rate) : undefined;
+  const c = { code: code.trim().toUpperCase(), name, refRate: refRate === null ? NaN : refRate };
+  const err = currencyError(c, currencies);
+  const ok = () => {
+    setTouched(true);
+    if (err) return flash(err, 'error');
+    const def: CurrencyDef = { code: c.code, name: name.trim(), refRate: refRate ?? undefined };
+    addCurrency(def, user);
+    flash(`Đã thêm loại tiền ${def.code} — ${def.name}`);
+    onAdded(def);
+  };
+  return (
+    <Modal
+      title="Thêm loại tiền tệ"
+      icon={Plus}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="primary" icon={Save} onClick={ok} data-testid="cur-ok">
+            Thêm vào danh mục
+          </Btn>
+        </>
+      }
+    >
+      <FormRow label="Mã loại tiền" required hint="3 chữ cái theo ISO 4217, VD: AUD, KRW, CNY">
+        <input value={code} maxLength={3} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
+      </FormRow>
+      <FormRow label="Tên loại tiền" required>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Đô la Úc" className={erp.inputFull} data-testid="cur-name" />
+      </FormRow>
+      <FormRow label="Tỷ giá tham khảo" hint={`VNĐ / 1 ${c.code || 'đơn vị'} — điền sẵn khi chọn loại tiền, sửa được trên từng khoản chi`}>
+        <input value={rate} onChange={(e) => setRate(e.target.value)} onBlur={() => refRate != null && setRate(fmt(refRate))} placeholder="Không bắt buộc" className={`${erp.inputFull} text-right tabular-nums`} data-testid="cur-rate" />
+      </FormRow>
+      {touched && err && (
+        <p className="flex items-center gap-1 text-rose-600 font-semibold text-[12px]">
+          <AlertCircle size={13} /> {err}
+        </p>
+      )}
+      <div>
+        <p className="text-[11.5px] text-slate-500 mb-1">Danh mục hiện có ({currencies.length}) — dùng chung với Công nợ phải thu</p>
+        <div className="max-h-[150px] overflow-auto border border-slate-200 rounded-[3px]">
+          <table className={erp.table}>
+            <tbody>
+              {currencies.map((x) => (
+                <tr key={x.code} className={erp.tr}>
+                  <td className={`${erp.td} border-l-0 border-t-0 font-mono font-semibold w-16`}>{x.code}</td>
+                  <td className={`${erp.td} border-t-0`}>{x.name}</td>
+                  <td className={`${erp.td} border-t-0 border-r-0 ${erp.num} text-slate-500`}>{x.refRate ? fmt(x.refRate) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+// ==========================================================================
 // Màn 2 — Tạo / Chi tiết
 // ==========================================================================
 type Draft = { reqCode: string; requestDate: string; docDate: string; dueDate: string; requester: string; payee: string; payeeType: PayeeType; bankAccount: string; bankName: string; division: string; projectCode: string; content: string; invoiceNo: string; currency: string; amountFx: string; rate: string; company: string; note: string };
@@ -1329,7 +1397,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   const [f, setF] = useState<Draft>(() => toDraft(p, nextCode(items)));
   const [touched, setTouched] = useState(false);
   const [dlg, setDlg] = useState<
-    { k: 'pay'; pay?: ApPayment; planId?: string } | { k: 'plan'; plan?: ApPlan } | { k: 'delplan'; plan: ApPlan } | { k: 'date'; pay: ApPayment } | { k: 'delpay'; pay: ApPayment } | { k: 'delete' } | null
+    { k: 'pay'; pay?: ApPayment; planId?: string } | { k: 'plan'; plan?: ApPlan } | { k: 'delplan'; plan: ApPlan } | { k: 'date'; pay: ApPayment } | { k: 'delpay'; pay: ApPayment } | { k: 'delete' } | { k: 'currency' } | null
   >(null);
   const [note, setNote] = useState(p?.note || '');
   const [delReason, setDelReason] = useState('');
@@ -1569,13 +1637,26 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             <input value={f.invoiceNo} disabled={ro} onChange={(e) => set({ invoiceNo: e.target.value })} className={inp('invoiceNo', 'font-mono')} />
           </FormRow>
           <FormRow label="Loại tiền" required>
-            <select value={f.currency} disabled={ro} onChange={(e) => pickCurrency(e.target.value)} className={erp.inputFull} data-testid="f-currency">
-              {currencies.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
+            <span className="flex items-center gap-1.5">
+              <select value={f.currency} disabled={ro} onChange={(e) => pickCurrency(e.target.value)} className={erp.inputFull} data-testid="f-currency">
+                {currencies.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+              {!ro && (
+                <button
+                  type="button"
+                  onClick={() => setDlg({ k: 'currency' })}
+                  title="Thêm loại tiền tệ vào danh mục"
+                  className="shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-[3px] border border-[#184c88] bg-[#1f5fa8] text-white hover:bg-[#184c88]"
+                  data-testid="f-currency-add"
+                >
+                  <Plus size={15} />
+                </button>
+              )}
+            </span>
           </FormRow>
           <FormRow label="Số tiền nguyên tệ" required error={show('amountFx')}>
             <input value={f.amountFx} disabled={ro} onChange={(e) => set({ amountFx: e.target.value })} onBlur={() => amount != null && set({ amountFx: fx(amount, f.currency) })} className={inp('amountFx', 'text-right tabular-nums')} data-testid="f-amount" />
@@ -1796,6 +1877,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
         </div>
       )}
 
+      {dlg?.k === 'currency' && <CurrencyModal user={user} onClose={() => setDlg(null)} onAdded={(c) => (set({ currency: c.code, rate: c.refRate ? fx(c.refRate) : '' }), setDlg(null))} flash={flash} />}
       {p && dlg?.k === 'pay' && <PayModal p={p} pay={dlg.pay} planId={dlg.planId} onClose={() => setDlg(null)} flash={flash} />}
       {p && dlg?.k === 'plan' && (dlg.plan ? <PlanModal p={p} plan={dlg.plan} onClose={() => setDlg(null)} flash={flash} /> : <PlanAddModal p={p} onClose={() => setDlg(null)} flash={flash} />)}
       {p && dlg?.k === 'delplan' && (
@@ -1864,6 +1946,83 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       )}
     </>
   );
+};
+
+// ==========================================================================
+// File mẫu import (đúng mẫu "Phải trả": 2 dòng tiêu đề A–AC, ngày tách Ngày / Tháng / Năm)
+// ==========================================================================
+const AP_H1 = ['', 'Ngày đề nghị', '', '', 'Ngày hoàn thiện hồ sơ', '', '', 'Hạn thanh toán', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Ngày thanh toán thực tế', '', '', '', ''];
+const AP_H2 = ['ID', 'Ngày', 'Tháng', 'Năm', 'Ngày', 'Tháng', 'Năm', 'Ngày', 'Tháng', 'Năm', 'Người đề nghị', 'Người nhận tiền', 'Khối', 'Mã dự án', 'Tên dự án', 'Nội dung', 'Số hóa đơn', 'Loại tiền', 'Số tiền nguyên tệ', 'Tỷ giá', 'Quy đổi thành tiền VNĐ', 'Số tiền đã thanh toán', 'Còn phải thanh toán', 'Công ty', 'Ngày', 'Tháng', 'Năm', 'Hình thức', 'Ghi chú'];
+const AP_MERGES = [
+  { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
+  { s: { r: 0, c: 4 }, e: { r: 0, c: 6 } },
+  { s: { r: 0, c: 7 }, e: { r: 0, c: 9 } },
+  { s: { r: 0, c: 24 }, e: { r: 0, c: 27 } },
+];
+const AP_COLS = [12, 5, 5, 6, 5, 5, 6, 5, 5, 6, 18, 28, 7, 10, 28, 36, 12, 7, 14, 9, 16, 14, 16, 7, 5, 5, 6, 14, 30].map((w) => ({ wch: w }));
+/** Tải file mẫu import: sheet "Phải trả" (tiêu đề + 3 dòng ví dụ giả lập) · "Hướng dẫn" · "Danh mục". */
+const downloadApTemplate = (projects: { masterCode: string; name: string; division: string }[], currencies: { code: string; name: string; refRate?: number }[]) => {
+  const t = todayIso();
+  const split = (d: string) => [Number(d.slice(8, 10)), Number(d.slice(5, 7)), Number(d.slice(0, 4))];
+  const p = projects.find((x) => x.masterCode) || { masterCode: '', name: '', division: 'G1' };
+  const usd = currencies.find((c) => c.code === 'USD')?.refRate || 25000;
+  const emp = EMPLOYEES[4] || EMPLOYEES[0];
+  const ex = [
+    // Bên ngoài, VND, chưa thanh toán
+    ['MAU-0001', ...split(addDays(t, -10)), ...split(addDays(t, -7)), ...split(addDays(t, 20)), EMPLOYEES[1], 'Công ty TNHH Dịch vụ Mẫu X', p.division, p.masterCode, p.name, 'Thuê máy chủ đám mây tháng 12', '0001234', 'VND', 45_000_000, 1, '', 0, '', 'AQT', '', '', '', '', 'Dòng ví dụ — xoá trước khi import'],
+    // Bên ngoài, ngoại tệ, đã thanh toán 1 phần
+    ['MAU-0002', ...split(addDays(t, -30)), ...split(addDays(t, -25)), ...split(addDays(t, -2)), EMPLOYEES[2], 'Đối tác tư vấn Mẫu Y (Singapore)', p.division, p.masterCode, p.name, 'Phí tư vấn triển khai giai đoạn 1', '', 'USD', 4_000, usd, '', 1_500, '', 'VTX', ...split(addDays(t, -5)), 'Chuyển khoản', 'Đã chi đợt 1 — dòng ví dụ'],
+    // Nhân viên công ty (ghi mã nhân viên), không thuộc dự án
+    ['MAU-0003', ...split(addDays(t, -3)), '', '', '', ...split(addDays(t, 7)), EMPLOYEES[0], empCodeOf(emp), 'HC', '', '', 'Hoàn ứng công tác phí', '', 'VND', 3_250_000, 1, '', 0, '', 'AQT', '', '', '', '', `Mã ${empCodeOf(emp)} = ${emp} — dòng ví dụ`],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet([AP_H1, AP_H2, ...ex]);
+  ws['!merges'] = AP_MERGES;
+  ws['!cols'] = AP_COLS;
+  const guide = XLSX.utils.aoa_to_sheet([
+    ['Cột', 'Tên cột', 'Bắt buộc', 'Cách nhập'],
+    ['A', 'ID', 'Có', 'Số đề nghị trên iMIS (VD DNTT-0012). Không trùng ID đã có trong danh sách.'],
+    ['B–D', 'Ngày đề nghị (Ngày / Tháng / Năm)', 'Có', 'Nhập số vào 3 cột. Thiếu Năm ⇒ lấy năm hiện tại.'],
+    ['E–G', 'Ngày hoàn thiện hồ sơ', 'Không', 'Như trên.'],
+    ['H–J', 'Hạn thanh toán', 'Có', 'Như trên.'],
+    ['K', 'Người đề nghị', 'Có', 'Họ tên người đề nghị.'],
+    ['L', 'Người nhận tiền', 'Có', 'Nhân viên công ty: ghi MÃ NHÂN VIÊN (VD NV1005) ⇒ tự lấy tên, số tài khoản, ngân hàng theo hồ sơ. Ghi tên ⇒ cá nhân / tổ chức bên ngoài.'],
+    ['M', 'Khối', 'Có (nếu không có mã dự án)', `Có Mã dự án ⇒ tự lấy theo dự án. Danh mục: ${DIVISIONS.join(', ')}.`],
+    ['N', 'Mã dự án', 'Không', 'Mã tổng trong Danh sách dự án (VD 022.688). Bỏ trống nếu không thuộc dự án.'],
+    ['O', 'Tên dự án', 'Không', 'Tự lấy theo Mã dự án; không có mã thì giữ tên ghi trong file.'],
+    ['P', 'Nội dung', 'Có', 'Nội dung khoản chi.'],
+    ['Q', 'Số hóa đơn', 'Không', ''],
+    ['R', 'Loại tiền', 'Có', `Mã loại tiền trong danh mục (${currencies.map((c) => c.code).join(', ')}). Trống ⇒ VND.`],
+    ['S', 'Số tiền nguyên tệ', 'Có', 'Số > 0.'],
+    ['T', 'Tỷ giá', 'Có với ngoại tệ', 'VND = 1. Ngoại tệ bỏ trống ⇒ lấy tỷ giá tham khảo (có cảnh báo).'],
+    ['U', 'Quy đổi thành tiền VNĐ', 'Không', 'Hệ thống tự tính = S × T (bỏ qua giá trị / công thức trong file).'],
+    ['V', 'Số tiền đã thanh toán', 'Không', 'Nguyên tệ. > 0 ⇒ ghi nhận 1 đợt đã chi theo cột Y–AB. Không lớn hơn cột S.'],
+    ['W', 'Còn phải thanh toán', 'Không', 'Hệ thống tự tính = (S − V) × T.'],
+    ['X', 'Công ty', 'Có', `Danh mục: ${COMPANIES.join(', ')}.`],
+    ['Y–AA', 'Ngày thanh toán thực tế', 'Khi có cột V', 'Ngày đã chi. Thiếu ⇒ lấy ngày import (có cảnh báo).'],
+    ['AB', 'Hình thức', 'Không', `Danh mục: ${PAY_METHODS.join(', ')}. Trống ⇒ Khác.`],
+    ['AC', 'Ghi chú', 'Không', 'Ghi chú của nhóm Tài chính.'],
+    [],
+    ['Lưu ý', '', '', 'Giữ nguyên 2 dòng tiêu đề (dòng 2 có ô A = "ID"). Sheet tên "Phải trả". 3 dòng MAU-000x là ví dụ — xoá trước khi import. Dữ liệu ví dụ là giả lập.'],
+  ]);
+  guide['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 22 }, { wch: 110 }];
+  const cat = XLSX.utils.aoa_to_sheet([
+    ['Khối', 'Công ty', 'Loại tiền', 'Tỷ giá tham khảo', 'Hình thức', 'Mã nhân viên', 'Họ tên nhân viên'],
+    ...Array.from({ length: Math.max(DIVISIONS.length, COMPANIES.length, currencies.length, PAY_METHODS.length, EMPLOYEES.length) }, (_, i) => [
+      DIVISIONS[i] || '',
+      COMPANIES[i] || '',
+      currencies[i] ? `${currencies[i].code} — ${currencies[i].name}` : '',
+      currencies[i] ? currencies[i].refRate || '' : '',
+      PAY_METHODS[i] || '',
+      EMPLOYEES[i] ? empCodeOf(EMPLOYEES[i]) : '',
+      EMPLOYEES[i] || '',
+    ]),
+  ]);
+  cat['!cols'] = [{ wch: 8 }, { wch: 9 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 13 }, { wch: 24 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Phải trả');
+  XLSX.utils.book_append_sheet(wb, guide, 'Hướng dẫn');
+  XLSX.utils.book_append_sheet(wb, cat, 'Danh mục');
+  XLSX.writeFile(wb, 'Mau-import-cong-no-phai-tra.xlsx');
 };
 
 // ==========================================================================
@@ -2014,6 +2173,13 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
         "Số tiền đã thanh toán" &gt; 0 ⇒ ghi nhận 1 đợt thanh toán theo Ngày thanh toán thực tế và Hình thức (Y–AB). Người nhận là nhân viên công ty thì ghi{' '}
         <b>mã nhân viên</b> (VD NV1005) ở cột "Người nhận tiền" — hệ thống tự lấy tên, số tài khoản, ngân hàng theo hồ sơ; ghi tên thì coi là cá nhân / tổ chức bên ngoài.
       </p>
+      <div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-dashed border-[#9fc0e6] bg-[#f3f8fe] px-3 py-2">
+        <FileText size={14} className="text-[#1f5fa8]" />
+        <span className="text-slate-600">Chưa có file? Tải file mẫu (sheet "Phải trả" kèm 3 dòng ví dụ, sheet "Hướng dẫn" từng cột, sheet "Danh mục").</span>
+        <Btn icon={Download} className="h-7 ml-auto" onClick={() => (downloadApTemplate(projects, currencies), flash('Đã tải file mẫu Mau-import-cong-no-phai-tra.xlsx'))} data-testid="imp-template">
+          Tải file mẫu
+        </Btn>
+      </div>
       <label className="flex items-center gap-2">
         <input type="file" accept=".xlsx,.xls" onChange={(e) => e.target.files?.[0] && analyse(e.target.files[0])} data-testid="imp-file" />
         {name && <span className="text-slate-500">{name}</span>}

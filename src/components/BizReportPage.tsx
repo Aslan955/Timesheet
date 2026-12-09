@@ -25,6 +25,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ClipboardList, FileUp, BarChart3, Building2, CheckCircle2, AlertTriangle, Eye, CircleDashed, FolderKanban, Filter, Table2, BookOpen, Check } from 'lucide-react';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { LedgerImportModal } from './LedgerImportModal';
+import { useFinFlows, withGroupCosts } from '../business/useFinFlows';
 import { BizProject, DIVISIONS, isProdChildCode, latestActualMonth, projectCodes, useBusinessProjects } from '../business/BusinessProjectContext';
 import {
   CostParts,
@@ -58,9 +59,9 @@ const fmtMonth = (m: string) => (m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : '—'
 const dmy = (iso: string) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—');
 const isMoney = (k: ChartMetric) => CHART_METRICS.find((m) => m.key === k)!.money;
 const val = (_k: ChartMetric, n: number) => Math.round(n).toLocaleString('en-US');
-/** Tooltip tách Chi phí thực tế = Chi thực tế import (SX + KD) + CP phân bổ khối + CP quản lý (Kế toán import theo dự án). */
+/** Tooltip tách Chi phí thực tế = Chi thực tế import (SX + KD) + CP phân bổ khối + CP quản lý phân bổ từ tập đoàn + CP tài chính (màn CP tài chính). */
 const costTipOf = (c: CostParts) =>
-  `Chi thực tế import (SX + KD): ${val('cost', c.direct)}\n+ CP quản lý: ${val('cost', c.mgmt)}\n+ CP vận hành chung: ${val('cost', c.alloc)}\n= Chi phí thực tế: ${val('cost', c.direct + c.alloc + c.mgmt)}`;
+  `Chi thực tế import (SX + KD): ${val('cost', c.direct)}\n+ CP quản lý phân bổ từ tập đoàn: ${val('cost', c.mgmt)}\n+ CP vận hành chung: ${val('cost', c.alloc)}\n+ CP tài chính: ${val('cost', c.fin)}\n= Chi phí thực tế: ${val('cost', c.direct + c.alloc + c.mgmt + c.fin)}`;
 const pct = (r: number | null, digits = 0) => (r === null ? '—' : `${(r * 100).toFixed(digits)}%`);
 const unitOf = (k: ChartMetric) => (isMoney(k) ? 'VNĐ' : 'SP');
 
@@ -136,8 +137,11 @@ const FilterBar: React.FC<{ children: React.ReactNode; right?: React.ReactNode }
 // Page
 // ==========================================================================
 export const BizReportPage: React.FC<{ onNavigate?: (item: string) => void }> = ({ onNavigate }) => {
-  const { projects } = useBusinessProjects();
-  const cutoff = useMemo(() => latestActualMonth(projects), [projects]);
+  const { projects: raw } = useBusinessProjects();
+  const cutoff = useMemo(() => latestActualMonth(raw), [raw]);
+  // Chi phí thực tế: CP quản lý = CP phân bổ từ tập đoàn (thay sổ Chi phí quản lý) + CP tài chính — đến tháng chốt số
+  const { flows } = useFinFlows(raw);
+  const projects = useMemo(() => withGroupCosts(raw, flows, cutoff), [raw, flows, cutoff]);
   const [tab, setTab] = useState<'overview' | 'project'>('overview');
   const [projectId, setProjectId] = useState<string>(() => projects.find((p) => p.actual.length)?.id || projects[0]?.id || '');
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
@@ -194,7 +198,7 @@ export const BizReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
             }}
           />
         )}
-        {drill && <LedgerDetailModal key="ledger-detail" {...drill} onClose={() => setDrill(null)} />}
+        {drill && <LedgerDetailModal key="ledger-detail" {...drill} mgmtFromGroup onClose={() => setDrill(null)} />}
       </AnimatePresence>
 
       <FolderTabs
@@ -968,7 +972,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
                 {TABLE_METRICS.map((m) => (
                   <React.Fragment key={m.key}>
                     <th className={`${erp.th} text-center font-medium`}>Kế hoạch</th>
-                    <th className={`${erp.th} text-center font-medium`} title={m.key === 'cost' ? 'Chi phí thực tế = Chi thực tế import (SX + KD) + CP quản lý + CP vận hành chung' : undefined}>
+                    <th className={`${erp.th} text-center font-medium`} title={m.key === 'cost' ? 'Chi phí thực tế = Chi thực tế import (SX + KD) + CP vận hành chung + CP quản lý phân bổ từ tập đoàn + CP tài chính' : undefined}>
                       Thực tế
                     </th>
                     <th className={`${erp.th} text-center font-medium`}>Chênh lệch (%)</th>
@@ -1041,7 +1045,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
                     const diffPct = p ? (d / p) * 100 : null;
                     const list = shown.map((x) => x.project);
                     const title = `${scopeTitle} · ${shown.length} dự án`;
-                    const parts: CostParts = shown.reduce((t, x) => ({ direct: t.direct + x.cost.direct, alloc: t.alloc + x.cost.alloc, mgmt: t.mgmt + x.cost.mgmt }), { direct: 0, alloc: 0, mgmt: 0 });
+                    const parts: CostParts = shown.reduce((t, x) => ({ direct: t.direct + x.cost.direct, alloc: t.alloc + x.cost.alloc, mgmt: t.mgmt + x.cost.mgmt, fin: t.fin + x.cost.fin }), { direct: 0, alloc: 0, mgmt: 0, fin: 0 });
                     return (
                       <React.Fragment key={key}>
                         <td className={`${erp.td} ${erp.num}`}>{val(key, p)}</td>
@@ -1132,8 +1136,6 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
     return { ...m, cumPlan: runPlan, cumActual: m.actual === null ? null : runActual, cp };
   });
   const isCost = metric === 'cost';
-  const drillPart = (from: string, to: string, expected: number, part: LedgerDrill['part']) =>
-    onDrill({ kind: 'cost', part, projects: [p], from, to, expected, title: `${p.masterCode} — ${p.name}` });
   const cpTotal = costParts(p.actual, first, cutoff < last ? cutoff : last);
 
   const byDivision = DIVISIONS.map((d) => [d, projects.filter((x) => x.division === d)] as const).filter(([, list]) => list.length);
@@ -1243,10 +1245,10 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
           <table className={erp.table}>
             <thead>
               <tr>
-                {['Tháng', 'Kế hoạch', ...(isCost ? ['CP quản lý', 'CP vận hành chung'] : []), 'Thực tế', 'Chênh lệch', '+/- %', 'Luỹ kế kế hoạch', 'Luỹ kế thực tế', '% luỹ kế'].map((h, i) => (
+                {['Tháng', 'Kế hoạch', 'Thực tế', 'Chênh lệch', '+/- %', 'Luỹ kế kế hoạch', 'Luỹ kế thực tế', '% luỹ kế'].map((h, i) => (
                   <th
                     key={h}
-                    title={isCost && h === 'Thực tế' ? 'Chi phí thực tế = Chi thực tế import (SX + KD) + CP quản lý + CP vận hành chung' : undefined}
+                    title={isCost && h === 'Thực tế' ? 'Chi phí thực tế = Chi thực tế import (SX + KD) + CP vận hành chung + CP quản lý phân bổ từ tập đoàn + CP tài chính — rê chuột vào từng ô để xem tách' : undefined}
                     className={`${erp.th} ${i ? 'text-right' : 'text-left'} border-t-0 first:border-l-0 last:border-r-0`}
                   >
                     {h}
@@ -1268,12 +1270,6 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
                       {r.month === cutoff && <Tag cls="ml-1.5 bg-blue-50 text-[#1f5fa8] border-blue-300">Chốt số</Tag>}
                     </td>
                     <td className={`${erp.td} ${erp.num}`}>{val(metric, r.plan)}</td>
-                    {isCost && (
-                      <>
-                        <td className={`${erp.td} ${erp.num}`}>{done ? <DrillVal k={metric} value={r.cp.mgmt} onClick={() => drillPart(r.month, r.month, r.cp.mgmt, 'mgmt')} /> : '–'}</td>
-                        <td className={`${erp.td} ${erp.num}`}>{done ? <DrillVal k={metric} value={r.cp.alloc} onClick={() => drillPart(r.month, r.month, r.cp.alloc, 'alloc')} /> : '–'}</td>
-                      </>
-                    )}
                     <td className={`${erp.td} ${erp.num} font-semibold`} title={isCost && done ? costTipOf(r.cp) : undefined}>
                       {done ? <DrillVal k={metric} value={r.actual!} onClick={() => drill(r.month, r.month, r.actual!)} /> : '–'}
                     </td>
@@ -1294,16 +1290,6 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
               <tr className={erp.totalRow}>
                 <td className={`${erp.td} border-l-0`}>Tổng cộng</td>
                 <td className={`${erp.td} ${erp.num}`}>{val(metric, totalPlan)}</td>
-                {isCost && (
-                  <>
-                    <td className={`${erp.td} ${erp.num}`}>
-                      <DrillVal k={metric} value={cpTotal.mgmt} onClick={() => drillPart(first, cutoff, cpTotal.mgmt, 'mgmt')} />
-                    </td>
-                    <td className={`${erp.td} ${erp.num}`}>
-                      <DrillVal k={metric} value={cpTotal.alloc} onClick={() => drillPart(first, cutoff, cpTotal.alloc, 'alloc')} />
-                    </td>
-                  </>
-                )}
                 <td className={`${erp.td} ${erp.num}`} title={isCost ? costTipOf(cpTotal) : undefined}>
                   <DrillVal k={metric} value={cumActual} onClick={() => drill(first, cutoff, cumActual)} />
                 </td>

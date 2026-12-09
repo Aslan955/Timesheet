@@ -14,9 +14,9 @@
  *     (VND ⇒ tỷ giá 1); Thuế: Không chịu thuế / 0% / 8% / 10%; Tổng cộng = Doanh thu + Tiền thuế (số khách phải trả, Còn phải TT tính theo số này). Chi tiết có danh sách các lần thu và lịch sử (tạo, sửa, thu tiền, điều chỉnh lịch TT kèm lý do).
  * ĐVT: VNĐ. Dữ liệu mẫu giả lập.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, BellRing, BookOpen, CalendarClock, CheckCircle2, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertCircle, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import {
   Currency,
@@ -26,13 +26,15 @@ import {
   actualPayDate,
   revenueOf,
   sourceOf,
-  needsInfo,
   taxOf,
   totalOf,
   VAT_OPTIONS,
   VatRate,
   vatLabel,
   lateInfo,
+  originalDueOf,
+  isRescheduled,
+  daysBetween,
   creditOf,
   paidOf,
   remainingOf,
@@ -41,10 +43,12 @@ import {
   useReceivables,
 } from '../business/ReceivableContext';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
+import { SearchSelect } from './erp/SearchSelect';
 import { ReceivableImportModal } from './ReceivableImportModal';
 import { MAIL_CLS, PermissionScreen, ViewerSelect } from './ReceivablePermissionPage';
 import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
-import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
+import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
+import { Level, ReceivableCharts } from './ReceivableCharts';
 
 const USER = 'Kế toán công nợ';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
@@ -363,18 +367,85 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     return (r: Receivable) => m.get(r.projectCode) || '';
   }, [projects]);
   const [q, setQ] = useState('');
-  const [onlyOverdue, setOnlyOverdue] = useState(false);
-  const [onlyNeeds, setOnlyNeeds] = useState(false);
+  // Bộ lọc phạm vi: Khối (Toàn công ty = tất cả) → Mã khách hàng → Mã dự án (lọc liên hoàn); 4 ô thông số nhanh tính theo phạm vi này
+  const [fDiv, setFDiv] = useState('');
+  const [fCust, setFCust] = useState('');
+  const [fProj, setFProj] = useState('');
+  /** Mã / tên khách hàng của công nợ: theo dự án ở Danh sách dự án; không khớp dự án ⇒ phần đầu của mã dự án. */
+  const custOf = useMemo(() => {
+    const m = new Map(projects.filter((p) => p.masterCode).map((p) => [p.masterCode, { code: p.customerCode || p.masterCode.split('.')[0], name: p.customerName || '' }]));
+    return (r: Receivable) => m.get(r.projectCode) || { code: r.projectCode.split('.')[0] || '', name: '' };
+  }, [projects]);
+  const inDiv = (r: Receivable) => !fDiv || r.division === fDiv;
+  const inCust = (r: Receivable) => !fCust || custOf(r).code === fCust;
+  const divOpts = useMemo(() => [...new Set(items.map((r) => r.division).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true })), [items]);
+  const custOpts = useMemo(() => {
+    const m = new Map<string, string>();
+    items.filter(inDiv).forEach((r) => {
+      const c = custOf(r);
+      if (c.code && !m.get(c.code)) m.set(c.code, c.name);
+    });
+    return [...m].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code, 'vi', { numeric: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, fDiv, custOf]);
+  const projOpts = useMemo(() => {
+    const m = new Map<string, string>();
+    items.filter((r) => inDiv(r) && inCust(r)).forEach((r) => r.projectCode && m.set(r.projectCode, r.projectName));
+    return [...m].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code, 'vi', { numeric: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, fDiv, fCust, custOf]);
+  const pickDiv = (v: string) => (setFDiv(v), setFCust(''), setFProj(''));
+  // Đổi người xem ⇒ phạm vi cũ có thể không còn trong danh sách được xem: bỏ lọc
+  useEffect(() => {
+    if ((fDiv && !divOpts.includes(fDiv)) || (fCust && !custOpts.some((c) => c.code === fCust)) || (fProj && !projOpts.some((c) => c.code === fProj))) pickDiv('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [divOpts, custOpts, projOpts]);
+  const pickCust = (v: string) => (setFCust(v), setFProj(''));
+  /** 2 tab: Thông số chính (bảng tổng hợp) / Biểu đồ — nhớ tab đã chọn trên trình duyệt này. */
+  const [tab, setTabState] = useState<'main' | 'chart'>(() => {
+    try {
+      return localStorage.getItem('imis.receivable.tab') === 'chart' ? 'chart' : 'main';
+    } catch {
+      return 'main';
+    }
+  });
+  const setTab = (t: 'main' | 'chart') => {
+    setTabState(t);
+    try {
+      localStorage.setItem('imis.receivable.tab', t);
+    } catch {
+      /* trình duyệt chặn lưu ⇒ bỏ qua */
+    }
+  };
+  /** Biểu đồ "Số dư theo …": chưa chọn Khối ⇒ theo khối; chọn Khối ⇒ theo khách hàng; chọn KH ⇒ theo dự án; chọn dự án ⇒ theo hóa đơn. */
+  const chartLevel: Level = fProj ? 'inv' : fCust ? 'proj' : fDiv ? 'cust' : 'div';
+  const drill = (lv: Level, key: string) => (lv === 'div' ? pickDiv(key) : lv === 'cust' ? pickCust(key) : lv === 'proj' ? setFProj(key) : undefined);
+  /** Công nợ trong phạm vi đang chọn (Khối / KH / Dự án). */
+  const scoped = useMemo(
+    () => items.filter((r) => inDiv(r) && inCust(r) && (!fProj || r.projectCode === fProj)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, fDiv, fCust, fProj, custOf],
+  );
+  const scopeText = [fDiv ? `Khối ${fDiv}` : 'Toàn công ty', fCust && `KH ${fCust}`, fProj && `Dự án ${fProj}`].filter(Boolean).join(' · ');
+  /** Lọc theo ô thông số nhanh: quá hạn theo hạn gốc / đến hạn trong 7 ngày / đến hạn hôm nay. */
+  const [kpi, setKpi] = useState<'' | 'orig' | 'week' | 'today'>('');
+  const today = todayIso();
+  const open = (r: Receivable) => remainingOf(r) > 0;
+  /** Quá hạn theo hạn gốc: còn phải thu và hạn gốc (trước mọi lần điều chỉnh lịch) đã qua. */
+  const isOrigOverdue = (r: Receivable) => open(r) && originalDueOf(r) < today;
+  /** Đến hạn trong vòng 7 ngày: còn phải thu, hạn đang áp dụng từ hôm nay đến hôm nay + 7. */
+  const isDueWeek = (r: Receivable) => open(r) && r.dueDate >= today && r.dueDate <= addDays(today, 7);
+  const isDueToday = (r: Receivable) => open(r) && r.dueDate === today;
   const [dlg, setDlg] = useState<Dlg>(null);
   const needle = q.trim().toLowerCase();
   const base = useMemo(
     () =>
-      items
+      scoped
         .filter((r) => !needle || [r.division, r.projectCode, r.projectName, amOf(r), gdkOf(r), saleOf(r), r.content, r.invoiceNo, r.note || ''].some((v) => v.toLowerCase().includes(needle)))
-        .filter((r) => !onlyOverdue || (!lateInfo(r).settled && lateInfo(r).days > 0))
-        .filter((r) => !onlyNeeds || needsInfo(r))
+        .filter((r) => (kpi === 'orig' ? isOrigOverdue(r) : kpi === 'week' ? isDueWeek(r) : kpi === 'today' ? isDueToday(r) : true))
         .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceNo.localeCompare(a.invoiceNo)),
-    [items, needle, onlyOverdue, onlyNeeds, amOf, gdkOf, saleOf],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scoped, needle, kpi, amOf, gdkOf, saleOf],
   );
   const getters = useMemo(
     () => ({
@@ -399,10 +470,14 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const rows = colF.rows;
   const sum = (f: (r: Receivable) => number) => rows.reduce((s, r) => s + f(r), 0);
   const tot = { rev: sum(revenueOf), tax: sum(taxOf), vnd: sum(totalOf), paid: sum(paidOf), rem: sum(remainingOf) };
-  const overdue = items.filter((r) => !lateInfo(r).settled && lateInfo(r).days > 0);
-  const maxLate = overdue.reduce((m, r) => Math.max(m, lateInfo(r).days), 0);
-  const needs = items.filter(needsInfo);
-  const nForecast = items.filter((r) => r.forecast).length;
+  // 4 thông số nhanh — tính theo phạm vi Khối / KH / Dự án đang chọn (không đổi theo ô tìm / phễu lọc cột)
+  const remSum = (xs: Receivable[]) => xs.reduce((s, r) => s + remainingOf(r), 0);
+  const openAll = scoped.filter(open);
+  const origOver = scoped.filter(isOrigOverdue);
+  const dueWeek = scoped.filter(isDueWeek);
+  const dueToday = scoped.filter(isDueToday);
+  const origMaxLate = origOver.reduce((m, r) => Math.max(m, daysBetween(originalDueOf(r), today)), 0);
+  const origResched = origOver.filter(isRescheduled).length;
   const cur = dlg && items.find((r) => r.id === dlg.id);
 
   const exportXlsx = () => {
@@ -419,6 +494,27 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     flash(`Đã xuất ${rows.length} dòng ra Excel`);
   };
 
+  const scopeFilters = (
+    <>
+      <span className="flex items-center gap-1.5 text-slate-600">
+        Khối
+        <SearchSelect value={fDiv} onChange={pickDiv} options={divOpts.map((d) => ({ value: d, label: d }))} allLabel="Toàn công ty" placeholder="Tìm khối…" className="w-36" menuWidth={200} testId="rec-f-div" />
+      </span>
+      <span className="flex items-center gap-1.5 text-slate-600">
+        Mã KH
+        <SearchSelect value={fCust} onChange={pickCust} options={custOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả khách hàng (${custOpts.length})`} placeholder="Tìm mã / tên khách hàng…" className="w-52" menuWidth={300} testId="rec-f-cust" />
+      </span>
+      <span className="flex items-center gap-1.5 text-slate-600">
+        Mã dự án
+        <SearchSelect value={fProj} onChange={setFProj} options={projOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả dự án (${projOpts.length})`} placeholder="Tìm mã / tên dự án…" className="w-60" menuWidth={380} testId="rec-f-proj" />
+      </span>
+      {(fDiv || fCust || fProj) && (
+        <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => pickDiv('')} data-testid="rec-f-clear">
+          Bỏ lọc
+        </button>
+      )}
+    </>
+  );
   const th = `${erp.th} border-t-0 align-middle`;
   const thF = (label: string, key: string, cls = '') => (
     <th className={`${th} ${cls}`}>
@@ -454,210 +550,246 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           </>
         }
       />
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <KpiBox label="Tổng cộng (gồm thuế)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`Doanh thu ${fmt(tot.rev)} + thuế ${fmt(tot.tax)} · ${rows.length} hóa đơn`} />
-        <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các lần thu" />
-        <KpiBox label="Còn phải thanh toán" value={fmt(tot.rem)} valueText={fmt(tot.rem)} tone={tot.rem ? 'bad' : 'good'} sub="Tổng cộng − Đã TT" />
-        <KpiBox
-          label="Hóa đơn quá hạn chưa thu đủ"
-          value={<span className={overdue.length ? 'text-rose-700' : ''}>{overdue.length}</span>}
-          tone={overdue.length ? 'bad' : 'good'}
-          sub={overdue.length ? `Còn phải thu ${fmt(overdue.reduce((s, r) => s + remainingOf(r), 0))} · lâu nhất ${maxLate} ngày` : 'Không có hóa đơn quá hạn'}
-          onClick={() => setOnlyOverdue((v) => !v)}
-          active={onlyOverdue}
-        />
-        <KpiBox
-          label="Cần bổ sung số hóa đơn"
-          value={<span className={needs.length ? 'text-amber-700' : ''}>{needs.length}</span>}
-          tone={needs.length ? 'bad' : 'good'}
-          sub={needs.length ? 'Chưa có Số HĐ (không tính Dự thu) — bấm để lọc' : 'Đủ thông tin hóa đơn'}
-          onClick={() => setOnlyNeeds((v) => !v)}
-          active={onlyNeeds}
-        />
-      </div>
+      <FolderTabs
+        tabs={[
+          { key: 'main', label: 'Thông số chính', icon: Wallet },
+          { key: 'chart', label: 'Biểu đồ', icon: BarChart3 },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === 'chart' ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]" data-testid="rec-chart-filters">
+            {scopeFilters}
+            <span className="ml-auto flex items-center gap-3">
+              <ViewerSelect />
+              <span className="text-slate-500">{scoped.length} công nợ trong phạm vi</span>
+            </span>
+          </div>
+          <ReceivableCharts items={scoped} level={chartLevel} custOf={custOf} scopeText={scopeText} onDrill={drill} />
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="rec-kpis">
+            <KpiBox
+              label="Tổng số dư phải thu"
+              value={fmt(remSum(openAll))}
+              valueText={fmt(remSum(openAll))}
+              tone={openAll.length ? 'neutral' : 'good'}
+              badge={`${openAll.length} khoản`}
+              sub={`${scopeText} · gồm thuế`}
+              onClick={kpi ? () => setKpi('') : undefined}
+            />
+            <KpiBox
+              label="Quá hạn theo hạn gốc"
+              value={<span className={origOver.length ? 'text-rose-700' : ''}>{fmt(remSum(origOver))}</span>}
+              valueText={fmt(remSum(origOver))}
+              tone={origOver.length ? 'bad' : 'good'}
+              badge={`${origOver.length} khoản`}
+              sub={origOver.length ? `Lâu nhất ${origMaxLate} ngày${origResched ? ` · ${origResched} khoản đã dời hạn` : ''}` : 'Không có công nợ quá hạn gốc'}
+              onClick={() => setKpi((v) => (v === 'orig' ? '' : 'orig'))}
+              active={kpi === 'orig'}
+            />
+            <KpiBox
+              label="Đến hạn trong vòng 7 ngày"
+              value={<span className={dueWeek.length ? 'text-amber-700' : ''}>{fmt(remSum(dueWeek))}</span>}
+              valueText={fmt(remSum(dueWeek))}
+              tone={dueWeek.length ? 'bad' : 'good'}
+              badge={`${dueWeek.length} khoản`}
+              sub={dueWeek.length ? `Hạn TT từ ${dmy(today).slice(0, 5)} đến ${dmy(addDays(today, 7)).slice(0, 5)}` : 'Không có công nợ đến hạn trong 7 ngày'}
+              onClick={() => setKpi((v) => (v === 'week' ? '' : 'week'))}
+              active={kpi === 'week'}
+            />
+            <KpiBox
+              label="Đến hạn hôm nay"
+              value={<span className={dueToday.length ? 'text-amber-700' : ''}>{fmt(remSum(dueToday))}</span>}
+              valueText={fmt(remSum(dueToday))}
+              tone={dueToday.length ? 'bad' : 'good'}
+              badge={`${dueToday.length} khoản`}
+              sub={dueToday.length ? `Hạn TT ${dmy(today)}` : 'Không có công nợ đến hạn hôm nay'}
+              onClick={() => setKpi((v) => (v === 'today' ? '' : 'today'))}
+              active={kpi === 'today'}
+            />
+          </div>
 
-      <Panel
-        title="Tổng hợp công nợ phải thu"
-        icon={Wallet}
-        noPad
-        footer="Doanh thu = Số tiền nguyên tệ × Tỷ giá · Tiền thuế = Doanh thu × thuế suất · Tổng cộng = Doanh thu + Tiền thuế · Còn phải TT = Tổng cộng − Đã TT · Số ngày chậm = Ngày thanh toán thực tế − Hạn thanh toán theo quy định; chưa thu đủ ⇒ đếm đến hôm nay (đỏ = đang quá hạn, tăng mỗi ngày). Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
-      >
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
-          <span className="relative">
-            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 w-72 pl-7`} />
-          </span>
-          <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
-            <input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} />
-            Chỉ hóa đơn quá hạn chưa thu đủ
-          </label>
-          <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
-            <input type="checkbox" checked={onlyNeeds} onChange={(e) => setOnlyNeeds(e.target.checked)} />
-            Chỉ hóa đơn cần bổ sung số HĐ
-          </label>
-          <span className="ml-auto flex items-center gap-3">
-            <ViewerSelect />
-            <span className="text-slate-500">{rows.length} hóa đơn</span>
-          </span>
-        </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
-          <Eye size={13} className="shrink-0" />
-          <span>
-            Đang xem với tư cách <b>{viewer}</b> ({rolesOf(viewer, projects).map((r) => ROLE_SHORT[r]).join(', ') || 'chưa có vai trò'}) —{' '}
-            {seesAll(viewer, projects, perms) ? (
-              <>
-                xem toàn bộ <b>{items.length}</b> công nợ
-              </>
-            ) : (
-              <>
-                chỉ thấy <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Sale (Giám đốc khối: cả khối mình)
-              </>
-            )}
-            {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}.
-          </span>
-        </div>
-        {(() => {
-          const today = todayIso();
-          const mine = rolesOf(viewer, projects);
-          return (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b border-slate-200 bg-amber-50/60 text-[11.5px] text-slate-700" data-testid="rec-remind-info">
-              <BellRing size={13} className="shrink-0 text-amber-700" />
-              <span className="font-semibold">Email nhắc công nợ:</span>
-              {MAIL_KINDS.map((k) => (
-                <span key={k} className="inline-flex items-center gap-1">
-                  <Tag cls={MAIL_CLS[k]}>{MAIL_LABEL[k]}</Tag> <b>{items.filter((r) => remindStateOf(r, today) === k).length}</b>
-                  {!mine.some((r) => perms[r][MAIL_PERM[k]]) && <span className="text-slate-400">(không nhận email)</span>}
-                </span>
-              ))}
-              <span className="text-slate-500">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
-              <button type="button" className="text-[#1f5fa8] hover:underline" onClick={onPerm} data-testid="rec-remind-open">
-                Phân quyền
-              </button>
+          <Panel
+            title="Tổng hợp công nợ phải thu"
+            icon={Wallet}
+            noPad
+            footer="Doanh thu = Số tiền nguyên tệ × Tỷ giá · Tiền thuế = Doanh thu × thuế suất · Tổng cộng = Doanh thu + Tiền thuế · Còn phải TT = Tổng cộng − Đã TT · Số ngày chậm = Ngày thanh toán thực tế − Hạn thanh toán theo quy định; chưa thu đủ ⇒ đếm đến hôm nay (đỏ = đang quá hạn, tăng mỗi ngày). Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+          >
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
+              <span className="relative">
+                <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 w-72 pl-7`} />
+              </span>
+              {scopeFilters}
+              <span className="ml-auto flex items-center gap-3">
+                <ViewerSelect />
+                <span className="text-slate-500">{rows.length} hóa đơn</span>
+              </span>
             </div>
-          );
-        })()}
-        <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-sky-50/70 text-[11.5px] text-sky-900" data-testid="rec-ledger-info">
-          <BookOpen size={13} className="shrink-0" />
-          <span>
-            Công nợ là nguồn của <b>Doanh thu thực tế</b> ở Báo cáo hiệu quả dự án: mỗi công nợ (trừ Dự thu) = 1 dòng doanh thu (chưa thuế, tháng theo Ngày hóa đơn) — đang đồng bộ <b>{items.length - nForecast}</b> dòng
-            {nForecast ? <>, <b>{nForecast}</b> công nợ Dự thu không đồng bộ</> : null}. Tạo / sửa / xoá / import công nợ ⇒ báo cáo tự cập nhật; mỗi lần Thu tiền ⇒ 1 dòng Dòng tiền thu.
-          </span>
-        </div>
-        {colF.active.length > 0 && (
-          <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
-        )}
-        <div className="overflow-auto max-h-[calc(100vh-330px)]">
-          <table className={erp.table} data-testid="rec-table">
-            <thead className="sticky top-0 z-10">
-              <tr>
-                {thF('Khối', 'division', 'border-l-0 text-left')}
-                {thF('Mã dự án', 'code', 'text-left')}
-                {thF('Tên dự án', 'name', 'text-left')}
-                {thF('AM', 'am', 'text-left')}
-                {thF('Giám đốc khối', 'gdk', 'text-left')}
-                {thF('Sale (GĐ kinh doanh)', 'sale', 'text-left')}
-                <th className={`${th} text-left`}>Nội dung</th>
-                {thF('Ngày hóa đơn', 'invoiceDate', 'text-center')}
-                {thF('Số hóa đơn', 'invType', 'text-center')}
-                {thF('Loại tiền', 'currency', 'text-center')}
-                <th className={`${th} text-right`}>Số tiền nguyên tệ</th>
-                <th className={`${th} text-right`}>Tỷ giá</th>
-                <th className={`${th} text-right`}>Doanh thu</th>
-                {thF('Thuế', 'vat', 'text-center')}
-                <th className={`${th} text-right`}>Tiền thuế</th>
-                <th className={`${th} text-right`}>Tổng cộng</th>
-                <th className={`${th} text-right`}>Đã TT</th>
-                <th className={`${th} text-right`}>Còn phải TT</th>
-                {thF('Hạn TT theo quy định', 'due', 'text-center')}
-                <th className={`${th} text-center`}>Ngày TT thực tế</th>
-                <th className={`${th} text-center`} title="= Ngày thanh toán thực tế − Hạn thanh toán; chưa thu đủ ⇒ đếm đến hôm nay">
-                  Số ngày chậm so với quy định
-                </th>
-                <th className={`${th} text-left`}>Ghi chú</th>
-                {thF('Nguồn', 'source', 'text-left')}
-                {thF('Trạng thái', 'state', 'text-left')}
-                <th className={`${th} border-r-0 text-center sticky right-0 z-20 ${PIN_SHADOW}`}>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const rem = remainingOf(r);
-                const l = lateInfo(r);
-                return (
-                  <tr key={r.id} className={`${erp.tr} group cursor-pointer ${!l.settled && l.days > 0 ? '!bg-rose-50/60 hover:!bg-rose-50' : ''}`} onClick={() => onOpen(r.id)} data-testid={`rec-row-${r.invoiceNo || r.id}`}>
-                    <td className={`${erp.td} border-l-0 font-semibold`}>{r.division}</td>
-                    <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.projectCode}</td>
-                    <td className={`${erp.td} min-w-[180px]`}>{r.projectName}</td>
-                    <td className={`${erp.td} min-w-[140px]`} data-testid={`am-${r.invoiceNo || r.id}`}>{amOf(r) || <span className="text-slate-300">—</span>}</td>
-                    <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`gdk-${r.invoiceNo || r.id}`}>{gdkOf(r) || <span className="text-slate-300">—</span>}</td>
-                    <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`sale-${r.invoiceNo || r.id}`}>{saleOf(r) || <span className="text-slate-300">—</span>}</td>
-                    <td className={`${erp.td} min-w-[200px]`}>{r.content}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.invoiceDate)}</td>
-                    <td className={`${erp.td} text-center font-mono whitespace-nowrap`}>{r.invoiceNo || (r.forecast ? <Tag cls="bg-sky-50 text-sky-800 border-sky-300">Dự thu</Tag> : <Tag cls="bg-amber-50 text-amber-800 border-amber-300">Chưa có số HĐ</Tag>)}</td>
-                    <td className={`${erp.td} text-center`}>{r.currency}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{fmtFx(r.amountFx, r.currency)}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{fmt(r.rate)}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{fmt(revenueOf(r))}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>{vatLabel(r.vat)}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{fmt(taxOf(r))}</td>
-                    <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(totalOf(r))}</td>
-                    <td className={`${erp.td} ${erp.num} text-emerald-700`}>{fmt(paidOf(r))}</td>
-                    <td className={`${erp.td} ${erp.num} font-semibold ${rem ? 'text-rose-700' : 'text-slate-400'}`}>{fmt(rem)}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.dueDate)}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(actualPayDate(r)) || <span className="text-slate-300">—</span>}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`} data-testid={`late-${r.invoiceNo || r.id}`}>
-                      <LateCell r={r} />
-                    </td>
-                    <td className={`${erp.td} min-w-[160px] text-slate-600`}>{r.note || ''}</td>
-                    <td className={`${erp.td} whitespace-nowrap text-slate-500`}>{sourceOf(r)}</td>
-                    <td className={erp.td}>
-                      <Tag cls={STATE_CLS[stateOf(r)]}>{stateOf(r)}</Tag>
-                    </td>
-                    <td
-                      className={`${erp.td} border-r-0 whitespace-nowrap sticky right-0 z-[1] ${PIN_SHADOW} ${!l.settled && l.days > 0 ? 'bg-[#fef5f6]' : 'bg-white group-even:bg-[#f9fafb]'} group-hover:bg-[#eaf2fc]`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {!writable && <span className="text-slate-400 text-[11.5px]">Chỉ xem</span>}
-                      <span className={writable ? 'flex items-center gap-1' : 'hidden'}>
-                        <Btn variant="success" icon={HandCoins} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Ghi nhận tiền thu được' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`collect-${r.invoiceNo || r.id}`}>
-                          Thu tiền
-                        </Btn>
-                        <Btn icon={CalendarClock} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Điều chỉnh hạn thanh toán (bắt buộc lý do)' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`resched-${r.invoiceNo || r.id}`}>
-                          Điều chỉnh lịch TT
-                        </Btn>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-              {!rows.length && (
-                <tr>
-                  <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                    Không có hóa đơn công nợ nào phù hợp.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-            {rows.length > 0 && (
-              <tfoot className="sticky bottom-0">
-                <tr className={erp.totalRow}>
-                  <td colSpan={12} className={`${erp.td} border-l-0`}>
-                    TỔNG ({rows.length} hóa đơn)
-                  </td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rev)}</td>
-                  <td className={erp.td} />
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.tax)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.vnd)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.paid)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rem)}</td>
-                  <td colSpan={6} className={erp.td} />
-                  <td className={`${erp.td} border-r-0 sticky right-0 z-[1] bg-[#fff6d6] ${PIN_SHADOW}`} />
-                </tr>
-              </tfoot>
+            <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
+              <Eye size={13} className="shrink-0" />
+              <span>
+                Đang xem với tư cách <b>{viewer}</b> ({rolesOf(viewer, projects).map((r) => ROLE_SHORT[r]).join(', ') || 'chưa có vai trò'}) —{' '}
+                {seesAll(viewer, projects, perms) ? (
+                  <>
+                    xem toàn bộ <b>{items.length}</b> công nợ
+                  </>
+                ) : (
+                  <>
+                    chỉ thấy <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Sale (Giám đốc khối: cả khối mình)
+                  </>
+                )}
+                {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}.
+              </span>
+            </div>
+            {(() => {
+              const today = todayIso();
+              const mine = rolesOf(viewer, projects);
+              return (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b border-slate-200 bg-amber-50/60 text-[11.5px] text-slate-700" data-testid="rec-remind-info">
+                  <BellRing size={13} className="shrink-0 text-amber-700" />
+                  <span className="font-semibold">Email nhắc công nợ:</span>
+                  {MAIL_KINDS.map((k) => (
+                    <span key={k} className="inline-flex items-center gap-1">
+                      <Tag cls={MAIL_CLS[k]}>{MAIL_LABEL[k]}</Tag> <b>{items.filter((r) => remindStateOf(r, today) === k).length}</b>
+                      {!mine.some((r) => perms[r][MAIL_PERM[k]]) && <span className="text-slate-400">(không nhận email)</span>}
+                    </span>
+                  ))}
+                  <span className="text-slate-500">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
+                  <button type="button" className="text-[#1f5fa8] hover:underline" onClick={onPerm} data-testid="rec-remind-open">
+                    Phân quyền
+                  </button>
+                </div>
+              );
+            })()}
+            {colF.active.length > 0 && (
+              <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
             )}
-          </table>
-        </div>
-      </Panel>
+            <div className="overflow-auto max-h-[calc(100vh-330px)]">
+              <table className={erp.table} data-testid="rec-table">
+                <thead className="sticky top-0 z-10">
+                  <tr>
+                    {thF('Khối', 'division', 'border-l-0 text-left')}
+                    {thF('Mã dự án', 'code', 'text-left')}
+                    {thF('Tên dự án', 'name', 'text-left')}
+                    {thF('AM', 'am', 'text-left')}
+                    {thF('Giám đốc khối', 'gdk', 'text-left')}
+                    {thF('Sale (GĐ kinh doanh)', 'sale', 'text-left')}
+                    <th className={`${th} text-left`}>Nội dung</th>
+                    {thF('Ngày hóa đơn', 'invoiceDate', 'text-center')}
+                    {thF('Số hóa đơn', 'invType', 'text-center')}
+                    {thF('Loại tiền', 'currency', 'text-center')}
+                    <th className={`${th} text-right`}>Số tiền nguyên tệ</th>
+                    <th className={`${th} text-right`}>Tỷ giá</th>
+                    <th className={`${th} text-right`}>Doanh thu</th>
+                    {thF('Thuế', 'vat', 'text-center')}
+                    <th className={`${th} text-right`}>Tiền thuế</th>
+                    <th className={`${th} text-right`}>Tổng cộng</th>
+                    <th className={`${th} text-right`}>Đã TT</th>
+                    <th className={`${th} text-right`}>Còn phải TT</th>
+                    {thF('Hạn TT theo quy định', 'due', 'text-center')}
+                    <th className={`${th} text-center`}>Ngày TT thực tế</th>
+                    <th className={`${th} text-center`} title="= Ngày thanh toán thực tế − Hạn thanh toán; chưa thu đủ ⇒ đếm đến hôm nay">
+                      Số ngày chậm so với quy định
+                    </th>
+                    <th className={`${th} text-left`}>Ghi chú</th>
+                    {thF('Nguồn', 'source', 'text-left')}
+                    {thF('Trạng thái', 'state', 'text-left')}
+                    <th className={`${th} border-r-0 text-center sticky right-0 z-20 ${PIN_SHADOW}`}>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const rem = remainingOf(r);
+                    const l = lateInfo(r);
+                    return (
+                      <tr key={r.id} className={`${erp.tr} group cursor-pointer ${!l.settled && l.days > 0 ? '!bg-rose-50/60 hover:!bg-rose-50' : ''}`} onClick={() => onOpen(r.id)} data-testid={`rec-row-${r.invoiceNo || r.id}`}>
+                        <td className={`${erp.td} border-l-0 font-semibold`}>{r.division}</td>
+                        <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.projectCode}</td>
+                        <td className={`${erp.td} min-w-[180px]`}>{r.projectName}</td>
+                        <td className={`${erp.td} min-w-[140px]`} data-testid={`am-${r.invoiceNo || r.id}`}>{amOf(r) || <span className="text-slate-300">—</span>}</td>
+                        <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`gdk-${r.invoiceNo || r.id}`}>{gdkOf(r) || <span className="text-slate-300">—</span>}</td>
+                        <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`sale-${r.invoiceNo || r.id}`}>{saleOf(r) || <span className="text-slate-300">—</span>}</td>
+                        <td className={`${erp.td} min-w-[200px]`}>{r.content}</td>
+                        <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.invoiceDate)}</td>
+                        <td className={`${erp.td} text-center font-mono whitespace-nowrap`}>{r.invoiceNo || (r.forecast ? <Tag cls="bg-sky-50 text-sky-800 border-sky-300">Dự thu</Tag> : <Tag cls="bg-amber-50 text-amber-800 border-amber-300">Chưa có số HĐ</Tag>)}</td>
+                        <td className={`${erp.td} text-center`}>{r.currency}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmtFx(r.amountFx, r.currency)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(r.rate)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(revenueOf(r))}</td>
+                        <td className={`${erp.td} text-center whitespace-nowrap`}>{vatLabel(r.vat)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(taxOf(r))}</td>
+                        <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(totalOf(r))}</td>
+                        <td className={`${erp.td} ${erp.num} text-emerald-700`}>{fmt(paidOf(r))}</td>
+                        <td className={`${erp.td} ${erp.num} font-semibold ${rem ? 'text-rose-700' : 'text-slate-400'}`}>{fmt(rem)}</td>
+                        <td className={`${erp.td} text-center whitespace-nowrap`}>
+                          {dmy(r.dueDate)}
+                          {isRescheduled(r) && (
+                            <span className="block text-[10.5px] text-slate-500" title="Hạn thanh toán trước khi điều chỉnh lịch">
+                              Hạn gốc {dmy(originalDueOf(r))}
+                            </span>
+                          )}
+                        </td>
+                        <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(actualPayDate(r)) || <span className="text-slate-300">—</span>}</td>
+                        <td className={`${erp.td} text-center whitespace-nowrap`} data-testid={`late-${r.invoiceNo || r.id}`}>
+                          <LateCell r={r} />
+                        </td>
+                        <td className={`${erp.td} min-w-[160px] text-slate-600`}>{r.note || ''}</td>
+                        <td className={`${erp.td} whitespace-nowrap text-slate-500`}>{sourceOf(r)}</td>
+                        <td className={erp.td}>
+                          <Tag cls={STATE_CLS[stateOf(r)]}>{stateOf(r)}</Tag>
+                        </td>
+                        <td
+                          className={`${erp.td} border-r-0 whitespace-nowrap sticky right-0 z-[1] ${PIN_SHADOW} ${!l.settled && l.days > 0 ? 'bg-[#fef5f6]' : 'bg-white group-even:bg-[#f9fafb]'} group-hover:bg-[#eaf2fc]`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {!writable && <span className="text-slate-400 text-[11.5px]">Chỉ xem</span>}
+                          <span className={writable ? 'flex items-center gap-1' : 'hidden'}>
+                            <Btn variant="success" icon={HandCoins} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Ghi nhận tiền thu được' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`collect-${r.invoiceNo || r.id}`}>
+                              Thu tiền
+                            </Btn>
+                            <Btn icon={CalendarClock} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Điều chỉnh hạn thanh toán (bắt buộc lý do)' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`resched-${r.invoiceNo || r.id}`}>
+                              Điều chỉnh lịch TT
+                            </Btn>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!rows.length && (
+                    <tr>
+                      <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
+                        Không có hóa đơn công nợ nào phù hợp.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {rows.length > 0 && (
+                  <tfoot className="sticky bottom-0">
+                    <tr className={erp.totalRow}>
+                      <td colSpan={12} className={`${erp.td} border-l-0`}>
+                        TỔNG ({rows.length} hóa đơn)
+                      </td>
+                      <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rev)}</td>
+                      <td className={erp.td} />
+                      <td className={`${erp.td} ${erp.num}`}>{fmt(tot.tax)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{fmt(tot.vnd)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{fmt(tot.paid)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{fmt(tot.rem)}</td>
+                      <td colSpan={6} className={erp.td} />
+                      <td className={`${erp.td} border-r-0 sticky right-0 z-[1] bg-[#fff6d6] ${PIN_SHADOW}`} />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </Panel>
+        </>
+      )}
       {cur && dlg?.k === 'collect' && <CollectModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
       {cur && dlg?.k === 'resched' && <RescheduleModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
       {dlg?.k === 'import' && <ReceivableImportModal onClose={() => setDlg(null)} flash={flash} />}

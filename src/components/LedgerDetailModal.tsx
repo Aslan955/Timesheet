@@ -19,12 +19,14 @@ import { erp } from './erp/Erp';
 
 export interface LedgerDrill {
   kind: LedgerKind;
-  part?: 'sx' | 'kd' | 'chung' | 'alloc' | 'mgmt'; // chỉ Chi: xem riêng Chi SX / Chi KD / Chi phí chung / Chi phí phân bổ (vận hành) / Chi phí quản lý
+  part?: 'sx' | 'kd' | 'chung' | 'alloc' | 'mgmt' | 'fin'; // chỉ Chi: xem riêng Chi SX / Chi KD / Chi phí chung / Chi phí phân bổ (vận hành) / Chi phí quản lý / CP tài chính
   projects: BizProject[];
   from: string; // YYYY-MM
   to: string;
   title: string; // vd "022.061 — Nền tảng chuyển đổi số quốc gia"
   expected?: number; // con số người dùng vừa bấm, để đối chiếu với tổng chi tiết
+  /** CP quản lý lấy từ CP phân bổ tập đoàn gắn vào số thực tế (Báo cáo hiệu quả dự án), không lấy sổ Chi phí quản lý. */
+  mgmtFromGroup?: boolean;
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -33,7 +35,8 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 const periodText = (from: string, to: string) =>
   from === to ? `Tháng ${+from.slice(5, 7)} năm ${from.slice(0, 4)}` : `Từ tháng ${fmtMonth(from)} đến tháng ${fmtMonth(to)}`;
 
-export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> = ({ kind, part, projects, from, to, title, expected, onClose }) => {
+export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> = ({ kind, part, projects, from, to, title, expected, mgmtFromGroup, onClose }) => {
+  const mgmtLabel = mgmtFromGroup ? 'CP quản lý phân bổ từ tập đoàn' : 'Chi phí quản lý';
   const { ledger } = useBusinessProjects();
   const [q, setQ] = useState('');
   const [hideZero, setHideZero] = useState(true);
@@ -56,20 +59,32 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
         .sort((a, b) => a.date.localeCompare(b.date)),
     [source, codes, from, to, needle],
   );
-  type CostRow = { id: string; projectCode: string; month: string; sx: number; kd: number; chung: number; alloc: number; mgmt: number; note: string };
+  type CostRow = { id: string; projectCode: string; month: string; sx: number; kd: number; chung: number; alloc: number; mgmt: number; fin: number; note: string };
   const costAll = useMemo<CostRow[]>(
     () =>
       [
-        ...ledger.cost.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: e.costSx, kd: e.costKd, chung: e.costChung || 0, alloc: 0, mgmt: 0, note: e.note })),
-        ...ledger.mgmt.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: e.value, note: e.note })),
-        ...ledger.opex.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: e.value, mgmt: 0, note: e.note })),
+        ...ledger.cost.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: e.costSx, kd: e.costKd, chung: e.costChung || 0, alloc: 0, mgmt: 0, fin: 0, note: e.note })),
+        ...(mgmtFromGroup
+          ? projects.flatMap((p) =>
+              p.actual
+                .filter((r) => r.costMgmt)
+                .map((r) => ({ id: `MG-${p.id}-${r.month}`, projectCode: p.masterCode, month: r.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: r.costMgmt!, fin: 0, note: 'CP quản lý phân bổ từ tập đoàn — MM (giờ log Jira / bảng chấm công staffing) × định mức, ver chốt mới nhất (màn CP quản lý phân bổ)' })),
+            )
+          : ledger.mgmt.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: e.value, fin: 0, note: e.note }))),
+        ...ledger.opex.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: e.value, mgmt: 0, fin: 0, note: e.note })),
+        // CP tài chính: không phải sổ kế toán — tính ở màn CP tài chính, Báo cáo gắn vào số thực tế (costFin)
+        ...projects.flatMap((p) =>
+          p.actual
+            .filter((r) => r.costFin)
+            .map((r) => ({ id: `FIN-${p.id}-${r.month}`, projectCode: p.masterCode, month: r.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: 0, fin: r.costFin!, note: 'CP tài chính — luỹ kế dòng tiền âm × lãi suất (màn CP tài chính)' })),
+        ),
       ]
         .filter(inScope)
         .filter((e) => (part ? e[part] : 1) !== 0)
-        .filter((e) => !hideZero || e.sx || e.kd || e.chung || e.alloc || e.mgmt)
+        .filter((e) => !hideZero || e.sx || e.kd || e.chung || e.alloc || e.mgmt || e.fin)
         .filter((e) => !needle || [e.projectCode, e.note].some((v) => v.toLowerCase().includes(needle)))
         .sort((a, b) => a.month.localeCompare(b.month) || a.projectCode.localeCompare(b.projectCode)),
-    [ledger.cost, ledger.opex, ledger.mgmt, codes, from, to, needle, hideZero, part],
+    [ledger.cost, ledger.opex, ledger.mgmt, mgmtFromGroup, projects, codes, from, to, needle, hideZero, part],
   );
   // Bảng Tổng hợp: sổ Chi thực tế (SX · KD) + Chi phí chung (phân bổ từ sheet Chi phí chung riêng); CP quản lý chỉ cộng vào tổng
   // (CP quản lý chỉ hiện cột khi mở từ con số CP quản lý; chi tiết Chi phí chung của khối xem ở tab riêng)
@@ -116,8 +131,9 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
   const totalChung = costAll.reduce((s, e) => s + e.chung, 0);
   const totalAlloc = costAll.reduce((s, e) => s + e.alloc, 0);
   const totalMgmt = costAll.reduce((s, e) => s + e.mgmt, 0);
-  const totalCost = totalSx + totalKd + totalChung + totalMgmt + totalAlloc;
-  const shownTotal = isVhc ? vhcAllocTotal : isLines ? totalCash : part === 'sx' ? totalSx : part === 'kd' ? totalKd : part === 'chung' ? totalChung : part === 'alloc' ? totalAlloc : part === 'mgmt' ? totalMgmt : totalCost;
+  const totalFin = costAll.reduce((s, e) => s + e.fin, 0);
+  const totalCost = totalSx + totalKd + totalChung + totalMgmt + totalAlloc + totalFin;
+  const shownTotal = isVhc ? vhcAllocTotal : isLines ? totalCash : part === 'sx' ? totalSx : part === 'kd' ? totalKd : part === 'chung' ? totalChung : part === 'alloc' ? totalAlloc : part === 'mgmt' ? totalMgmt : part === 'fin' ? totalFin : totalCost;
   const mismatch = !needle && expected !== undefined && Math.round(expected) !== Math.round(shownTotal);
 
   const heading =
@@ -176,10 +192,10 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
               [heading],
               [periodText(from, to)],
               showMgmt
-                ? ['Mã công trình', 'Tháng', 'Chi phí quản lý', 'Diễn giải']
-                : ['Mã công trình', 'Tháng', 'Chi sản xuất', 'Chi kinh doanh', 'Chi phí chung', 'Diễn giải'],
-              ...cost.map((e) => (showMgmt ? [e.projectCode, fmtMonth(e.month), e.mgmt, e.note] : [e.projectCode, fmtMonth(e.month), e.sx, e.kd, chungOf(e), e.note])),
-              ...(showMgmt ? [] : [['Tổng chi phí', '', totalCost, '', '', `gồm Chi phí chung ${fmt(totalAlloc + totalChung)} · CP quản lý ${fmt(totalMgmt)}`]]),
+                ? ['Mã công trình', 'Tháng', mgmtLabel, 'Diễn giải']
+                : ['Mã công trình', 'Tháng', 'Chi sản xuất', 'Chi kinh doanh', 'Chi phí chung', 'CP tài chính', 'Diễn giải'],
+              ...cost.map((e) => (showMgmt ? [e.projectCode, fmtMonth(e.month), e.mgmt, e.note] : [e.projectCode, fmtMonth(e.month), e.sx, e.kd, chungOf(e), e.fin, e.note])),
+              ...(showMgmt ? [] : [['Tổng chi phí', '', totalCost, '', '', '', `gồm Chi phí chung ${fmt(totalAlloc + totalChung)} · ${mgmtLabel} ${fmt(totalMgmt)} · CP tài chính ${fmt(totalFin)}`]]),
             ];
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = (kind === 'revenue' ? [12, 60, 16, 40, 14, 36] : kind === 'cashIn' ? [12, 60, 16, 40, 14, 36, 10, 16] : [16, 12, 18, 18, 18, 18, 18, 60]).map((wch) => ({ wch }));
@@ -208,7 +224,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
             <p className="text-[12px] text-slate-600 font-semibold mt-0.5">{title}</p>
             <p className="text-[11px] text-slate-500">
               {periodText(from, to)} · ĐVT: VNĐ · Nguồn: sổ kế toán import
-              {isVhc ? ' (sheet Chi phí chung theo khối, phân bổ theo tỉ lệ chi phí sản xuất của dự án trong tháng)' : kind === 'cost' ? ' (Chi thực tế + Chi phí chung (sheet riêng) + Chi phí quản lý)' : ''}
+              {isVhc ? ' (sheet Chi phí chung theo khối, phân bổ theo tỉ lệ chi phí sản xuất của dự án trong tháng)' : kind === 'cost' ? ` (Chi thực tế + Chi phí chung (sheet riêng) + ${mgmtFromGroup ? 'CP quản lý phân bổ từ tập đoàn (màn CP quản lý phân bổ)' : 'Chi phí quản lý'}) + CP tài chính (màn CP tài chính)` : ''}
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -328,9 +344,10 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                     <th className={`${th} text-right ${part && part !== 'sx' ? 'opacity-40' : ''}`}>Chi sản xuất</th>
                     <th className={`${th} text-right ${part && part !== 'kd' ? 'opacity-40' : ''}`}>Chi kinh doanh</th>
                     <th className={`${th} text-right ${part && part !== 'chung' ? 'opacity-40' : ''}`} title="Phân bổ từ sheet Chi phí chung (file Kế toán theo khối + tháng)">Chi phí chung</th>
+                    <th className={`${th} text-right ${part && part !== 'fin' ? 'opacity-40' : ''}`} title="Tính ở màn CP tài chính: luỹ kế dòng tiền âm × lãi suất tháng">CP tài chính</th>
                       </>
                     )}
-                    {showMgmt && <th className={`${th} text-right`} title="Sổ Chi phí quản lý (Kế toán phân bổ theo dự án)">Chi phí quản lý</th>}
+                    {showMgmt && <th className={`${th} text-right`} title={mgmtFromGroup ? 'MM tính từ giờ log (Jira / bảng chấm công staffing) × định mức, ver chốt mới nhất — màn CP quản lý phân bổ từ tập đoàn' : 'Sổ Chi phí quản lý (Kế toán phân bổ theo dự án)'}>{mgmtLabel}</th>}
                     <th className={`${th} text-left min-w-[240px]`}>Diễn giải</th>
                   </tr>
                 </thead>
@@ -339,13 +356,13 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                     <tr key={e.id} className={erp.tr}>
                       <td className={`${td} font-mono text-blue-600`}>{e.projectCode}</td>
                       <td className={`${td} font-mono`}>{fmtMonth(e.month)}</td>
-                      {(showMgmt ? [e.mgmt] : [e.sx, e.kd, chungOf(e)]).map((v, j) => (
+                      {(showMgmt ? [e.mgmt] : [e.sx, e.kd, chungOf(e), e.fin]).map((v, j) => (
                         <td key={j} className={`${td} text-right font-mono ${v ? 'font-bold text-rose-700' : 'text-slate-400'}`}>{fmt(v)}</td>
                       ))}
                       <td className={`${td} text-slate-600`}>{e.note || <span className="text-slate-300">—</span>}</td>
                     </tr>
                   ))}
-                  {!cost.length && <EmptyRow cols={showMgmt ? 4 : 6} />}
+                  {!cost.length && <EmptyRow cols={showMgmt ? 4 : 7} />}
                 </tbody>
                 {cost.length > 0 && (
                   <tfoot>
@@ -363,9 +380,10 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                           <td className={`${td} text-right font-mono`}>{fmt(totalSx)}</td>
                           <td className={`${td} text-right font-mono`}>{fmt(totalKd)}</td>
                           <td className={`${td} text-right font-mono`}>{fmt(totalAlloc + totalChung)}</td>
+                          <td className={`${td} text-right font-mono`}>{fmt(totalFin)}</td>
                           <td className={`${td} text-slate-500 font-semibold`}>
                             Tổng chi phí: {fmt(totalCost)}
-                            {totalMgmt > 0 && <span className="block text-[11px] font-normal">gồm CP quản lý {fmt(totalMgmt)}</span>}
+                            {totalMgmt > 0 && <span className="block text-[11px] font-normal">gồm {mgmtLabel} {fmt(totalMgmt)}</span>}
                           </td>
                         </>
                       )}

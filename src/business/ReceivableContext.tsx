@@ -133,6 +133,16 @@ export const lateInfo = (r: Receivable, today = todayIso()) => {
   if (paidDate) return { days: daysBetween(r.dueDate, paidDate), settled: true };
   return { days: daysBetween(r.dueDate, today), settled: false };
 };
+/**
+ * Hạn gốc = hạn thanh toán trước lần "Điều chỉnh lịch thanh toán" đầu tiên (chưa điều chỉnh ⇒ chính là hạn đang áp dụng).
+ * Lấy từ lịch sử: dòng điều chỉnh đầu tiên ghi "Hạn thanh toán dd/mm/yyyy → dd/mm/yyyy".
+ */
+export const originalDueOf = (r: Pick<Receivable, 'dueDate' | 'history'>) => {
+  const m = r.history.find((h) => h.action === 'Điều chỉnh lịch thanh toán')?.detail.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : r.dueDate;
+};
+/** Đã điều chỉnh lịch thanh toán (hạn đang áp dụng khác hạn gốc). */
+export const isRescheduled = (r: Pick<Receivable, 'dueDate' | 'history'>) => originalDueOf(r) !== r.dueDate;
 export type RecState = 'Đã thu đủ' | 'Thu một phần' | 'Chưa thu';
 export const stateOf = (r: Receivable): RecState => (remainingOf(r) <= 0 ? 'Đã thu đủ' : paidOf(r) > 0 ? 'Thu một phần' : 'Chưa thu');
 
@@ -239,7 +249,15 @@ const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
   const shift = [0, 2, 4];
   return recs.map((r) => {
     const i = picks.indexOf(r);
-    return i < 0 ? r : { ...r, dueDate: addDays(today, shift[i]) };
+    if (i < 0) return r;
+    const due = addDays(today, shift[i]);
+    // Công nợ "còn 4 ngày": ghi là đã điều chỉnh lịch thanh toán (hạn gốc đã qua) để thấy thông số "Quá hạn theo hạn gốc"
+    if (i === 2) {
+      const orig = r.dueDate < today ? r.dueDate : addDays(today, -9);
+      const d = (x: string) => x.split('-').reverse().join('/');
+      return { ...r, dueDate: due, history: [...r.history, { at: `${addDays(today, -2)}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(orig)} → ${d(due)}`, reason: 'Khách hàng xin lùi hạn (dữ liệu mẫu)' }] };
+    }
+    return { ...r, dueDate: due };
   });
 };
 

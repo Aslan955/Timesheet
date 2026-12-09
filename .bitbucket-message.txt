@@ -1,10 +1,23 @@
-[Prototype Timesheet] Quản trị dự án & Tài chính › Quản lý hợp đồng (màn mới) — hợp đồng đã ký lấy từ PAKD của dự án kinh doanh
+[Prototype Timesheet] Quản trị dự án & Tài chính › Công nợ phải thu — chia 2 tab Thông số chính / Biểu đồ, 4 ô thông số nhanh theo số dư và hạn thanh toán, bộ lọc Khối / Mã KH / Mã dự án
 
 THÊM MỚI
-- Quản trị dự án & Tài chính › Quản lý hợp đồng (menu mới, sau Công nợ phải trả): danh sách hợp đồng ĐÃ KÝ của các dự án kinh doanh; thông tin lấy từ Phương án kinh doanh (PAKD) của dự án (Số HĐ, Ngày ký trên HĐ, Ngày ký thực tế, Giá trị HĐ, Thời gian thực hiện, Phạm vi công việc, Mốc nghiệm thu / thanh toán), thiếu thì lấy khung Hợp đồng của dự án.
-- Quản lý hợp đồng › Danh sách: cột Số HĐ, Ngày ký, Dự án (mã + tên), Khách hàng, Khối, GĐ kinh doanh, Giá trị HĐ, Thời hạn thực hiện, Thời hạn (Chưa bắt đầu / Đang hiệu lực / Sắp hết hạn ≤ 30 ngày / Hết hạn, còn bao nhiêu ngày), Mốc tiếp theo, Số mốc quá hạn, Phụ lục, Đã xuất hoá đơn, Đã thu, Còn phải thu; dòng Tổng; ô KPI (Hợp đồng đã ký, Tổng giá trị, Đã thu, Có mốc quá hạn, Sắp hết hạn); tìm kiếm; Lọc nhanh (đang hiệu lực / sắp hết hạn / hết hạn / có mốc quá hạn / có mốc trong 30 ngày tới / còn phải thu); phễu lọc cột; Xuất Excel (sheet Hợp đồng + Mốc nghiệm thu).
-- Quản lý hợp đồng › Chi tiết: thông tin hợp đồng, phạm vi công việc, bảng mốc nghiệm thu / thanh toán theo PAKD (tháng, % HĐ, giá trị, tỷ lệ thanh toán, hạn gửi hồ sơ, điều kiện nghiệm thu, thời gian chờ) + theo dõi thực hiện từng mốc (nút "Cập nhật": ngày gửi hồ sơ, ngày nghiệm thu thực tế, ghi chú; trạng thái Đã nghiệm thu / Đã gửi hồ sơ / Quá hạn / Sắp đến hạn / Chưa đến hạn); phụ lục & file hợp đồng; công nợ phải thu của hợp đồng (đối chiếu Công nợ phải thu theo mã dự án); lịch sử; nút "Mở dự án / PAKD".
-- Quản lý hợp đồng › Sửa hợp đồng: sửa số HĐ, ngày ký, giá trị, thời hạn, lý do lệch, file, phụ lục ngay tại màn (dùng chung popup Cập nhật ký hợp đồng của dự án) ⇒ ghi vào dự án và tự đồng bộ xuống PAKD. Kế hoạch mốc (tháng, %, điều kiện) sửa trong PAKD vì phải đi lại luồng duyệt.
-- Quản lý hợp đồng (dữ liệu mẫu): dự án chưa nhập mốc trên PAKD dùng mốc mẫu giả lập (Tạm ứng 20%, Nghiệm thu GĐ1 30%, GĐ2 30%, Quyết toán 20%) chia theo thời hạn HĐ, ghi rõ "Mốc mẫu"; mốc đã qua phần lớn đã nghiệm thu, vài mốc quá hạn / đã gửi hồ sơ.
+- Công nợ phải thu: chia màn thành 2 tab. Tab "Thông số chính" là màn tổng hợp hiện tại (4 ô thông số nhanh + bảng công nợ), tab "Biểu đồ" mới. Màn nhớ tab đã chọn trên trình duyệt.
+- Công nợ phải thu › tab Biểu đồ: dùng chung bộ lọc Khối / Mã KH / Mã dự án và người xem với tab Thông số chính (đổi ở tab này thì tab kia đổi theo). Có 7 biểu đồ, mỗi biểu đồ chuyển được sang xem dạng bảng, rê chuột hiện số tiền chi tiết:
+  · Số dư phải thu theo khối (chưa chọn Khối) → theo khách hàng (đã chọn Khối) → theo dự án (đã chọn KH) → theo hóa đơn (đã chọn dự án); mỗi thanh chia phần Chưa quá hạn / Quá hạn theo hạn gốc; hiện 8 nhóm lớn nhất, còn lại gộp "Khác"; bấm vào thanh để lọc xuống cấp đó.
+  · Tuổi nợ theo hạn gốc: Chưa đến hạn, Quá hạn 1–30, 31–60, 61–90, trên 90 ngày (số tiền còn phải thu và số khoản).
+  · Tổng số dư phải thu (tỷ đồng): biểu đồ tròn chia Đã quá hạn / Chưa quá hạn (theo hạn gốc) / Thiếu hạn gốc (công nợ không có hạn thanh toán), kèm số tiền, tỷ trọng, số khoản; tổng khớp ô "Tổng số dư phải thu".
+  · Quá hạn theo hạn gốc (tỷ đồng): cột theo khối G1, G2, G3, G4, GPDV, BFSI, Chưa gán khối; tổng khớp ô "Quá hạn theo hạn gốc".
+  · Đến hạn trong 7 ngày tới (tỷ đồng): cột theo từng ngày từ ngày mai đến hôm nay + 7, số tiền còn phải thu của công nợ có hạn TT đang áp dụng rơi vào ngày đó.
+  · Đến hạn hôm nay (tỷ đồng): cột theo khối G1, G2, G3, G4, GPDV, BFSI, Chưa gán khối (Toàn công ty hiện đủ các khối kể cả bằng 0; đã lọc thì chỉ hiện khối trong phạm vi).
+  · Đến hạn thanh toán và đã thu theo tháng: 6 tháng trước → tháng này → 5 tháng tới; Đến hạn = tổng cộng gồm thuế của công nợ có hạn TT đang áp dụng trong tháng, Đã thu = tiền thu theo ngày thu.
+THAY ĐỔI
+- Công nợ phải thu › Tổng hợp: thay 5 ô thông số nhanh (Tổng cộng gồm thuế / Đã thanh toán / Còn phải thanh toán / Hóa đơn quá hạn chưa thu đủ / Cần bổ sung số hóa đơn) bằng 4 ô: Tổng số dư phải thu (Σ Còn phải thanh toán của các công nợ chưa thu đủ) · Quá hạn theo hạn gốc (còn phải thu, hạn thanh toán trước mọi lần điều chỉnh lịch đã qua; ghi số ngày lâu nhất và số khoản đã dời hạn) · Đến hạn trong vòng 7 ngày (hạn đang áp dụng từ hôm nay đến hôm nay + 7) · Đến hạn hôm nay. Mỗi ô hiện số tiền còn phải thu và số khoản; bấm ô 2, 3, 4 để lọc bảng, bấm lại hoặc bấm ô Tổng số dư để bỏ lọc. Số của 4 ô tính theo phạm vi Khối / Mã KH / Mã dự án đang chọn (mặc định Toàn công ty), không đổi theo ô tìm và phễu lọc cột.
+- Công nợ phải thu › Tổng hợp › Bộ lọc: thêm 3 ô chọn Khối (mặc định "Toàn công ty") → Mã KH (mã + tên khách hàng theo Danh sách dự án) → Mã dự án, lọc liên hoàn (chọn Khối thì Mã KH, Mã dự án chỉ còn giá trị thuộc khối đó), nút "Bỏ lọc"; đổi người xem mà phạm vi không còn thì tự bỏ lọc. Cả 3 ô chọn có ô tìm kiếm ngay trong danh sách (gõ mã hoặc tên, không phân biệt hoa thường / dấu; ↑ ↓ Enter để chọn, Esc đóng, nút ✕ trên ô để bỏ chọn).
+- Công nợ phải thu › Tổng hợp: cột Hạn TT ghi thêm "Hạn gốc dd/mm/yyyy" với công nợ đã điều chỉnh lịch thanh toán.
+- Công nợ phải thu (dữ liệu mẫu): 1 công nợ mẫu được ghi là đã điều chỉnh lịch thanh toán (hạn gốc đã qua, hạn mới còn 4 ngày).
 
-File chính: src/components/BizContractPage.tsx (mới), src/business/contractStore.ts (mới), src/App.tsx, src/constants.ts
+XOÁ / BỎ
+- Công nợ phải thu › Tổng hợp › Bộ lọc: bỏ 2 ô tích "Chỉ hóa đơn quá hạn chưa thu đủ" và "Chỉ hóa đơn cần bổ sung số HĐ" (hóa đơn thiếu số vẫn lọc được bằng phễu cột Số hóa đơn; quá hạn xem ở ô "Quá hạn theo hạn gốc").
+- Công nợ phải thu › Tổng hợp: ẩn dòng chú thích "Công nợ là nguồn của Doanh thu thực tế ở Báo cáo hiệu quả dự án…" phía trên bảng (việc đồng bộ sang báo cáo không đổi).
+
+File chính: src/components/ReceivablePage.tsx, src/components/ReceivableCharts.tsx (mới — tab Biểu đồ), src/business/ReceivableContext.tsx, src/components/erp/SearchSelect.tsx (mới — ô chọn có tìm kiếm dùng chung)

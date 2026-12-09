@@ -43,14 +43,17 @@ export interface CostParts {
   direct: number;
   alloc: number;
   mgmt: number;
+  /** CP tài chính (màn CP tài chính). */
+  fin: number;
 }
 export const costParts = (rows: BizMonthRow[], from: string, to: string): CostParts => {
-  const t: CostParts = { direct: 0, alloc: 0, mgmt: 0 };
+  const t: CostParts = { direct: 0, alloc: 0, mgmt: 0, fin: 0 };
   rows.forEach((r) => {
     if (r.month < from || r.month > to) return;
     t.direct += r.costSx + r.costKd + (r.costChung || 0);
     t.alloc += r.costAlloc || 0;
     t.mgmt += r.costMgmt || 0;
+    t.fin += r.costFin || 0;
   });
   return t;
 };

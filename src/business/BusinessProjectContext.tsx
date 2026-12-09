@@ -316,10 +316,12 @@ export type BizMonthRow = {
   costChung?: number;
   costAlloc?: number;
   costMgmt?: number;
+  /** CP tài chính — chỉ gắn khi Báo cáo hiệu quả dự án nạp số từ màn CP tài chính (không lưu ở dự án). */
+  costFin?: number;
 } & Record<FinMetric, number>;
-/** Tổng chi phí 1 tháng = Chi SX + Chi KD + Chi phí chung + Chi phí quản lý + Chi phí phân bổ (kế hoạch chỉ có SX + KD). */
-export const totalCost = (r: Pick<BizMonthRow, 'costSx' | 'costKd' | 'costChung' | 'costAlloc' | 'costMgmt'>) =>
-  (r.costSx || 0) + (r.costKd || 0) + (r.costChung || 0) + (r.costMgmt || 0) + (r.costAlloc || 0);
+/** Tổng chi phí 1 tháng = Chi SX + Chi KD + Chi phí chung + Chi phí quản lý + Chi phí phân bổ + CP tài chính (kế hoạch chỉ có SX + KD). */
+export const totalCost = (r: Pick<BizMonthRow, 'costSx' | 'costKd' | 'costChung' | 'costAlloc' | 'costMgmt' | 'costFin'>) =>
+  (r.costSx || 0) + (r.costKd || 0) + (r.costChung || 0) + (r.costMgmt || 0) + (r.costAlloc || 0) + (r.costFin || 0);
 
 export interface BizPlanImport {
   fileName: string;

@@ -9,6 +9,8 @@ import { CalendarClock, Check, CheckCircle2, ChevronRight, Flag, SkipForward, X,
 import { BizProject, BizRole, CLOSE_EXTRA_FIELDS, closeOutsourceError, CLOSE_REVIEW_FIELDS, CloseExtraCost, CloseExtraKey, CloseReview, closeReviewMissing, closeApproveTo, closeEntryState, closePendingStep, closeStateLabel, closeTargetLabel, PAKD_STEP_LABEL, pendingOutsource } from '../business/BusinessProjectContext';
 import { CASH_SPEED_RULE, CashSpeed, CloseLine, closeSummary, closeTrack, isFast, lineTone, parseCloseAmount, pctText, roundHalfUp, timeText } from '../business/projectClose';
 import { Btn, FolderTabs, KpiBox, Tag, erp } from './erp/Erp';
+import { useMgmtMm } from '../business/mgmtHours';
+import { lockedAllocOf } from '../business/mgmtAllocStore';
 
 export type CloseMode = 'request' | 'decide' | 'view';
 
@@ -56,9 +58,12 @@ export const ProjectCloseModal: React.FC<{
   const [extraErr, setExtraErr] = useState<CloseExtraKey[]>([]);
   // Đọc số kiểm chặt của P-08 (BR-019 (c), D-33); trống / sai dạng ⇒ null ⇒ E-010
   const parsed = (k: CloseExtraKey) => parseCloseAmount(draft[k]);
-  const draftNums = { finance: parsed('finance') ?? 0, mgmt: parsed('mgmt') ?? 0, other: parsed('other') ?? 0 };
+  // Chi phí quản lý: hệ thống lấy cứng = luỹ kế CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất các tháng đã chốt), Kế toán không sửa
+  const { st: mg, src: mmSrc } = useMgmtMm();
+  const groupMgmt = useMemo(() => Object.keys(mg.versions).reduce((a, m) => a + (lockedAllocOf(mg, mmSrc, p, m) ?? 0), 0), [mg, mmSrc, p]);
+  const draftNums = { finance: parsed('finance') ?? 0, mgmt: acctStep ? groupMgmt : parsed('mgmt') ?? 0, other: parsed('other') ?? 0 };
   // Gửi yêu cầu mới ⇒ chưa có số Kế toán nhập (bỏ số của lần bị từ chối — D-8); bước Kế toán ⇒ xem trước số đang nhập
-  const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p, undefined, mode === 'request' ? null : undefined)), [p, acctStep, mode, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p, undefined, mode === 'request' ? null : undefined)), [p, acctStep, mode, draft, groupMgmt]); // eslint-disable-line react-hooks/exhaustive-deps
   const noteTooLong = () => {
     const over = note.trim().length > NOTE_MAX;
     if (over) document.querySelector<HTMLTextAreaElement>('[data-testid=close-note]')?.focus();
@@ -74,6 +79,7 @@ export const ProjectCloseModal: React.FC<{
     if (closePendingStep(p.closeRequest) === 'BOD' && outsourceErr()) return; // BOD duyệt: yêu cầu giữ "Chờ BOD duyệt đóng"
     if (!acctStep) return onDecide?.(true, note.trim());
     const bad = CLOSE_EXTRA_FIELDS.map((f) => f.key).filter((k) => {
+      if (k === 'mgmt') return false; // lấy cứng từ CP phân bổ tập đoàn
       const v = parsed(k);
       return v === null || v < 0;
     });
@@ -275,7 +281,8 @@ export const ProjectCloseModal: React.FC<{
             )}
             {acctStep && tab === 'compare' && (
               <p className="px-3 py-1.5 border-t border-amber-200 bg-amber-50 text-[12px] text-amber-800" data-testid="extra-hint">
-                <b>Kế toán nhập</b> Chi phí tài chính, Chi phí quản lý, Chi phí khác (bắt buộc, không có thì nhập 0) — cộng vào Tổng chi phí thực tế và lợi nhuận trước thuế.
+                <b>Kế toán nhập</b> Chi phí tài chính, Chi phí khác (bắt buộc, không có thì nhập 0); <b>Chi phí quản lý</b> hệ thống tự lấy = luỹ kế CP quản lý phân bổ từ tập đoàn
+                (ver chốt mới nhất các tháng đã chốt), không sửa được — cả 3 khoản cộng vào Tổng chi phí thực tế và lợi nhuận trước thuế.
                 {extraErr.length > 0 && <span className="text-rose-600 font-semibold"> Nhập đủ {extraErr.map((k) => CLOSE_EXTRA_FIELDS.find((f) => f.key === k)!.label.toLowerCase()).join(', ')}.</span>}
               </p>
             )}
@@ -430,14 +437,24 @@ const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof close
       <tr key={l.key} className={`${erp.tr} ${l.key === 'profit' || l.key === 'pbt' || l.key === 'net' ? 'bg-[#fffbea]' : ''}`}>
         <td className={`${erp.td} border-l-0 ${l.level ? 'pl-7 text-slate-600' : ''} ${l.bold ? 'font-bold text-slate-900' : ''}`}>
           {l.label}
-          {l.extra && (
-            <span className="ml-1.5 text-[10.5px] px-1 py-px rounded-[2px] border border-amber-300 bg-amber-50 text-amber-700 align-middle">
-              {l.pendingExtra && !edit ? 'Chờ Kế toán nhập' : `Kế toán nhập${edit ? ' *' : ''}`}
+          {l.extra === 'mgmt' ? (
+            <span
+              className="ml-1.5 text-[10.5px] px-1 py-px rounded-[2px] border border-sky-300 bg-sky-50 text-sky-700 align-middle"
+              title="Luỹ kế CP quản lý phân bổ từ tập đoàn của dự án (ver chốt mới nhất các tháng Kế toán đã chốt) — hệ thống tự lấy ở bước Kế toán, không sửa"
+              data-testid="extra-mgmt-auto"
+            >
+              {l.pendingExtra && !edit ? 'Tự lấy ở bước Kế toán' : 'Tự động — CP phân bổ tập đoàn'}
             </span>
+          ) : (
+            l.extra && (
+              <span className="ml-1.5 text-[10.5px] px-1 py-px rounded-[2px] border border-amber-300 bg-amber-50 text-amber-700 align-middle">
+                {l.pendingExtra && !edit ? 'Chờ Kế toán nhập' : `Kế toán nhập${edit ? ' *' : ''}`}
+              </span>
+            )
           )}
         </td>
         <td className={`${erp.td} ${erp.num} ${l.bold ? 'font-semibold' : ''} ${l.plan !== null && !l.pct ? neg(l.plan) : ''}`}>{l.plan === null ? <span className="text-slate-300">—</span> : l.pct ? pct1(l.plan) : money(l.plan)}</td>
-        {l.extra && edit ? (
+        {l.extra && l.extra !== 'mgmt' && edit ? (
           <td className={`${erp.td} p-1`}>
             <input
               value={edit.draft[l.extra]}
