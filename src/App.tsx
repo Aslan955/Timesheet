@@ -35,6 +35,9 @@ import { MyWorkPage, WorkComparePage, WorkSearchPage } from './components/work/W
 import { WorkTimesheetPage } from './components/work/WorkTimesheet';
 import { WorkBoardPage } from './components/work/WorkBoardConfig';
 import { PayablePage } from './components/PayablePage';
+import { BizContractPage } from './components/BizContractPage';
+import { OvertimeStaffingPage } from './components/OvertimeStaffingPage';
+import { OvertimeProvider } from './overtime/OvertimeContext';
 import { PayrollProvider } from './payroll/PayrollContext';
 import { OnsiteProvider } from './onsite/OnsiteContext';
 import { ProjectLaborCostPage } from './components/ProjectLaborCostPage';
@@ -193,6 +196,8 @@ export default function App() {
         return <ReceivablePage />;
       case 'Công nợ phải trả':
         return <PayablePage />;
+      case 'Quản lý hợp đồng':
+        return <BizContractPage />;
       // iMIS Work — Quản lý công việc (thay Jira)
       case 'Work · Việc của tôi':
         return <WorkShell><MyWorkPage onNavigate={setActiveItem} /></WorkShell>;
@@ -251,6 +256,11 @@ export default function App() {
         return <AttendancePage />;
       case 'Tổng hợp công':
         return <AttendanceSummaryPage />;
+      case 'Overtime':
+        // Menu Overtime thật trỏ /TotalRequests?group=3 ⇒ Quản lý Đơn từ mở sẵn nhóm Đơn làm thêm giờ
+        return <RequestManagementPage key="ot" initialType="ot" />;
+      case 'OT Staffing':
+        return <OvertimeStaffingPage />;
       case 'Onsite':
         return <OnsitePage />;
       case 'Báo cáo Onsite':
@@ -350,6 +360,7 @@ export default function App() {
               <BusinessProjectProvider>
                 <BizTargetProvider>
                 <ReceivableProvider>
+                <OvertimeProvider>
                   <PayrollProvider>
                   <OnsiteProvider>
                     <BlockPlanProvider>
@@ -363,6 +374,7 @@ export default function App() {
                     </BlockPlanProvider>
                   </OnsiteProvider>
                   </PayrollProvider>
+                </OvertimeProvider>
                 </ReceivableProvider>
                 </BizTargetProvider>
               </BusinessProjectProvider>

@@ -30,6 +30,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { HRAdminCenter } from './HRAdminCenter';
 import { OnsiteRequestPanel, onsiteRequestCounts } from './OnsitePage';
 import { useOnsite } from '../onsite/OnsiteContext';
+import { OvertimeRequestPanel } from './OvertimePage';
+import { overtimeRequestCounts } from './overtime/OvertimeRequestList';
+import { useOvertime } from '../overtime/OvertimeContext';
 
 // Request type definitions
 interface RequestType {
@@ -57,7 +60,11 @@ interface RequestInstance {
   teamMembers?: string[];
 }
 
-export const RequestManagementPage: React.FC = () => {
+export const RequestManagementPage: React.FC<{ initialType?: string }> = ({ initialType }) => {
+  // Đơn làm thêm giờ dùng kho + logic theo code thật (OvertimeRequestComponent / OvertimeCruComponent)
+  const { viewer: otViewer, requests: otRequests } = useOvertime();
+  const otCounts = overtimeRequestCounts(otViewer, otRequests);
+  const [otCreateTick, setOtCreateTick] = useState(0);
   // Đơn onsite dùng kho + logic theo code thật (OnsiteRequestComponent), không dùng dữ liệu mock của trang này
   const { records: onsiteRecords, role: onsiteRole } = useOnsite();
   const onsiteCounts = onsiteRequestCounts(onsiteRecords, onsiteRole);
@@ -65,7 +72,7 @@ export const RequestManagementPage: React.FC = () => {
   // States
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'my-requests' | 'pending-approval' | 'hr-admin'>('all');
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string | null>(null);
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string | null>(initialType ?? null);
   
   // Selections and rejection modal states
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -224,7 +231,7 @@ export const RequestManagementPage: React.FC = () => {
     {
       id: 'ot',
       title: 'Đơn làm thêm giờ',
-      code: 'DLTG-CN',
+      code: 'DLTG',
       icon: (
         <div className="w-14 h-14 bg-[#fff7ed] border border-[#fed7aa] rounded-2xl flex items-center justify-center text-[#d97706] relative group-hover:scale-105 transition-transform duration-300">
           <Clock size={24} />
@@ -234,7 +241,7 @@ export const RequestManagementPage: React.FC = () => {
       bgIconColor: 'bg-[#f59e0b]',
       myCount: 38,
       approvalCount: 0,
-      description: 'Đăng ký làm thêm ngoài giờ hành chính hoặc vào cuối tuần, ngày lễ.',
+      description: 'Đăng ký làm thêm giờ theo giờ hoặc theo gói.',
     },
     {
       id: 'business',
@@ -958,6 +965,7 @@ export const RequestManagementPage: React.FC = () => {
   const filteredInstances = useMemo(() => {
     return instances.filter(inst => {
       if (inst.typeId === 'onsite') return false; // đơn onsite hiển thị ở panel theo code
+      if (inst.typeId === 'ot' || inst.typeId === 'ot_hourly' || inst.typeId === 'ot_package') return false; // đơn làm thêm giờ hiển thị ở panel theo code
       // 1. Filter by card selection click to highlight selected type
       if (selectedTypeFilter) {
         if (selectedTypeFilter === 'ot') {
@@ -1034,7 +1042,11 @@ export const RequestManagementPage: React.FC = () => {
               <div className="flex items-start justify-between">
                 <div className="flex space-x-4">
                   {type.icon}
-                  <div>
+                  <div
+                    className={type.id === 'ot' ? 'cursor-pointer' : undefined}
+                    data-testid={`rq-card-${type.id}`}
+                    onClick={type.id === 'ot' ? () => { setSelectedTypeFilter('ot'); setActiveFilter('all'); } : undefined}
+                  >
                     <h3 className="font-extrabold text-sm text-gray-800 leading-snug group-hover:text-blue-600 transition-colors">{type.title}</h3>
                     <p className="text-[10px] font-mono tracking-wider text-gray-400 font-bold mt-1 uppercase">{type.code}</p>
                   </div>
@@ -1056,15 +1068,17 @@ export const RequestManagementPage: React.FC = () => {
                       setActiveFilter('all');
                       setOnsiteCreateTick((t) => t + 1);
                     } else if (type.id === 'ot') {
-                      setActiveCreateModal('ot');
-                      setOtMode('hourly');
+                      setSelectedTypeFilter('ot');
+                      setActiveFilter('all');
+                      setOtCreateTick((t) => t + 1);
                     } else {
                       setActiveCreateModal(type.id);
                     }
                   }}
-                  style={type.id === 'onsite' && !onsiteCounts.canCreate ? { visibility: 'hidden' } : undefined}
+                  style={(type.id === 'onsite' && !onsiteCounts.canCreate) || (type.id === 'ot' && !otCounts.canCreate) ? { visibility: 'hidden' } : undefined}
                   className="p-2 py-1.5 bg-emerald-500 text-white rounded-lg hover:bg-emerald-650 shadow-sm transition-all flex items-center justify-center font-bold"
                   title="Tạo đơn mới"
+                  data-testid={`rq-add-${type.id}`}
                 >
                   <Plus size={16} />
                 </button>
@@ -1076,9 +1090,10 @@ export const RequestManagementPage: React.FC = () => {
                       setSelectedTypeFilter(type.id);
                       setActiveFilter('my-requests');
                     }}
+                    data-testid={`rq-mine-${type.id}`}
                     className="px-3 py-1.5 bg-[#17a2b8] hover:bg-[#138496] text-white text-[10px] font-bold rounded-lg transition-colors flex items-center space-x-1"
                   >
-                    <span>{type.id === 'onsite' ? onsiteCounts.my : dynamicCounts[type.id]?.myCount ?? 0} Y/c của tôi</span>
+                    <span>{type.id === 'onsite' ? onsiteCounts.my : type.id === 'ot' ? otCounts.my : dynamicCounts[type.id]?.myCount ?? 0} Y/c của tôi</span>
                   </button>
 
                   {/* Pending approvals count badge */}
@@ -1094,7 +1109,7 @@ export const RequestManagementPage: React.FC = () => {
                     }}
                     className="px-3 py-1.5 bg-[#495057] hover:bg-[#343a40] text-white text-[10px] font-bold rounded-lg transition-colors flex items-center space-x-1"
                   >
-                    <span>{type.id === 'onsite' ? onsiteCounts.pending : dynamicCounts[type.id]?.approvalCount ?? 0} Cần phê duyệt</span>
+                    <span>{type.id === 'onsite' ? onsiteCounts.pending : type.id === 'ot' ? otCounts.pending : dynamicCounts[type.id]?.approvalCount ?? 0} Cần phê duyệt</span>
                   </button>
                 </div>
               </div>
@@ -1154,6 +1169,12 @@ export const RequestManagementPage: React.FC = () => {
           embedded
           initialScope={activeFilter === 'my-requests' ? 'mine' : activeFilter === 'pending-approval' ? 'pending' : 'all'}
           createTick={onsiteCreateTick}
+          onClose={() => { setSelectedTypeFilter(null); setActiveFilter('all'); }}
+        />
+      ) : selectedTypeFilter === 'ot' && activeFilter !== 'hr-admin' ? (
+        <OvertimeRequestPanel
+          initialScope={activeFilter === 'my-requests' ? 'mine' : activeFilter === 'pending-approval' ? 'pending' : 'all'}
+          createTick={otCreateTick}
           onClose={() => { setSelectedTypeFilter(null); setActiveFilter('all'); }}
         />
       ) : activeFilter === 'hr-admin' ? (

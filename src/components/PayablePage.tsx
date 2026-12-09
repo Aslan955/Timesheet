@@ -1,23 +1,22 @@
 /**
  * PayablePage — "Công nợ phải trả" (module Quản trị dự án & Tài chính), dựng theo file mẫu "Công nợ phải trả - Gửi Nam.xlsx" (sheet "Phải trả").
  *
- *  1. Tổng hợp công nợ phải trả: đúng các cột A–AC của file; cột Y–AB (Ngày thanh toán thực tế + Hình thức) là vùng CFO điền,
- *     1 dòng có nhiều đợt thanh toán; dòng Tổng; phễu lọc từng cột; tìm kiếm; Xuất Excel (đúng mẫu); Import Excel;
- *     tự sinh dòng từ Đề nghị thanh toán đã duyệt (phân hệ Quy trình).
- *  2. Tạo / Chi tiết công nợ phải trả: Kế toán nhập A–X (Mã dự án ⇒ tự lấy Tên dự án, Khối); CFO thêm / sửa / xoá đợt thanh toán
- *     (điền là chi luôn, sửa ngày nhiều lần có lịch sử); nhóm Tài chính ghi chú (AC). Lịch sử mọi thao tác.
- *  Công thức như file: U = S × T · V = Σ các đợt (nguyên tệ) · W = (S − V) × T. Dữ liệu mẫu giả lập.
+ *  1. Tổng hợp công nợ phải trả: đúng các cột A–AC của file; cột Y–AB (Ngày thanh toán thực tế + Hình thức) là vùng chi tiền,
+ *     1 dòng có nhiều đợt thanh toán; dòng Tổng; phễu lọc từng cột; tìm kiếm; Xuất Excel (đúng mẫu); Import Excel.
+ *     Khoản chi chỉ nhập tay hoặc import (không tự sinh từ Đề nghị thanh toán).
+ *  2. Tạo / Chi tiết công nợ phải trả: Kế toán nhập A–X (Mã dự án ⇒ tự lấy Tên dự án, Khối); người chi thêm / sửa / xoá đợt của mình,
+ *     CFO sửa / xoá mọi đợt (điền là chi luôn, sửa ngày nhiều lần có lịch sử); nhóm Tài chính ghi chú (AC); BOD chỉ xem. Lịch sử mọi thao tác.
+ *  Công thức: U = S × T · Đã TT (VNĐ) = Σ số tiền đợt × tỷ giá đợt · W = (S − V) × T. Dữ liệu mẫu giả lập.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Download, FileInput, FileText, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
+import { AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { useReceivables } from '../business/ReceivableContext';
 import {
-  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, payeeInfo, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
-  pendingFromRequests, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, syncFromRequests, todayIso, useApUser, usePayables, vndOf,
+  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByCode, empCodeOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
+  payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
 } from '../business/payableStore';
-import { useRequests } from './process/requestStore';
 import { PROC_PEOPLE, personLabel } from './process/processStore';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
@@ -157,6 +156,9 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; planId?: string; onClose
   const [method, setMethod] = useState(pay?.method || p.plans.find((x) => x.id === first)?.method || PAY_METHODS[0]);
   const [note, setNote] = useState(pay?.note || '');
   const [reason, setReason] = useState('');
+  const isFx = p.currency !== 'VND';
+  const [rateTxt, setRateTxt] = useState(fx(pay ? payRateOf(p, pay) : p.rate));
+  const payRate = isFx ? parseNum(rateTxt) : 1;
   const pick = (id: string) => {
     setSel(id);
     if (pay) return;
@@ -177,12 +179,14 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; planId?: string; onClose
             ? plan
               ? `Số tiền không được vượt số còn lại của kế hoạch lần ${no} (${fx(max, p.currency)} ${p.currency}).`
               : `Số tiền không được vượt phần chưa lên kế hoạch (${fx(max, p.currency)} ${p.currency}).`
-            : !method
-              ? 'Chọn hình thức thanh toán.'
-              : '';
+            : payRate == null || payRate <= 0
+              ? 'Nhập tỷ giá ngày chi lớn hơn 0.'
+              : !method
+                ? 'Chọn hình thức thanh toán.'
+                : '';
   const ok = () => {
     if (err) return flash(err, 'error');
-    const x = { date, amountFx: a!, method, note: note.trim() || undefined, planId: sel || undefined };
+    const x = { date, amountFx: a!, rate: payRate!, method, note: note.trim() || undefined, planId: sel || undefined };
     if (pay) apActions.editPayment(user, p.id, pay.id, x, reason.trim());
     else apActions.pay(user, p.id, x);
     const remAll = Math.max(0, r2(maxAll - a!));
@@ -238,7 +242,7 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; planId?: string; onClose
       <FormRow
         label={`Số tiền chi (${p.currency})`}
         required
-        hint={`${plan ? `Kế hoạch lần ${no} còn ${fx(max, p.currency)} ${p.currency}. Chi ít hơn thì phần thiếu vẫn chờ chi ở lần này.` : `Còn được chi ${fx(max, p.currency)} ${p.currency}. Chi một phần thì nhập số nhỏ hơn.`}${p.currency !== 'VND' ? ` (Tỷ giá ${fx(p.rate)})` : ''}`}
+        hint={plan ? `Kế hoạch lần ${no} còn ${fx(max, p.currency)} ${p.currency}. Chi ít hơn thì phần thiếu vẫn chờ chi ở lần này.` : `Còn được chi ${fx(max, p.currency)} ${p.currency}. Chi một phần thì nhập số nhỏ hơn.`}
       >
         <span className="flex h-8 items-stretch rounded-[3px] border border-slate-300 overflow-hidden bg-white focus-within:border-[#1f5fa8]">
           <input value={amt} onChange={(e) => setAmt(e.target.value)} onBlur={() => a != null && setAmt(fx(a, p.currency))} className="min-w-0 flex-1 px-2 text-right text-[13px] tabular-nums outline-none" data-testid="pay-amount" />
@@ -256,6 +260,11 @@ const PayModal: React.FC<{ p: Payable; pay?: ApPayment; planId?: string; onClose
           ))}
         </span>
       </FormRow>
+      {isFx && (
+        <FormRow label="Tỷ giá ngày chi" required hint={`VNĐ / 1 ${p.currency} — tỷ giá trên khoản chi: ${fx(p.rate)}${a != null && payRate ? `. Quy đổi đợt này: ${fmt(a * payRate)} VNĐ` : ''}`}>
+          <input value={rateTxt} onChange={(e) => setRateTxt(e.target.value)} onBlur={() => payRate != null && setRateTxt(fx(payRate))} className={`${erp.inputFull} text-right tabular-nums`} data-testid="pay-rate" />
+        </FormRow>
+      )}
       <FormRow label="Ngày chi tiền (ngày thanh toán thực tế)" required hint="Cột Y–AA. Sửa lại được nhiều lần, mỗi lần sửa đều lưu lịch sử.">
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={erp.inputFull} data-testid="pay-date" />
       </FormRow>
@@ -662,7 +671,7 @@ const DateModal: React.FC<{ p: Payable; pay: ApPayment; onClose: () => void; fla
   const err = !date ? 'Nhập ngày thanh toán thực tế.' : date === pay.date ? 'Ngày mới phải khác ngày hiện tại.' : '';
   const ok = () => {
     if (err) return flash(err, 'error');
-    apActions.editPayment(user, p.id, pay.id, { date, amountFx: pay.amountFx, method: pay.method, note: pay.note }, reason.trim());
+    apActions.editPayment(user, p.id, pay.id, { date, amountFx: pay.amountFx, rate: pay.rate, method: pay.method, note: pay.note }, reason.trim());
     flash(`Đã sửa ngày thanh toán đợt ${k + 1} của ${p.reqCode}: ${dmy(pay.date)} → ${dmy(date)}`);
     onClose();
   };
@@ -717,7 +726,7 @@ const DateModal: React.FC<{ p: Payable; pay: ApPayment; onClose: () => void; fla
 };
 
 /** Danh sách đợt thanh toán gọn trong 1 ô (cột Y–AB). */
-const PaysCell: React.FC<{ p: Payable; part: 'date' | 'method'; onEditDate?: (pid: string) => void }> = ({ p, part, onEditDate }) =>
+const PaysCell: React.FC<{ p: Payable; part: 'date' | 'method'; onEditDate?: (pid: string) => void; canEdit?: (x: ApPayment) => boolean }> = ({ p, part, onEditDate, canEdit }) =>
   p.payments.length ? (
     <div className="space-y-0.5">
       {[...p.payments]
@@ -727,7 +736,7 @@ const PaysCell: React.FC<{ p: Payable; part: 'date' | 'method'; onEditDate?: (pi
             {part === 'date' ? (
               <>
                 {dmy(x.date)} <span className="text-slate-500">· {fx(x.amountFx, p.currency)}</span>
-                {onEditDate && (
+                {onEditDate && (!canEdit || canEdit(x)) && (
                   <button type="button" className="ml-1 align-middle text-slate-400 hover:text-[#1f5fa8]" title="Sửa ngày thanh toán thực tế" onClick={(e) => (e.stopPropagation(), onEditDate(x.id))} data-testid={`date-${p.reqCode}-${p.payments.indexOf(x) + 1}`}>
                     <Pencil size={11} />
                   </button>
@@ -842,15 +851,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const { items } = usePayables();
   const user = useApUser();
   const role = roleOf(user);
-  const { projects } = useBusinessProjects();
-  const { currencies } = useReceivables();
-  useRequests(); // cập nhật khi có đề nghị mới được duyệt
-  const refRate = (c: string) => currencies.find((x) => x.code === c)?.refRate || 0;
-  const pending = pendingFromRequests(items, projects, refRate);
   const [q, setQ] = useState('');
   const [hidden, setHiddenState] = useState<ColKey[]>(loadHidden);
   const v = (k: ColKey) => !hidden.includes(k);
-  const [quick, setQuick] = useState<'' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planned'>('');
+  const [quick, setQuick] = useState<'' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planToday' | 'plan3' | 'planned' | 'planThisWeek' | 'planThisMonth'>('');
   const [dlg, setDlg] = useState<{ k: 'pay'; id: string; planId?: string } | { k: 'plan'; id: string } | { k: 'date'; id: string; pid: string } | { k: 'import' } | null>(null);
   const today = todayIso();
   const needle = q.trim().toLowerCase();
@@ -860,13 +864,25 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   /** Đến hạn hôm nay: còn nợ, Hạn thanh toán = hôm nay. */
   const isToday = (p: Payable) => remFxOf(p) > 0 && p.dueDate === today;
   /** Có lần kế hoạch chi còn chờ chi, ngày dự kiến trong 7 ngày tới (từ hôm nay đến hôm nay + 7). */
-  const isPlanWeek = (p: Payable) => openPlansOf(p).some((pl) => pl.date >= today && pl.date <= addDays(today, 7));
+  /** Có lần kế hoạch còn chờ chi, ngày dự kiến trong khoảng [from, to]. */
+  const planIn = (from: string, to: string) => (p: Payable) => openPlansOf(p).some((pl) => pl.date >= from && pl.date <= to);
+  const isPlanWeek = planIn(today, addDays(today, 7));
+  const isPlanToday = planIn(today, today);
+  const isPlan3 = planIn(today, addDays(today, 3));
+  // Tuần này: Thứ 2 → Chủ nhật của tuần chứa hôm nay; Tháng này: ngày 1 → ngày cuối tháng
+  const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const weekFrom = addDays(today, -dow);
+  const weekTo = addDays(weekFrom, 6);
+  const monthFrom = `${today.slice(0, 7)}-01`;
+  const monthTo = addDays(`${addDays(monthFrom, 31).slice(0, 7)}-01`, -1);
+  const isPlanThisWeek = planIn(weekFrom, weekTo);
+  const isPlanThisMonth = planIn(monthFrom, monthTo);
   const isWeek = (p: Payable) => remFxOf(p) > 0 && !!p.dueDate && p.dueDate >= today && p.dueDate <= addDays(today, 7);
   const base = useMemo(
     () =>
       items
         .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.bankAccount, p.bankName, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
-        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planned' ? isPlanWeek(p) : true))
+        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planToday' ? isPlanToday(p) : quick === 'plan3' ? isPlan3(p) : quick === 'planThisWeek' ? isPlanThisWeek(p) : quick === 'planThisMonth' ? isPlanThisMonth(p) : quick === 'planned' ? isPlanWeek(p) : true))
         .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.requestDate.localeCompare(a.requestDate)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, needle, quick],
@@ -911,6 +927,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const curPl = dlg?.k === 'plan' ? items.find((p) => p.id === dlg.id) : undefined;
   const noPlan = items.filter(isNoPlan);
   const planned = items.filter(isPlanWeek);
+  const cnt = (f: (p: Payable) => boolean) => items.filter(f).length;
   const curD = dlg?.k === 'date' ? items.find((p) => p.id === dlg.id) : undefined;
   const curPay = dlg?.k === 'date' ? curD?.payments.find((x) => x.id === dlg.pid) : undefined;
 
@@ -931,10 +948,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     ];
     ws['!cols'] = [12, 5, 5, 6, 5, 5, 6, 5, 5, 6, 18, 28, 7, 10, 28, 36, 12, 7, 14, 9, 16, 14, 16, 7, 5, 5, 6, 14, 30].map((w) => ({ wch: w }));
     const pays = XLSX.utils.aoa_to_sheet([
-      ['ID', 'Người nhận tiền', 'Đối tượng nhận tiền', 'Số tài khoản', 'Ngân hàng', 'Nội dung', 'Đợt', 'Theo kế hoạch lần', 'Ngày thanh toán thực tế', 'Số tiền nguyên tệ', 'Loại tiền', 'Quy đổi VNĐ', 'Hình thức', 'Ghi chú', 'Người ghi nhận'],
-      ...rows.flatMap((p) => [...p.payments].sort((a, b) => a.date.localeCompare(b.date)).map((x, i) => [p.reqCode, p.payee, PAYEE_TYPE_LABEL[p.payeeType], p.bankAccount, p.bankName, p.content, i + 1, planNoOf(p, x.planId) || 'Ngoài kế hoạch', dmy(x.date), x.amountFx, p.currency, Math.round(x.amountFx * p.rate), x.method, x.note || '', x.by])),
+      ['ID', 'Người nhận tiền', 'Đối tượng nhận tiền', 'Số tài khoản', 'Ngân hàng', 'Nội dung', 'Đợt', 'Theo kế hoạch lần', 'Ngày thanh toán thực tế', 'Số tiền nguyên tệ', 'Loại tiền', 'Tỷ giá', 'Quy đổi VNĐ', 'Hình thức', 'Ghi chú', 'Người ghi nhận'],
+      ...rows.flatMap((p) => [...p.payments].sort((a, b) => a.date.localeCompare(b.date)).map((x, i) => [p.reqCode, p.payee, PAYEE_TYPE_LABEL[p.payeeType], p.bankAccount, p.bankName, p.content, i + 1, planNoOf(p, x.planId) || 'Ngoài kế hoạch', dmy(x.date), x.amountFx, p.currency, payRateOf(p, x), payVndOf(p, x), x.method, x.note || '', x.by])),
     ]);
-    pays['!cols'] = [12, 28, 30, 16, 14, 36, 5, 10, 14, 14, 8, 14, 14, 30, 16].map((w) => ({ wch: w }));
+    pays['!cols'] = [12, 28, 30, 16, 14, 36, 5, 10, 14, 14, 8, 10, 14, 14, 30, 16].map((w) => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Phải trả');
     XLSX.utils.book_append_sheet(wb, pays, 'Các đợt thanh toán');
@@ -983,7 +1000,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       />
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
         <KpiBox label="Tổng khoản chi (quy đổi VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
-        <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các đợt CFO đã chi" />
+        <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các đợt đã chi (theo tỷ giá từng đợt)" />
         <KpiBox label="Còn phải thanh toán" value={fmt(tot.rem)} valueText={fmt(tot.rem)} tone={tot.rem ? 'bad' : 'good'} sub="= (Số tiền nguyên tệ − Đã TT) × Tỷ giá" />
         <KpiBox
           label="Quá hạn chưa trả đủ"
@@ -1007,28 +1024,62 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         title="Tổng hợp khoản chi"
         icon={Wallet}
         noPad
-        footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt (nguyên tệ) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi = lần kế hoạch tiếp theo (sớm nhất còn chờ chi) do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+        footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt quy đổi VNĐ (số tiền đợt × tỷ giá ngày chi) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi = lần kế hoạch tiếp theo (sớm nhất còn chờ chi) do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <span className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm ID, người nhận tiền, dự án, nội dung, số HĐ…" className={`${erp.input} h-7 w-80 pl-7`} data-testid="ap-search" />
           </span>
-          {(
-            [
-              ['overdue', 'Quá hạn chưa trả đủ'],
-              ['today', `Đến hạn hôm nay (${dueToday.length})`],
-              ['week', 'Đến hạn trong 7 ngày'],
-              ['unpaid', `Chưa thanh toán đợt nào (${unpaid.length})`],
-              ['noplan', `Chờ CFO lên kế hoạch (${noPlan.length})`],
-              ['planned', `Có kế hoạch chi trong 7 ngày tới (${planned.length})`],
-            ] as const
-          ).map(([k, l]) => (
-            <label key={k} className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
-              <input type="checkbox" checked={quick === k} onChange={(e) => setQuick(e.target.checked ? k : '')} />
-              {l}
-            </label>
-          ))}
+          <label className="flex items-center gap-1.5 text-slate-600">
+            <Filter size={13} className={quick ? 'text-[#1f5fa8]' : 'text-slate-400'} />
+            Lọc nhanh
+            <select
+              value={quick}
+              onChange={(e) => setQuick(e.target.value as typeof quick)}
+              className={`${erp.input} h-7 w-72 ${quick ? '!border-[#1f5fa8] bg-[#eef4fb] font-semibold text-[#1e3a5f]' : ''}`}
+              data-testid="ap-quick"
+            >
+              <option value="">— Tất cả khoản chi —</option>
+              {(
+                [
+                  [
+                    'Theo hạn thanh toán',
+                    [
+                      ['overdue', `Quá hạn chưa trả đủ (${overdue.length})`],
+                      ['today', `Đến hạn hôm nay (${dueToday.length})`],
+                      ['week', `Đến hạn trong 7 ngày (${week.length})`],
+                      ['unpaid', `Chưa thanh toán đợt nào (${unpaid.length})`],
+                    ],
+                  ],
+                  [
+                    'Theo kế hoạch chi (CFO)',
+                    [
+                      ['planToday', `Kế hoạch chi hôm nay (${cnt(isPlanToday)})`],
+                      ['plan3', `Kế hoạch chi trong 3 ngày tới (${cnt(isPlan3)})`],
+                      ['planned', `Kế hoạch chi trong 7 ngày tới (${planned.length})`],
+                      ['planThisWeek', `Kế hoạch chi trong tuần này (${cnt(isPlanThisWeek)}) — ${dmy(weekFrom).slice(0, 5)}–${dmy(weekTo).slice(0, 5)}`],
+                      ['planThisMonth', `Kế hoạch chi trong tháng này (${cnt(isPlanThisMonth)}) — tháng ${today.slice(5, 7)}/${today.slice(0, 4)}`],
+                      ['noplan', `Chờ CFO lên kế hoạch (${noPlan.length})`],
+                    ],
+                  ],
+                ] as const
+              ).map(([g, opts]) => (
+                <optgroup key={g} label={g}>
+                  {opts.map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {quick && (
+            <button type="button" className="text-[12px] text-[#1f5fa8] hover:underline" onClick={() => setQuick('')} data-testid="ap-quick-clear">
+              Bỏ lọc
+            </button>
+          )}
           <span className="ml-auto text-slate-500">{rows.length} khoản</span>
           <ColumnMenu hidden={hidden} onChange={setHidden} />
         </div>
@@ -1036,15 +1087,19 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           <UserCog size={13} className="shrink-0" />
           {role === 'accountant' ? (
             <span>
-              <b>Kế toán</b>: tạo, sửa, xoá, import dòng công nợ (cột A–X), ghi chú; bấm <b>Chi tiền</b> theo <b>kế hoạch chi</b> CFO đã lập — chọn lần kế hoạch, chi tối đa số còn lại của lần đó (chi thiếu thì phần còn lại vẫn chờ ở lần đó). Dòng chưa có kế hoạch thì chưa chi được.
+              <b>Kế toán</b>: tạo, sửa, xoá, import dòng công nợ (cột A–X), ghi chú; bấm <b>Chi tiền</b> theo <b>kế hoạch chi</b> CFO đã lập — chọn lần kế hoạch, chi tối đa số còn lại của lần đó (chi thiếu thì phần còn lại vẫn chờ ở lần đó). Dòng chưa có kế hoạch thì chưa chi được. Sửa / xoá được đợt chi do mình ghi.
             </span>
           ) : role === 'cfo' ? (
             <span>
-              <b>CFO</b>: bấm <b>Kế hoạch</b> để lên kế hoạch cho từng dòng — <b>chi toàn bộ</b> (1 lần) hoặc <b>chi một phần</b> chia thành lần 1, 2, 3… (mỗi lần số tiền + ngày dự kiến); bảng hiện lần kế hoạch tiếp theo cần chi; Kế toán công nợ chi theo kế hoạch. CFO vẫn tự bấm <b>Chi tiền</b> được (theo kế hoạch hoặc ngoài kế hoạch cho phần chưa lên kế hoạch), sửa ngày chi bằng biểu tượng bút. Thông tin A–X chỉ xem.
+              <b>CFO</b>: bấm <b>Kế hoạch</b> để lên kế hoạch cho từng dòng — <b>chi toàn bộ</b> (1 lần) hoặc <b>chi một phần</b> chia thành lần 1, 2, 3… (mỗi lần số tiền + ngày dự kiến); bảng hiện lần kế hoạch tiếp theo cần chi; Kế toán công nợ chi theo kế hoạch. CFO vẫn tự bấm <b>Chi tiền</b> được (theo kế hoạch hoặc ngoài kế hoạch cho phần chưa lên kế hoạch), sửa / xoá mọi đợt chi, sửa ngày chi bằng biểu tượng bút. Thông tin A–X chỉ xem.
+            </span>
+          ) : role === 'bod' ? (
+            <span>
+              <b>BOD</b>: xem toàn bộ khoản chi, kế hoạch chi, các đợt đã chi và xuất Excel — chỉ xem, không ghi.
             </span>
           ) : (
             <span>
-              <b>{user}</b> (nhóm Tài chính): xem toàn bộ và nhập <b>Ghi chú</b> trong chi tiết từng dòng. CFO lên kế hoạch chi, Kế toán công nợ chi tiền theo kế hoạch.
+              <b>Nhóm Tài chính</b>: xem toàn bộ và nhập <b>Ghi chú</b> trong chi tiết từng dòng. CFO lên kế hoạch chi, Kế toán công nợ chi tiền theo kế hoạch.
             </span>
           )}
           <button
@@ -1056,25 +1111,6 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             {role === 'cfo' ? 'Thử với tư cách Kế toán công nợ để chi tiền' : 'Thử với tư cách CFO để lên kế hoạch'}
           </button>
         </div>
-        {(pending.length > 0 || items.some((p) => p.source === 'request')) && (
-          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-sky-50/70 text-[11.5px] text-sky-900" data-testid="ap-req-info">
-            <FileInput size={13} className="shrink-0" />
-            <span>
-              Đề nghị thanh toán (QT-003) đã duyệt ở phân hệ Quy trình tự sinh khoản chi (mỗi dòng bảng chi tiết = 1 dòng): đang có <b>{items.filter((p) => p.source === 'request').length}</b> dòng
-              {pending.length > 0 && (
-                <>
-                  , <b className="text-sky-800">{pending.length}</b> dòng mới chờ lấy về
-                </>
-              )}
-              .
-            </span>
-            {pending.length > 0 && canEditLine(user) && (
-              <button type="button" className="text-[#1f5fa8] font-semibold hover:underline" onClick={() => flash(`Đã lấy ${syncFromRequests(projects, refRate)} dòng từ đề nghị thanh toán đã duyệt`)} data-testid="ap-sync">
-                Lấy về ngay
-              </button>
-            )}
-          </div>
-        )}
         {colF.active.length > 0 && <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />}
         <div className="overflow-auto max-h-[calc(100vh-330px)]">
           <table className={erp.table} data-testid="ap-table">
@@ -1149,7 +1185,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     {v('amount') && <td className={`${erp.td} ${erp.num}`}>{fx(p.amountFx, p.currency)}</td>}
                     {v('rate') && <td className={`${erp.td} ${erp.num}`}>{fx(p.rate)}</td>}
                     {v('vnd') && <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(vndOf(p))}</td>}
-                    {v('paid') && <td className={`${erp.td} ${erp.num} text-emerald-700`}>{fx(paidFxOf(p), p.currency)}</td>}
+                    {v('paid') && <td className={`${erp.td} ${erp.num} text-emerald-700`} title={`${fx(paidFxOf(p), p.currency)} ${p.currency}`}>{fmt(paidVndOf(p))}</td>}
                     {v('rem') && <td className={`${erp.td} ${erp.num} font-semibold ${rem ? 'text-rose-700' : 'text-slate-400'}`}>{fmt(remVndOf(p))}</td>}
                     {v('company') && <td className={`${erp.td} text-center font-semibold`}>{p.company}</td>}
                     {v('nextPlan') && (
@@ -1159,7 +1195,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     )}
                     {v('payDate') && (
                       <td className={`${erp.td} bg-[#fffaf0]`} data-testid={`ap-pays-${p.reqCode}`}>
-                        <PaysCell p={p} part="date" onEditDate={canPay(user) ? (pid) => setDlg({ k: 'date', id: p.id, pid }) : undefined} />
+                        <PaysCell p={p} part="date" onEditDate={canPay(user) ? (pid) => setDlg({ k: 'date', id: p.id, pid }) : undefined} canEdit={(x) => canEditPayment(user, x)} />
                       </td>
                     )}
                     {v('method') && (
@@ -1372,7 +1408,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       {p && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
           <KpiBox label="Quy đổi thành tiền VNĐ" value={fmt(vndOf(p))} valueText={fmt(vndOf(p))} sub={p.currency !== 'VND' ? `${fx(p.amountFx, p.currency)} ${p.currency} × ${fx(p.rate)}` : 'VND'} />
-          <KpiBox label="Số tiền đã thanh toán" value={`${fx(paidFxOf(p), p.currency)}`} tone="good" sub={`${p.currency} · ${p.payments.length} đợt`} />
+          <KpiBox label="Số tiền đã thanh toán (VNĐ)" value={fmt(paidVndOf(p))} valueText={fmt(paidVndOf(p))} tone="good" sub={`${fx(paidFxOf(p), p.currency)} ${p.currency} · ${p.payments.length} đợt`} />
           <KpiBox label="Còn phải thanh toán (VNĐ)" value={fmt(remVndOf(p))} valueText={fmt(remVndOf(p))} tone={remVndOf(p) ? 'bad' : 'good'} sub={stateOf(p)} />
           <KpiBox label="Hạn thanh toán" value={dmy(p.dueDate) || '—'} sub={lastPayDate(p) ? `Đợt gần nhất ${dmy(lastPayDate(p))}` : 'Chưa thanh toán'} />
           <KpiBox label="Tình trạng hạn" value={<LateCell p={p} />} tone={lateOf(p).days > 0 && !lateOf(p).settled ? 'bad' : 'good'} sub={SOURCE_LABEL[p.source]} />
@@ -1429,7 +1465,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       >
         <div className="grid md:grid-cols-2 gap-x-8 gap-y-2.5 max-w-[1100px]">
           <FormRow label="ID (số đề nghị trên iMIS)" required error={show('reqCode')}>
-            <input value={f.reqCode} disabled={ro || p?.source === 'request'} onChange={(e) => set({ reqCode: e.target.value })} className={inp('reqCode', 'font-mono')} data-testid="f-id" />
+            <input value={f.reqCode} disabled={ro} onChange={(e) => set({ reqCode: e.target.value })} className={inp('reqCode', 'font-mono')} data-testid="f-id" />
           </FormRow>
           <FormRow label="Ngày đề nghị" required error={show('requestDate')}>
             <input type="date" value={f.requestDate} disabled={ro} onChange={(e) => set({ requestDate: e.target.value })} className={inp('requestDate')} />
@@ -1478,6 +1514,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 <option value="">— Chọn nhân viên —</option>
                 {[...new Set([...EMPLOYEES, f.payee].filter(Boolean))].map((x) => (
                   <option key={x} value={x}>
+                    {empCodeOf(x) ? `${empCodeOf(x)} · ` : ''}
                     {personLabel(x)}
                   </option>
                 ))}
@@ -1665,8 +1702,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             <table className={erp.table} data-testid="pay-table">
               <thead>
                 <tr>
-                  {['Đợt', 'Theo kế hoạch', 'Ngày thanh toán thực tế', `Số tiền (${p.currency})`, 'Quy đổi VNĐ', 'Hình thức', 'Luỹ kế đã TT', 'Còn phải TT (VNĐ)', 'Ghi chú', 'Người chi', ''].map((h, i) => (
-                    <th key={i} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 10 ? 'border-r-0' : ''}`}>
+                  {['Đợt', 'Theo kế hoạch', 'Ngày thanh toán thực tế', `Số tiền (${p.currency})`, 'Tỷ giá', 'Quy đổi VNĐ', 'Hình thức', 'Luỹ kế đã TT', 'Còn phải TT (VNĐ)', 'Ghi chú', 'Người chi', ''].map((h, i) => (
+                    <th key={i} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 11 ? 'border-r-0' : ''}`}>
                       {h}
                     </th>
                   ))}
@@ -1685,14 +1722,15 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                           {edits > 0 && <span className="ml-1 text-[10.5px] font-normal text-amber-700">(sửa {edits} lần)</span>}
                         </td>
                         <td className={`${erp.td} ${erp.num} text-emerald-700 font-semibold`}>{fx(x.amountFx, p.currency)}</td>
-                        <td className={`${erp.td} ${erp.num}`}>{fmt(x.amountFx * p.rate)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fx(payRateOf(p, x))}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmt(payVndOf(p, x))}</td>
                         <td className={erp.td}>{x.method}</td>
                         <td className={`${erp.td} ${erp.num}`}>{fx(cum, p.currency)}</td>
                         <td className={`${erp.td} ${erp.num}`}>{fmt(Math.max(0, p.amountFx - cum) * p.rate)}</td>
                         <td className={erp.td}>{x.note || ''}</td>
                         <td className={`${erp.td} whitespace-nowrap`}>{x.by}</td>
                         <td className={`${erp.td} border-r-0 whitespace-nowrap`}>
-                          {canPay(user) && (
+                          {canEditPayment(user, x) && (
                             <span className="flex gap-1">
                               <Btn icon={CalendarClock} className="h-6 !px-1.5 text-[11px]" onClick={() => setDlg({ k: 'date', pay: x })} data-testid={`date-pay-${i + 1}`}>
                                 Sửa ngày
@@ -1711,7 +1749,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                   })}
                 {!p.payments.length && (
                   <tr>
-                    <td colSpan={11} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
+                    <td colSpan={12} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
                       Chưa chi đợt nào. {canPay(user) ? 'Bấm "Chi tiền" (theo kế hoạch chi) khi có nguồn.' : 'Kế toán công nợ / CFO bấm "Chi tiền" theo kế hoạch chi khi có nguồn.'}
                     </td>
                   </tr>
@@ -1721,10 +1759,10 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             </div>
           </Panel>
           <Panel title="Ghi chú (nhóm Tài chính)" icon={MessageSquare}>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Ghi chú cho khoản chi — mọi người trong nhóm Tài chính nhập được" className={`${erp.inputFull} h-auto py-1.5`} data-testid="ap-note" />
+            <textarea value={note} disabled={!canNote(user)} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Ghi chú cho khoản chi — mọi người trong nhóm Tài chính nhập được" className={`${erp.inputFull} h-auto py-1.5`} data-testid="ap-note" />
             <div className="flex justify-between items-center mt-2 text-[11.5px] text-slate-500">
-              <span>Đang nhập với tư cách {user}</span>
-              <Btn variant="primary" icon={Save} className="h-7" disabled={note.trim() === p.note} onClick={() => (apActions.setNote(user, p.id, note.trim()), flash('Đã lưu ghi chú'))} data-testid="ap-note-save">
+              <span>{canNote(user) ? `Đang nhập với tư cách ${user}` : `${user} chỉ xem ghi chú`}</span>
+              <Btn variant="primary" icon={Save} className="h-7" disabled={!canNote(user) || note.trim() === p.note} onClick={() => (apActions.setNote(user, p.id, note.trim()), flash('Đã lưu ghi chú'))} data-testid="ap-note-save">
                 Lưu ghi chú
               </Btn>
             </div>
@@ -1821,7 +1859,6 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
         >
           <p>
             Xoá <b>{p.reqCode}</b> — {p.content} ({fmt(vndOf(p))} VNĐ)? Chỉ xoá được khi chưa thanh toán đợt nào.
-            {p.source === 'request' && ' Dòng này sinh từ đề nghị thanh toán: xoá xong sẽ được lấy lại ở lần đồng bộ sau nếu đề nghị vẫn ở trạng thái đã duyệt.'}
           </p>
         </Modal>
       )}
@@ -1911,6 +1948,9 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
         else if (!COMPANIES.includes(company)) e.push(`Công ty ${company} ngoài danh mục ${COMPANIES.join(', ')}`);
         if (Number.isFinite(paid) && paid > amount + 0.005) e.push('Số tiền đã thanh toán lớn hơn số tiền nguyên tệ');
         if (Number.isFinite(paid) && paid > 0 && !payDate) w.push('Có số đã thanh toán nhưng thiếu ngày thanh toán thực tế — ghi nhận ngày import');
+        // Người nhận: ô L là mã nhân viên ⇒ Nhân viên công ty (tên + tài khoản theo hồ sơ); không khớp mã ⇒ bên ngoài
+        const emp = empByCode(s(11));
+        const empBank = emp ? empBankOf(emp) : undefined;
         if (!e.length) {
           seen.add(id.toLowerCase());
           const rec: Payable = {
@@ -1921,8 +1961,10 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
             docDate: docDate && docDate !== 'x' ? docDate : '',
             dueDate: due,
             requester: s(10),
-            payee: s(11),
-            ...payeeInfo(s(11)),
+            payee: emp || s(11),
+            payeeType: emp ? 'employee' : 'external',
+            bankAccount: empBank?.account || '',
+            bankName: empBank?.bank || '',
             division: div,
             projectCode: code,
             projectName: bp?.name || s(14),
@@ -1939,7 +1981,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
           };
           if (Number.isFinite(paid) && paid > 0) {
             const pd = payDate && payDate !== 'x' ? payDate : todayIso();
-            rec.payments.push({ id: `TT-imp-${k}`, date: pd, amountFx: paid, method: s(27) || 'Khác', note: 'Số đã thanh toán theo file import', by: user, at: new Date().toISOString() });
+            rec.payments.push({ id: `TT-imp-${k}`, date: pd, amountFx: paid, rate, method: s(27) || 'Khác', note: 'Số đã thanh toán theo file import', by: user, at: new Date().toISOString() });
             rec.history.push({ at: new Date().toISOString(), by: user, action: 'Thanh toán', detail: `Đợt 1 (import): ${fx(paid, cur)} ${cur} ngày ${dmy(pd)} · ${s(27) || 'Khác'}` });
           }
           out.push({ line, errors: e, warnings: w, rec });
@@ -1969,7 +2011,8 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
     >
       <p className="text-slate-600">
         Dùng đúng mẫu <b>"Phải trả"</b> đang dùng: 2 dòng tiêu đề (dòng 2 có ô A = "ID"), ngày tách 3 cột Ngày / Tháng / Năm. Hệ thống tự tính lại Quy đổi VNĐ và Còn phải thanh toán (= (Số tiền nguyên tệ − Đã TT) × Tỷ giá), bỏ qua công thức trong file. Cột
-        "Số tiền đã thanh toán" &gt; 0 ⇒ ghi nhận 1 đợt thanh toán theo Ngày thanh toán thực tế và Hình thức (Y–AB).
+        "Số tiền đã thanh toán" &gt; 0 ⇒ ghi nhận 1 đợt thanh toán theo Ngày thanh toán thực tế và Hình thức (Y–AB). Người nhận là nhân viên công ty thì ghi{' '}
+        <b>mã nhân viên</b> (VD NV1005) ở cột "Người nhận tiền" — hệ thống tự lấy tên, số tài khoản, ngân hàng theo hồ sơ; ghi tên thì coi là cá nhân / tổ chức bên ngoài.
       </p>
       <label className="flex items-center gap-2">
         <input type="file" accept=".xlsx,.xls" onChange={(e) => e.target.files?.[0] && analyse(e.target.files[0])} data-testid="imp-file" />

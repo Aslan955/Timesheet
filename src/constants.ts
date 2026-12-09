@@ -67,6 +67,7 @@ export const PM_VISIBLE_SCREENS = [
   'Lập kế hoạch khối',
   'Công nợ phải thu',
   'Công nợ phải trả',
+  'Quản lý hợp đồng',
   'Dòng tiền',
   'Nhật ký dự án',
 ];
@@ -146,6 +147,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Mục tiêu kinh doanh', icon: Award },
       { title: 'Công nợ phải thu', icon: Wallet },
       { title: 'Công nợ phải trả', icon: Wallet },
+      { title: 'Quản lý hợp đồng', icon: FileText },
       { title: 'Dòng tiền', icon: BarChart3 },
       { title: 'Nhật ký dự án', icon: FileText },
       { title: 'Work Order', icon: ClipboardList },
@@ -276,6 +278,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Chấm công', icon: Clock },
       { title: 'Tổng hợp công', icon: FileText },
       { title: 'Overtime', icon: Clock },
+      { title: 'OT Staffing', icon: Clock },
       { title: 'Leaves', icon: Plane },
       { title: 'Phép cá nhân', icon: Wallet },
       { title: 'Báo cáo nghỉ phép nhân sự', icon: PieChart },
