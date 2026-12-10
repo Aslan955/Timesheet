@@ -8,15 +8,24 @@ import { useMemo } from 'react';
 import { BizProject, useBusinessProjects } from './BusinessProjectContext';
 import { isAllocatable, lockedAllocOf } from './mgmtAllocStore';
 import { useMgmtMm } from './mgmtHours';
-import { FinSources, FlowRow, costCutoffOf, currentMonth, projectFlow, useFinCost } from './finCostStore';
+import { FinSources, FinState, FlowRow, costCutoffOf, currentMonth, importedMgmtOf, projectFlow, useFinCost } from './finCostStore';
+
+type MgmtSt = Parameters<typeof lockedAllocOf>[0];
+type MmSrc = Parameters<typeof lockedAllocOf>[1];
+/** CP quản lý phân bổ dùng cho CP tài chính / Báo cáo / Đóng dự án: ver chốt mới nhất; tháng chưa có ver ⇒ số Kế toán import (D-32); không có ⇒ null. */
+export const groupMgmtCostOf = (fin: FinState, mg: MgmtSt, mm: MmSrc, p: BizProject, m: string): number | null =>
+  (fin.mgmtModuleOn ? lockedAllocOf(mg, mm, p, m) : null) ?? importedMgmtOf(fin, p.masterCode, m);
+/** Các tháng có số CP quản lý phân bổ (ver chốt hoặc import). */
+export const groupMgmtMonths = (fin: FinState, mg: MgmtSt) =>
+  [...new Set([...(fin.mgmtModuleOn ? Object.keys(mg.versions) : []), ...fin.mgmtImports.map((x) => x.month)])].sort();
 
 export const useFinFlows = (projects: BizProject[]) => {
   const { ledger } = useBusinessProjects();
   const { st: mgmt, src: mm } = useMgmtMm(projects);
   const st = useFinCost();
   const to = useMemo(() => costCutoffOf(projects, ledger.cost.map((e) => e.month)), [projects, ledger.cost]);
-  // CP quản lý phân bổ: chỉ tháng đã chốt (ver mới nhất)
-  const src: FinSources = useMemo(() => ({ mgmtOf: (p, m) => lockedAllocOf(mgmt, mm, p, m) ?? 0 }), [mgmt, mm]);
+  // CP quản lý phân bổ: ver chốt mới nhất, chưa có ⇒ số import (D-32)
+  const src: FinSources = useMemo(() => ({ mgmtOf: (p, m) => groupMgmtCostOf(st, mgmt, mm, p, m) ?? 0 }), [st, mgmt, mm]);
   const flows = useMemo(() => new Map<string, FlowRow[]>(projects.filter(isAllocatable).map((p) => [p.id, projectFlow(st, p, src, to)])), [projects, st, src, to]);
   return { st, flows, to, now: currentMonth() };
 };

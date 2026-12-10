@@ -140,7 +140,8 @@ type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
 import { BizMonthlyImportModal, fmtMonth } from './BizMonthlyImportModal';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { useMgmtMm } from '../business/mgmtHours';
-import { lockedAllocOf } from '../business/mgmtAllocStore';
+import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
+import { useFinCost } from '../business/finCostStore';
 import { AttachmentList, ContractModal } from './ContractModal';
 import { ProjectTracker } from './ProjectTracker';
 import { PakdForm, PakdHeaderActions } from './PakdForm';
@@ -1355,19 +1356,20 @@ const FinanceSection: React.FC<{
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
   // Thực tế: CP quản lý = CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất, đến tháng chốt số) — thay sổ Chi phí quản lý, khớp Báo cáo hiệu quả dự án
   const { st: mg, src: mmSrc, projects: all } = useMgmtMm();
+  const fin = useFinCost();
   const groupCut = useMemo(() => latestActualMonth(all), [all]);
   const actualG = useMemo(() => {
     const byMonth = new Map<string, BizMonthRow>(p.actual.map((r) => [r.month, { ...r, costMgmt: 0 }]));
-    Object.keys(mg.versions)
+    groupMgmtMonths(fin, mg)
       .filter((m) => m <= groupCut)
       .forEach((m) => {
-        const v = lockedAllocOf(mg, mmSrc, p, m) ?? 0;
+        const v = groupMgmtCostOf(fin, mg, mmSrc, p, m) ?? 0;
         if (!v) return;
         const r: BizMonthRow = byMonth.get(m) || { month: m, revenue: 0, cashIn: 0, costSx: 0, costKd: 0, workload: 0 };
         byMonth.set(m, { ...r, costMgmt: v });
       });
     return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
-  }, [p, mg, mmSrc, groupCut]);
+  }, [p, fin, mg, mmSrc, groupCut]);
   const pg = useMemo(() => ({ ...p, actual: actualG }), [p, actualG]);
   const data = kind === 'actual' ? actualG : p.plan;
   const info = kind === 'plan' ? p.planImport : p.actualImport;

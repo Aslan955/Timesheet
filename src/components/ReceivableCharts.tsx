@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmClockOff, BarChart3, FileClock, FolderKanban, Filter, History, Users, CalendarCheck, CalendarClock, CalendarRange, Hourglass, PieChart } from 'lucide-react';
 import { Panel, Segmented, erp } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
-import { Receivable, creditOf, daysBetween, dueChangesOf, isForecastOverdue, remainingOf, todayIso, totalOf, useReceivables } from '../business/ReceivableContext';
+import { Receivable, actualPayDate, creditOf, daysBetween, dueChangesOf, isForecastOverdue, remainingOf, todayIso, totalOf, useReceivables } from '../business/ReceivableContext';
 
 // Màu theo vai trò (bảng màu phân loại đã kiểm tra độ phân biệt cho người mù màu): xanh = chưa quá hạn / đến hạn, cam = quá hạn, xanh ngọc = đã thu
 const C = { top: '#1f4e79', ok: '#257de0', over: '#f47230', paid: '#00b894', week: '#1f4e79', today: '#0f766e', overDiv: '#9f2a40', missing: '#9ca3af' };
@@ -902,25 +902,26 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
   );
 };
 
-// 7. Đến hạn / đã thu theo tháng — Năm trống: 6 tháng trước → tháng này → 5 tháng tới; chọn năm: tháng 1 → 12 của năm đó
+// 7. Thu đủ (theo Ngày TT thực tế) và đã thu (theo ngày từng lần thu) theo tháng — 11 tháng trước → tháng của ngày chốt
 const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-month');
-  const pick = usePick(f, 'Đến hạn thanh toán theo tháng');
+  const pick = usePick(f, 'Thu đủ theo Ngày TT thực tế');
   const today = f.asOf;
   const [view, setView] = useState<View>('chart');
   const tip = useTip(true);
   const months = useMemo(() => {
     const cur = today.slice(0, 7);
     return Array.from({ length: 12 }, (_, i) => {
-      const ym = addMonths(cur, i - 6);
-      const due = f.items.filter((r) => r.dueDate.slice(0, 7) === ym);
+      const ym = addMonths(cur, i - 11);
+      // Cột xanh dương: công nợ đã thu đủ có Ngày TT thực tế (ngày của lần thu làm hết nợ) rơi vào tháng
+      const done = f.items.filter((r) => actualPayDate(r).slice(0, 7) === ym);
       return {
         ym,
         cur: ym === cur,
-        due: due.reduce((s0, r) => s0 + totalOf(r), 0),
-        dueLeft: sumRem(due),
-        nDue: due.length,
-        ids: idsOf(due),
+        due: done.reduce((s0, r) => s0 + totalOf(r), 0),
+        nDue: done.length,
+        nLate: done.filter((r) => r.dueDate && actualPayDate(r) > r.dueDate).length,
+        ids: idsOf(done),
         paid: f.items.reduce((s0, r) => s0 + r.payments.filter((p) => p.date.slice(0, 7) === ym).reduce((t, p) => t + creditOf(p), 0), 0),
       };
     });
@@ -928,12 +929,12 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
   const mMax = niceMax(Math.max(0, ...months.flatMap((m) => [m.due, m.paid])));
   const ticks = [0, 1, 2, 3, 4, 5].map((i) => (mMax * i) / 5);
   return (
-    <Panel title="Đến hạn thanh toán và đã thu theo tháng" icon={CalendarRange} actions={<ViewSwitch value={view} onChange={setView} />}>
+    <Panel title="Thu đủ theo Ngày TT thực tế và đã thu theo tháng" icon={CalendarRange} actions={<ViewSwitch value={view} onChange={setView} />}>
       {f.node}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <Legend
           items={[
-            { color: C.ok, label: 'Đến hạn thanh toán (tổng cộng gồm thuế, theo hạn đang áp dụng)' },
+            { color: C.ok, label: 'Thu đủ trong tháng (tổng cộng gồm thuế, theo Ngày TT thực tế)' },
             { color: C.paid, label: 'Đã thu (theo ngày thu)' },
           ]}
         />
@@ -943,13 +944,13 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
       </div>
       {view === 'table' ? (
         <DataTable
-          head={['Tháng', 'Số khoản đến hạn', 'Đến hạn thanh toán', 'Còn phải thu của khoản đến hạn', 'Đã thu']}
-          rows={months.map((m) => [`${my(m.ym)}${m.cur ? ' (tháng này)' : ''}`, String(m.nDue), m.due, m.dueLeft, m.paid])}
+          head={['Tháng', 'Số khoản thu đủ', 'Trong đó thu đủ trễ hạn', 'Tổng cộng các khoản thu đủ', 'Đã thu (theo ngày thu)']}
+          rows={months.map((m) => [`${my(m.ym)}${m.cur ? ' (tháng chốt)' : ''}`, String(m.nDue), String(m.nLate), m.due, m.paid])}
           total={[
             'Tổng',
             String(months.reduce((s0, m) => s0 + m.nDue, 0)),
+            String(months.reduce((s0, m) => s0 + m.nLate, 0)),
             months.reduce((s0, m) => s0 + m.due, 0),
-            months.reduce((s0, m) => s0 + m.dueLeft, 0),
             months.reduce((s0, m) => s0 + m.paid, 0),
           ]}
         />
@@ -994,11 +995,11 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
                         <>
                           <div className="font-semibold text-slate-800 mb-1">
                             Tháng {my(m.ym)}
-                            {m.cur ? ' (tháng này)' : ''}
+                            {m.cur ? ' (tháng chốt)' : ''}
                           </div>
-                          <TipRow color={C.ok} label={`Đến hạn (${m.nDue} khoản)`} value={fmt(m.due)} />
-                          <TipRow label="– trong đó còn phải thu" value={fmt(m.dueLeft)} />
-                          <TipRow color={C.paid} label="Đã thu" value={fmt(m.paid)} />
+                          <TipRow color={C.ok} label={`Thu đủ (${m.nDue} khoản)`} value={fmt(m.due)} />
+                          <TipRow label="– trong đó thu đủ trễ so với Hạn TT" value={`${m.nLate} khoản`} />
+                          <TipRow color={C.paid} label="Đã thu (theo ngày thu)" value={fmt(m.paid)} />
                         </>,
                       )
                     }
@@ -1020,7 +1021,8 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
             </div>
           </div>
           <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <BarChart3 size={12} /> Rê chuột vào từng tháng để xem số tiền; ô nền xanh nhạt là tháng hiện tại.
+            <BarChart3 size={12} /> Ngày TT thực tế = ngày của lần thu làm hết nợ (chỉ khoản đã thu đủ). Đã thu = mọi lần thu (kể cả thu một phần) theo ngày thu. Ô nền xanh nhạt là
+            tháng của ngày chốt.
           </div>
           {tip.node}
         </div>

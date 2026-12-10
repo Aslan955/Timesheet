@@ -10,7 +10,8 @@ import { BizProject, BizRole, CLOSE_EXTRA_FIELDS, closeOutsourceError, CLOSE_REV
 import { CASH_SPEED_RULE, CashSpeed, CloseLine, closeSummary, closeTrack, isFast, lineTone, parseCloseAmount, pctText, roundHalfUp, timeText } from '../business/projectClose';
 import { Btn, FolderTabs, KpiBox, Tag, erp } from './erp/Erp';
 import { useMgmtMm } from '../business/mgmtHours';
-import { lockedAllocOf } from '../business/mgmtAllocStore';
+import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
+import { useFinCost } from '../business/finCostStore';
 
 export type CloseMode = 'request' | 'decide' | 'view';
 
@@ -60,7 +61,8 @@ export const ProjectCloseModal: React.FC<{
   const parsed = (k: CloseExtraKey) => parseCloseAmount(draft[k]);
   // Chi phí quản lý: hệ thống lấy cứng = luỹ kế CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất các tháng đã chốt), Kế toán không sửa
   const { st: mg, src: mmSrc } = useMgmtMm();
-  const groupMgmt = useMemo(() => Object.keys(mg.versions).reduce((a, m) => a + (lockedAllocOf(mg, mmSrc, p, m) ?? 0), 0), [mg, mmSrc, p]);
+  const fin = useFinCost();
+  const groupMgmt = useMemo(() => groupMgmtMonths(fin, mg).reduce((a, m) => a + (groupMgmtCostOf(fin, mg, mmSrc, p, m) ?? 0), 0), [fin, mg, mmSrc, p]);
   const draftNums = { finance: parsed('finance') ?? 0, mgmt: acctStep ? groupMgmt : parsed('mgmt') ?? 0, other: parsed('other') ?? 0 };
   // Gửi yêu cầu mới ⇒ chưa có số Kế toán nhập (bỏ số của lần bị từ chối — D-8); bước Kế toán ⇒ xem trước số đang nhập
   const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p, undefined, mode === 'request' ? null : undefined)), [p, acctStep, mode, draft, groupMgmt]); // eslint-disable-line react-hooks/exhaustive-deps
