@@ -533,6 +533,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         crumbs={CRUMBS}
         title="Công nợ phải thu"
         actions={
+          // Tab Biểu đồ / So sánh chỉ để xem số liệu ⇒ ẩn cụm nút Phân quyền, Import dữ liệu cũ, Xuất Excel, Tạo công nợ
+          tab !== 'main' ? undefined : (
           <>
             <Btn icon={ShieldCheck} onClick={onPerm} title="Nhóm quyền Công nợ phải thu của màn Phân quyền: ai xem công nợ nào, ai nhận email nhắc" data-testid="rec-perm">
               Phân quyền
@@ -551,6 +553,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               </Btn>
             )}
           </>
+          )
         }
       />
       <FolderTabs
