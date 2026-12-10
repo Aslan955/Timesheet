@@ -48,7 +48,7 @@ import { ReceivableImportModal } from './ReceivableImportModal';
 import { MAIL_CLS, PermissionScreen, ViewerSelect } from './ReceivablePermissionPage';
 import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
-import { ReceivableCharts } from './ReceivableCharts';
+import { ChartPick, ReceivableCharts } from './ReceivableCharts';
 import { ReceivableCompare } from './ReceivableCompare';
 
 const USER = 'Kế toán công nợ';
@@ -437,15 +437,18 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const isDueWeek = (r: Receivable) => open(r) && r.dueDate >= today && r.dueDate <= addDays(today, 7);
   const isDueToday = (r: Receivable) => open(r) && r.dueDate === today;
   const [dlg, setDlg] = useState<Dlg>(null);
+  /** Lọc chuyển từ tab Biểu đồ (kích đúp vào biểu đồ): chỉ hiện đúng các công nợ của cột / miếng đã chọn. */
+  const [chartPick, setChartPick] = useState<{ label: string; ids: Set<string> } | null>(null);
   const needle = q.trim().toLowerCase();
   const base = useMemo(
     () =>
       scoped
         .filter((r) => !needle || [r.division, r.projectCode, r.projectName, amOf(r), gdkOf(r), saleOf(r), r.content, r.invoiceNo, r.note || ''].some((v) => v.toLowerCase().includes(needle)))
         .filter((r) => (kpi === 'orig' ? isOrigOverdue(r) : kpi === 'week' ? isDueWeek(r) : kpi === 'today' ? isDueToday(r) : true))
+        .filter((r) => !chartPick || chartPick.ids.has(r.id))
         .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceNo.localeCompare(a.invoiceNo)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scoped, needle, kpi, amOf, gdkOf, saleOf],
+    [scoped, needle, kpi, chartPick, amOf, gdkOf, saleOf],
   );
   const getters = useMemo(
     () => ({
@@ -508,8 +511,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         Mã dự án
         <SearchSelect value={fProj} onChange={setFProj} options={projOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả dự án (${projOpts.length})`} placeholder="Tìm mã / tên dự án…" className="w-60" menuWidth={380} testId="rec-f-proj" />
       </span>
-      {(fDiv || fCust || fProj) && (
-        <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => pickDiv('')} data-testid="rec-f-clear">
+      {(fDiv || fCust || fProj || chartPick) && (
+        <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => (pickDiv(''), setChartPick(null))} data-testid="rec-f-clear">
           Bỏ lọc
         </button>
       )}
@@ -579,7 +582,20 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               <span className="text-slate-500">{items.length} công nợ được xem</span>
             </span>
           </div>
-          <ReceivableCharts items={items} custOf={custOf} />
+          <ReceivableCharts
+            items={items}
+            custOf={custOf}
+            onPick={(p: ChartPick) => {
+              // Đưa phạm vi Khối / Dự án của biểu đồ sang bộ lọc, bỏ các lọc khác để thấy đủ các khoản đã chọn
+              setFDiv(p.div);
+              setFCust('');
+              setFProj(p.proj);
+              setKpi('');
+              setQ('');
+              setChartPick({ label: p.label, ids: new Set(p.ids) });
+              setTab('main');
+            }}
+          />
         </>
       ) : (
         <>
@@ -637,6 +653,21 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 w-72 pl-7`} />
               </span>
               {scopeFilters}
+              {chartPick && (
+                <span
+                  className="inline-flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-[3px] border border-amber-300 bg-amber-50 text-amber-900 max-w-[520px]"
+                  title={chartPick.label}
+                  data-testid="rec-chart-pick"
+                >
+                  <BarChart3 size={13} className="shrink-0" />
+                  <span className="truncate">
+                    Từ biểu đồ: <b>{chartPick.label}</b> ({chartPick.ids.size} khoản)
+                  </span>
+                  <button type="button" className="px-1 text-amber-700 hover:text-rose-600" onClick={() => setChartPick(null)} title="Bỏ lọc từ biểu đồ" data-testid="rec-chart-pick-clear">
+                    <X size={13} />
+                  </button>
+                </span>
+              )}
               <span className="ml-auto flex items-center gap-3">
                 <ViewerSelect />
                 <span className="text-slate-500">{rows.length} hóa đơn</span>

@@ -39,10 +39,28 @@ const addMonths = (ym: string, k: number) => {
 };
 const my = (ym: string) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
 
+// ---------- Kích đúp vào biểu đồ ⇒ mở tab Thông số chính lọc đúng các khoản đó ----------
+/** Tiêu chí chuyển sang tab Thông số chính: nhãn hiển thị, danh sách công nợ, phạm vi Khối / Dự án của biểu đồ. */
+export type ChartPick = { label: string; ids: string[]; div: string; proj: string };
+const PickCtx = React.createContext<((p: ChartPick) => void) | null>(null);
+/** Hàm gọi khi kích đúp: part = phần được chọn (cột / miếng / dòng), rỗng = cả biểu đồ. */
+type OnPick = (part: string, ids: string[], scope?: { div?: string; proj?: string }) => void;
+const usePick = (f: { div: string; proj: string; scopeText: string }, criteria: string): OnPick | undefined => {
+  const on = React.useContext(PickCtx);
+  if (!on) return undefined;
+  return (part, ids, scope) => {
+    if (!ids.length) return;
+    // Đã chọn 1 cột / miếng mà biểu đồ đang ở Toàn công ty ⇒ bỏ chữ "Toàn công ty" khỏi nhãn
+    const scopeText = part && !f.div ? f.scopeText.replace(/^Toàn công ty( · )?/, '') : f.scopeText;
+    on({ label: [criteria, part, scopeText].filter(Boolean).join(' · '), ids, div: scope?.div ?? f.div, proj: scope?.proj ?? f.proj });
+  };
+};
+const idsOf = (xs: Receivable[]) => xs.map((r) => r.id);
+
 // ---------- Khung chung ----------
 type View = 'chart' | 'table';
 const ViewSwitch: React.FC<{ value: View; onChange: (v: View) => void }> = ({ value, onChange }) => (
-  <span title="Kích đúp vào biểu đồ cũng chuyển sang xem dạng Bảng">
+  <span>
     <Segmented
       options={[
         { key: 'chart', label: 'Biểu đồ' },
@@ -100,7 +118,7 @@ const DataTable: React.FC<{ head: string[]; rows: (string | number)[][]; total?:
 
 /** Ô ghi chú khi rê chuột — đặt theo vị trí chuột trong khung biểu đồ, lật sang trái khi gần mép phải. */
 type Tip = { x: number; y: number; w: number; body: React.ReactNode } | null;
-/** dblHint: ghi chú "Kích đúp để xem dạng bảng" ở cuối ô ghi chú (biểu đồ có chế độ Bảng). */
+/** dblHint: ghi chú "Kích đúp để xem các khoản này ở tab Thông số chính" ở cuối ô ghi chú. */
 const useTip = (dblHint = false) => {
   const ref = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<Tip>(null);
@@ -114,7 +132,7 @@ const useTip = (dblHint = false) => {
       style={{ top: tip.y + 14, ...(tip.x > tip.w - 230 ? { right: tip.w - tip.x + 12 } : { left: tip.x + 12 }) }}
     >
       {tip.body}
-      {dblHint && <div className="mt-1.5 pt-1 border-t border-slate-100 text-[10.5px] text-slate-400">Kích đúp để xem dạng bảng</div>}
+      {dblHint && <div className="mt-1.5 pt-1 border-t border-slate-100 text-[10.5px] text-slate-400">Kích đúp để xem các khoản này ở tab Thông số chính</div>}
     </div>
   );
   return { ref, show, hide: () => setTip(null), node };
@@ -141,6 +159,10 @@ type VBar = {
   tipExtra?: [string, string][];
   /** Công nợ thuộc cột này (để tính thông tin phụ). */
   match?: (r: Receivable) => boolean;
+  /** Mã công nợ của cột (kích đúp ⇒ lọc ở tab Thông số chính). */
+  ids?: string[];
+  /** Cột là 1 khối / 1 dự án ⇒ kích đúp đặt luôn bộ lọc Khối / Mã dự án ở tab Thông số chính. */
+  scope?: { div?: string; proj?: string };
 };
 /** Bước chia trục: 1 / 2 / 5 × 10^k, khoảng 8 vạch. */
 const niceStep = (max: number) => {
@@ -163,7 +185,8 @@ const VBarPanel: React.FC<{
   totalLabel?: string;
   /** Khi phạm vi lọc không có số liệu: chỉ ra số liệu đang nằm ở đâu (theo toàn bộ công nợ được xem). */
   hint?: string;
-}> = ({ title, icon, color, bars, head, note, testId, empty, filter, totalLabel = 'Tổng', hint }) => {
+  onPick?: OnPick;
+}> = ({ title, icon, color, bars, head, note, testId, empty, filter, totalLabel = 'Tổng', hint, onPick }) => {
   const [view, setView] = useState<View>('chart');
   const tip = useTip(true);
   const B = 1e9; // trục tính theo tỷ đồng
@@ -191,7 +214,19 @@ const VBarPanel: React.FC<{
       ) : view === 'table' ? (
         <DataTable head={[head, 'Số khoản', 'Số tiền còn phải thu (VNĐ)']} rows={bars.map((b) => [b.tipTitle, String(b.n), b.value])} total={[totalLabel, String(nTotal), total]} />
       ) : (
-        <div ref={tip.ref} className="relative select-none" onMouseLeave={tip.hide} onDoubleClick={() => (tip.hide(), setView('table'))} data-testid={testId}>
+        <div
+          ref={tip.ref}
+          className="relative select-none"
+          onMouseLeave={tip.hide}
+          onDoubleClick={() => (
+            tip.hide(),
+            onPick?.(
+              '',
+              bars.flatMap((b) => b.ids || []),
+            )
+          )}
+          data-testid={testId}
+        >
           <div className="grid grid-cols-[44px_minmax(0,1fr)] pt-3">
             <div className="relative h-[230px]">
               {ticks.map((t) => (
@@ -208,7 +243,12 @@ const VBarPanel: React.FC<{
                 {bars.map((b) => (
                   <div
                     key={b.key}
-                    className="relative flex items-end justify-center h-full hover:bg-slate-50"
+                    className={`relative flex items-end justify-center h-full hover:bg-slate-50 ${onPick && b.ids?.length ? 'cursor-pointer' : ''}`}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      tip.hide();
+                      onPick?.(b.tipTitle, b.ids || [], b.scope);
+                    }}
                     onMouseMove={(e) =>
                       tip.show(
                         e,
@@ -251,14 +291,18 @@ const VBarPanel: React.FC<{
 };
 
 // ---------- Biểu đồ tròn (Tổng số dư phải thu) ----------
-type Slice = { key: string; label: string; value: number; n: number; color: string };
+type Slice = { key: string; label: string; value: number; n: number; color: string; ids?: string[] };
 const arcPath = (cx: number, cy: number, r: number, a0: number, a1: number) => {
   const p = (a: number) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
   const [x0, y0] = p(a0);
   const [x1, y1] = p(a1);
   return `M${cx},${cy} L${x0},${y0} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1},${y1} Z`;
 };
-const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter: React.ReactNode }> = ({ title, slices, note, filter }) => {
+const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter: React.ReactNode; onPick?: OnPick }> = ({ title, slices, note, filter, onPick }) => {
+  const pickSlice = (e: React.MouseEvent, x: Slice) => {
+    e.stopPropagation();
+    onPick?.(x.label, x.ids || []);
+  };
   const [view, setView] = useState<View>('chart');
   const tip = useTip(true);
   const total = slices.reduce((s0, x) => s0 + x.value, 0);
@@ -303,12 +347,18 @@ const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter:
           ref={tip.ref}
           className="relative select-none flex flex-wrap items-center justify-center gap-x-10 gap-y-3 h-[262px]"
           onMouseLeave={tip.hide}
-          onDoubleClick={() => (tip.hide(), setView('table'))}
+          onDoubleClick={() => (
+            tip.hide(),
+            onPick?.(
+              '',
+              slices.flatMap((x) => x.ids || []),
+            )
+          )}
           data-testid="rec-chart-pie"
         >
           <svg viewBox="0 0 220 220" className="w-[220px] h-[220px] shrink-0" role="img" aria-label={title}>
             {arcs.length === 1 ? (
-              <circle cx="110" cy="110" r="104" fill={arcs[0].color} onMouseMove={(e) => tip.show(e, tipBody(arcs[0]))} />
+              <circle cx="110" cy="110" r="104" fill={arcs[0].color} onMouseMove={(e) => tip.show(e, tipBody(arcs[0]))} onDoubleClick={(e) => pickSlice(e, arcs[0])} />
             ) : (
               arcs.map((x) => (
                 <path
@@ -320,6 +370,7 @@ const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter:
                   strokeLinejoin="round"
                   className="hover:opacity-85 cursor-default"
                   onMouseMove={(e) => tip.show(e, tipBody(x))}
+                  onDoubleClick={(e) => pickSlice(e, x)}
                   data-testid="rec-chart-pie-slice"
                 />
               ))
@@ -327,7 +378,12 @@ const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter:
           </svg>
           <div className="space-y-2 text-[12px]">
             {slices.map((x) => (
-              <div key={x.key} className="grid grid-cols-[12px_auto] gap-x-2 items-start" onMouseMove={(e) => tip.show(e, tipBody(x))}>
+              <div
+                key={x.key}
+                className="grid grid-cols-[12px_auto] gap-x-2 items-start cursor-pointer"
+                onMouseMove={(e) => tip.show(e, tipBody(x))}
+                onDoubleClick={(e) => pickSlice(e, x)}
+              >
                 <span className="w-2.5 h-2.5 mt-[3px] rounded-[2px]" style={{ background: x.color }} />
                 <span>
                   <span className="text-slate-700">{x.label}</span>
@@ -463,7 +519,7 @@ const divBars = (items: Receivable[], fDiv: string, pick: (r: Receivable) => boo
       .map(([code, name]) => {
         const match = (r: Receivable) => r.projectCode === code;
         const xs = open.filter((r) => pick(r) && match(r));
-        return { key: code, label: code, tipTitle: `${code} — ${name}`, value: sumRem(xs), n: xs.length, match };
+        return { key: code, label: code, tipTitle: `${code} — ${name}`, value: sumRem(xs), n: xs.length, match, ids: idsOf(xs), scope: { div: fDiv, proj: code } };
       })
       .sort((x, y) => y.value - x.value || x.key.localeCompare(y.key, 'vi', { numeric: true }))
       .slice(0, 12);
@@ -473,7 +529,7 @@ const divBars = (items: Receivable[], fDiv: string, pick: (r: Receivable) => boo
   return [...DIV_ORDER, ...others, NO_DIV].map((d) => {
     const match = (r: Receivable) => (r.division || NO_DIV) === d;
     const xs = open.filter((r) => pick(r) && match(r));
-    return { key: d, label: d, tipTitle: d === NO_DIV ? d : `Khối ${d}`, value: sumRem(xs), n: xs.length, match };
+    return { key: d, label: d, tipTitle: d === NO_DIV ? d : `Khối ${d}`, value: sumRem(xs), n: xs.length, match, ids: idsOf(xs), scope: d === NO_DIV ? undefined : { div: d } };
   });
 };
 /** Gợi ý khi phạm vi lọc không có số liệu: liệt kê khối đang có số liệu (trên toàn bộ công nợ được xem). */
@@ -499,21 +555,23 @@ type ChartProps = { all: Receivable[] };
 // 1. Tổng số dư phải thu: Đã quá hạn / Chưa quá hạn / Thiếu hạn gốc
 const TotalPieChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-pie');
+  const pick = usePick(f, 'Tổng số dư phải thu');
   const today = f.asOf;
   const slices = useMemo(() => {
     const open = openOf(f.items);
     const miss = open.filter((r) => !r.dueDate);
     const over = open.filter((r) => isOver(r, today));
     const ok = open.filter((r) => !!r.dueDate && lateOf(r, today) <= 0);
-    const sl = (key: string, label: string, xs: Receivable[], color: string): Slice => ({ key, label, color, n: xs.length, value: sumRem(xs) });
+    const sl = (key: string, label: string, xs: Receivable[], color: string): Slice => ({ key, label, color, n: xs.length, value: sumRem(xs), ids: idsOf(xs) });
     return [sl('over', 'Đã quá hạn', over, C.over), sl('ok', 'Chưa quá hạn', ok, C.ok), sl('miss', 'Thiếu hạn gốc', miss, C.missing)];
   }, [f.items, today]);
-  return <PiePanel title="Tổng số dư phải thu (tỷ đồng)" slices={slices} note={`${f.scopeText} · gồm thuế`} filter={f.node} />;
+  return <PiePanel title="Tổng số dư phải thu (tỷ đồng)" slices={slices} note={`${f.scopeText} · gồm thuế`} filter={f.node} onPick={pick} />;
 };
 
 // 2. Quá hạn theo hạn gốc theo khối
 const OverDivChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-overdiv');
+  const pick = usePick(f, 'Quá hạn theo hạn gốc');
   const today = f.asOf;
   const bars = useMemo(() => divBars(f.items, f.div, (r) => isOver(r, today)), [f.items, f.div, today]);
   return (
@@ -528,6 +586,7 @@ const OverDivChart: React.FC<ChartProps> = ({ all }) => {
       empty="Không có công nợ quá hạn theo hạn gốc"
       hint={whereHint(f.base, (r) => isOver(r, today))}
       filter={f.node}
+      onPick={pick}
     />
   );
 };
@@ -535,6 +594,7 @@ const OverDivChart: React.FC<ChartProps> = ({ all }) => {
 // 3. Đến hạn trong 7 ngày tới: từng ngày từ ngày mai đến hôm nay + 7 (hôm nay xem ở biểu đồ bên cạnh)
 const Next7Chart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-next7');
+  const pick = usePick(f, 'Đến hạn trong 7 ngày tới');
   const today = f.asOf;
   const bars: VBar[] = useMemo(() => {
     const open = openOf(f.items);
@@ -542,7 +602,7 @@ const Next7Chart: React.FC<ChartProps> = ({ all }) => {
       const d = addDaysIso(today, i + 1);
       const xs = open.filter((r) => r.dueDate === d);
       const dow = DOW[new Date(`${d}T00:00:00Z`).getUTCDay()];
-      return { key: d, label: `${d.slice(8, 10)}/${d.slice(5, 7)}`, tipTitle: `${dow}, ${d.split('-').reverse().join('/')}`, value: sumRem(xs), n: xs.length };
+      return { key: d, label: `${d.slice(8, 10)}/${d.slice(5, 7)}`, tipTitle: `${dow}, ${d.split('-').reverse().join('/')}`, value: sumRem(xs), n: xs.length, ids: idsOf(xs) };
     });
   }, [f.items, today]);
   return (
@@ -557,6 +617,7 @@ const Next7Chart: React.FC<ChartProps> = ({ all }) => {
       empty="Không có công nợ đến hạn trong 7 ngày tới"
       hint={whereHint(f.base, (r) => r.dueDate > today && r.dueDate <= addDaysIso(today, 7))}
       filter={f.node}
+      onPick={pick}
     />
   );
 };
@@ -564,6 +625,7 @@ const Next7Chart: React.FC<ChartProps> = ({ all }) => {
 // 4. Đến hạn hôm nay theo khối
 const TodayDivChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-today');
+  const pick = usePick(f, 'Đến hạn hôm nay');
   const today = f.asOf;
   const bars = useMemo(() => divBars(f.items, f.div, (r) => r.dueDate === today), [f.items, f.div, today]);
   return (
@@ -578,6 +640,7 @@ const TodayDivChart: React.FC<ChartProps> = ({ all }) => {
       empty="Không có công nợ đến hạn hôm nay"
       hint={whereHint(f.base, (r) => r.dueDate === today)}
       filter={f.node}
+      onPick={pick}
     />
   );
 };
@@ -586,13 +649,15 @@ const TodayDivChart: React.FC<ChartProps> = ({ all }) => {
 type CustOf = (r: Receivable) => { code: string; name: string };
 const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custOf }) => {
   const f = useChartFilter(all, 'rec-chart-topcust');
+  const pick = usePick(f, 'Top 10 khách hàng theo số dư');
   const nCust = useRef(0);
   const bars: VBar[] = useMemo(() => {
-    const m = new Map<string, { code: string; name: string; value: number; n: number; projs: Set<string> }>();
+    const m = new Map<string, { code: string; name: string; value: number; n: number; projs: Set<string>; ids: string[] }>();
     openOf(f.items).forEach((r) => {
       const c = custOf(r);
       const k = c.code || '(Chưa có mã KH)';
-      const g = m.get(k) || { code: k, name: c.name, value: 0, n: 0, projs: new Set<string>() };
+      const g = m.get(k) || { code: k, name: c.name, value: 0, n: 0, projs: new Set<string>(), ids: [] as string[] };
+      g.ids.push(r.id);
       g.value += remainingOf(r);
       g.n++;
       g.projs.add(r.projectCode);
@@ -609,6 +674,7 @@ const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, cust
         value: g.value,
         n: g.n,
         tipExtra: [['Số dự án', String(g.projs.size)]] as [string, string][],
+        ids: g.ids,
       }));
   }, [f.items, custOf]);
   return (
@@ -622,6 +688,7 @@ const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, cust
       testId="rec-chart-topcust"
       empty="Không còn công nợ phải thu"
       filter={f.node}
+      onPick={pick}
       totalLabel={nCust.current > 10 ? `Tổng 10 / ${nCust.current} KH` : 'Tổng'}
     />
   );
@@ -630,13 +697,24 @@ const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, cust
 // 8b. Top 10 dự án có công nợ phải thu lớn nhất
 const TopProjectChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custOf }) => {
   const f = useChartFilter(all, 'rec-chart-topproj');
+  const pick = usePick(f, 'Top 10 dự án có công nợ lớn nhất');
   const today = f.asOf;
   const nProj = useRef(0);
   const bars: VBar[] = useMemo(() => {
-    const m = new Map<string, { code: string; name: string; div: string; cust: string; value: number; n: number; over: number }>();
+    const m = new Map<string, { code: string; name: string; div: string; cust: string; value: number; n: number; over: number; ids: string[] }>();
     openOf(f.items).forEach((r) => {
       const c = custOf(r);
-      const g = m.get(r.projectCode) || { code: r.projectCode, name: r.projectName, div: r.division || NO_DIV, cust: c.name || c.code, value: 0, n: 0, over: 0 };
+      const g = m.get(r.projectCode) || {
+        code: r.projectCode,
+        name: r.projectName,
+        div: r.division || NO_DIV,
+        cust: c.name || c.code,
+        value: 0,
+        n: 0,
+        over: 0,
+        ids: [] as string[],
+      };
+      g.ids.push(r.id);
       g.value += remainingOf(r);
       g.n++;
       if (isOver(r, today)) g.over += remainingOf(r);
@@ -654,6 +732,8 @@ const TopProjectChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custO
         value: g.value,
         n: g.n,
         tipExtra: [['Trong đó quá hạn', fmt(g.over)]] as [string, string][],
+        ids: g.ids,
+        scope: { div: g.div === NO_DIV ? '' : g.div, proj: g.code },
       }));
   }, [f.items, custOf, today]);
   return (
@@ -668,6 +748,7 @@ const TopProjectChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custO
       empty="Không còn công nợ phải thu"
       hint={whereHint(f.base, () => true)}
       filter={f.node}
+      onPick={pick}
       totalLabel={nProj.current > 10 ? `Tổng 10 / ${nProj.current} dự án` : 'Tổng'}
     />
   );
@@ -677,6 +758,7 @@ const TopProjectChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custO
 const RESCHED_MIN = 3;
 const ReschedDivChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-resched');
+  const pick = usePick(f, 'Đổi hạn thu từ 3 lần trở lên');
   const bars = useMemo(
     () =>
       divBars(f.items, f.div, (r) => dueChangesOf(r) >= RESCHED_MIN).map((b) => {
@@ -697,6 +779,7 @@ const ReschedDivChart: React.FC<ChartProps> = ({ all }) => {
       empty={`Không có khoản nào đổi hạn thu từ ${RESCHED_MIN} lần trở lên`}
       hint={whereHint(f.base, (r) => dueChangesOf(r) >= RESCHED_MIN)}
       filter={f.node}
+      onPick={pick}
     />
   );
 };
@@ -704,6 +787,7 @@ const ReschedDivChart: React.FC<ChartProps> = ({ all }) => {
 // 10. Dự thu đến hạn chưa xuất hóa đơn: công nợ Dự thu, chưa có số hóa đơn, hạn TT đang áp dụng đã qua
 const ForecastDueChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-forecast');
+  const pick = usePick(f, 'Dự thu đến hạn chưa xuất hóa đơn');
   const today = f.asOf;
   const bars = useMemo(
     () =>
@@ -725,6 +809,7 @@ const ForecastDueChart: React.FC<ChartProps> = ({ all }) => {
       empty="Không có dự thu nào quá hạn mà chưa xuất hóa đơn"
       hint={whereHint(f.base, (r) => isForecastOverdue(r, today))}
       filter={f.node}
+      onPick={pick}
     />
   );
 };
@@ -736,6 +821,7 @@ const legendOkOver = [
 // 6. Tuổi nợ theo hạn gốc
 const AgingChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-aging');
+  const pick = usePick(f, 'Tuổi nợ');
   const today = f.asOf;
   const [view, setView] = useState<View>('chart');
   const tip = useTip(true);
@@ -750,7 +836,7 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
     ];
     return B.map((b) => {
       const xs = open.filter((r) => b.test(lateOf(r, today)));
-      return { ...b, amount: sumRem(xs), n: xs.length };
+      return { ...b, amount: sumRem(xs), n: xs.length, ids: idsOf(xs) };
     });
   }, [open, today]);
   const tot = sumRem(open);
@@ -774,12 +860,17 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
           total={['Tổng', String(open.length), tot, '100%']}
         />
       ) : (
-        <div ref={tip.ref} className="relative select-none" onMouseLeave={tip.hide} onDoubleClick={() => (tip.hide(), setView('table'))}>
+        <div ref={tip.ref} className="relative select-none" onMouseLeave={tip.hide} onDoubleClick={() => (tip.hide(), pick?.('', idsOf(open)))}>
           <div className="space-y-0.5">
             {aging.map((a) => (
               <div
                 key={a.label}
-                className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-2 py-1.5 px-1 rounded-[3px] hover:bg-slate-50"
+                className={`grid grid-cols-[128px_minmax(0,1fr)] items-center gap-2 py-1.5 px-1 rounded-[3px] hover:bg-slate-50 ${a.n ? 'cursor-pointer' : ''}`}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  tip.hide();
+                  pick?.(a.label, a.ids);
+                }}
                 onMouseMove={(e) =>
                   tip.show(
                     e,
@@ -814,6 +905,7 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
 // 7. Đến hạn / đã thu theo tháng — Năm trống: 6 tháng trước → tháng này → 5 tháng tới; chọn năm: tháng 1 → 12 của năm đó
 const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-month');
+  const pick = usePick(f, 'Đến hạn thanh toán theo tháng');
   const today = f.asOf;
   const [view, setView] = useState<View>('chart');
   const tip = useTip(true);
@@ -828,6 +920,7 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
         due: due.reduce((s0, r) => s0 + totalOf(r), 0),
         dueLeft: sumRem(due),
         nDue: due.length,
+        ids: idsOf(due),
         paid: f.items.reduce((s0, r) => s0 + r.payments.filter((p) => p.date.slice(0, 7) === ym).reduce((t, p) => t + creditOf(p), 0), 0),
       };
     });
@@ -861,7 +954,18 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
           ]}
         />
       ) : (
-        <div ref={tip.ref} className="relative select-none" onMouseLeave={tip.hide} onDoubleClick={() => (tip.hide(), setView('table'))}>
+        <div
+          ref={tip.ref}
+          className="relative select-none"
+          onMouseLeave={tip.hide}
+          onDoubleClick={() => (
+            tip.hide(),
+            pick?.(
+              `${my(months[0].ym)} – ${my(months[11].ym)}`,
+              months.flatMap((m) => m.ids),
+            )
+          )}
+        >
           <div className="grid grid-cols-[56px_minmax(0,1fr)] pt-3">
             <div className="relative h-[220px]">
               {ticks.map((t) => (
@@ -878,7 +982,12 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
                 {months.map((m) => (
                   <div
                     key={m.ym}
-                    className={`relative flex items-end justify-center gap-[2px] h-full ${m.cur ? 'bg-[#eef4fb]' : 'hover:bg-slate-50'}`}
+                    className={`relative flex items-end justify-center gap-[2px] h-full ${m.cur ? 'bg-[#eef4fb]' : 'hover:bg-slate-50'} ${m.nDue ? 'cursor-pointer' : ''}`}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      tip.hide();
+                      pick?.(`tháng ${my(m.ym)}`, m.ids);
+                    }}
                     onMouseMove={(e) =>
                       tip.show(
                         e,
@@ -921,27 +1030,29 @@ const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
 };
 
 /** Tab Biểu đồ: all = công nợ người xem được thấy; mỗi biểu đồ tự lọc theo Khối / Dự án / Năm của nó. */
-export const ReceivableCharts: React.FC<{ items: Receivable[]; custOf: CustOf }> = ({ items, custOf }) => (
-  <div className="space-y-3" data-testid="rec-charts">
-    <div className="grid gap-3 lg:grid-cols-2">
-      <TotalPieChart all={items} />
-      <OverDivChart all={items} />
+export const ReceivableCharts: React.FC<{ items: Receivable[]; custOf: CustOf; onPick?: (p: ChartPick) => void }> = ({ items, custOf, onPick }) => (
+  <PickCtx.Provider value={onPick || null}>
+    <div className="space-y-3" data-testid="rec-charts">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <TotalPieChart all={items} />
+        <OverDivChart all={items} />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Next7Chart all={items} />
+        <TodayDivChart all={items} />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <TopCustomerChart all={items} custOf={custOf} />
+        <ReschedDivChart all={items} />
+        <ForecastDueChart all={items} />
+        <TopProjectChart all={items} custOf={custOf} />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <AgingChart all={items} />
+        <MonthlyChart all={items} />
+      </div>
     </div>
-    <div className="grid gap-3 lg:grid-cols-2">
-      <Next7Chart all={items} />
-      <TodayDivChart all={items} />
-    </div>
-    <div className="grid gap-3 lg:grid-cols-2">
-      <TopCustomerChart all={items} custOf={custOf} />
-      <ReschedDivChart all={items} />
-      <ForecastDueChart all={items} />
-      <TopProjectChart all={items} custOf={custOf} />
-    </div>
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <AgingChart all={items} />
-      <MonthlyChart all={items} />
-    </div>
-  </div>
+  </PickCtx.Provider>
 );
 
 // Dùng chung cho tab So sánh
