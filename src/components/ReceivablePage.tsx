@@ -60,7 +60,7 @@ const fmtFx = (v: number, c: Currency) => (c === 'VND' || c === 'JPY' || c === '
 const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '');
 /** Tên gọi công nợ: "hóa đơn 0000214" · dự thu / chưa có số HĐ ⇒ theo mã dự án + ngày. */
 const invName = (r: Pick<Receivable, 'invoiceNo' | 'forecast' | 'projectCode' | 'invoiceDate'>) =>
-  r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.forecast ? 'dự thu' : 'công nợ'} ${r.projectCode} · ${dmy(r.invoiceDate)}`;
+  r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.forecast ? 'dự thu' : 'công nợ'} ${r.projectCode || '(không có mã dự án)'} · ${dmy(r.invoiceDate)}`;
 const dt = (iso: string) => {
   const d = new Date(iso);
   const p = (x: number) => String(x).padStart(2, '0');
@@ -131,7 +131,7 @@ const InfoLine: React.FC<{ r: Receivable }> = ({ r }) => (
     </span>
     <span className="text-slate-500">Dự án</span>
     <span className="font-semibold truncate" title={r.projectName}>
-      {r.projectCode} — {r.projectName}
+      {r.projectCode ? `${r.projectCode} — ${r.projectName}` : 'Không có mã dự án'}
     </span>
     <span className="text-slate-500">Tổng cộng (gồm thuế)</span>
     <span className="font-semibold tabular-nums">
@@ -755,7 +755,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     return (
                       <tr key={r.id} className={`${erp.tr} group cursor-pointer ${!l.settled && l.days > 0 ? '!bg-rose-50/60 hover:!bg-rose-50' : ''}`} onClick={() => onOpen(r.id)} data-testid={`rec-row-${r.invoiceNo || r.id}`}>
                         <td className={`${erp.td} border-l-0 font-semibold`}>{r.division}</td>
-                        <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.projectCode}</td>
+                        <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.projectCode || <span className="text-slate-300">—</span>}</td>
                         <td className={`${erp.td} min-w-[180px]`}>{r.projectName}</td>
                         <td className={`${erp.td} min-w-[140px]`} data-testid={`am-${r.invoiceNo || r.id}`}>{amOf(r) || <span className="text-slate-300">—</span>}</td>
                         <td className={`${erp.td} min-w-[140px] whitespace-nowrap`} data-testid={`gdk-${r.invoiceNo || r.id}`}>{gdkOf(r) || <span className="text-slate-300">—</span>}</td>
@@ -955,7 +955,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   const vnd = totalOf(calc);
   const paid = r ? paidOf(r) : 0;
   const errs: Partial<Record<keyof FormDraft, string>> = {
-    projectCode: !f.projectCode.trim() ? 'Nhập mã dự án.' : !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án.' : '',
+    // Mã dự án không bắt buộc: để trống ⇒ công nợ không gắn dự án, không đồng bộ sang Báo cáo hiệu quả dự án
+    projectCode: f.projectCode.trim() && !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án (để trống nếu công nợ không thuộc dự án nào).' : '',
     content: !f.content.trim() ? 'Nhập nội dung.' : '',
     invoiceDate: !f.invoiceDate ? 'Nhập ngày hóa đơn.' : '',
     invoiceNo: f.forecast ? '' : !f.invoiceNo.trim() ? 'Nhập số hóa đơn (hoặc tích Dự thu nếu chưa xuất hóa đơn).' : items.some((x) => x.id !== id && x.invoiceNo.trim().toLowerCase() === f.invoiceNo.trim().toLowerCase()) ? 'Số hóa đơn đã có trong danh sách công nợ.' : '',
@@ -973,9 +974,9 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       id: r?.id || `CN-${Date.now()}`,
       imported: r?.imported,
       seed: r?.seed,
-      division: proj!.division,
-      projectCode: proj!.code,
-      projectName: proj!.name,
+      division: proj?.division || '',
+      projectCode: proj?.code || '',
+      projectName: proj?.name || '',
       content: f.content.trim(),
       invoiceDate: f.invoiceDate,
       invoiceNo: f.forecast ? '' : f.invoiceNo.trim(),
@@ -992,7 +993,15 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     };
     save(rec, USER);
     flash(
-      `${r ? `Đã lưu thay đổi ${invName(rec)}` : `Đã tạo ${invName(rec)} — tổng cộng ${fmt(vnd)} VNĐ`}${rec.forecast ? (r && !r.forecast ? ' · đã bỏ dòng doanh thu khỏi Báo cáo hiệu quả dự án (Dự thu)' : '') : ' · đã đồng bộ Doanh thu thực tế sang Báo cáo hiệu quả dự án'}`,
+      `${r ? `Đã lưu thay đổi ${invName(rec)}` : `Đã tạo ${invName(rec)} — tổng cộng ${fmt(vnd)} VNĐ`}${
+        !rec.projectCode
+          ? ' · không có mã dự án nên không đồng bộ sang Báo cáo hiệu quả dự án'
+          : rec.forecast
+            ? r && !r.forecast
+              ? ' · đã bỏ dòng doanh thu khỏi Báo cáo hiệu quả dự án (Dự thu)'
+              : ''
+            : ' · đã đồng bộ Doanh thu thực tế sang Báo cáo hiệu quả dự án'
+      }`,
     );
     if (again) {
       setF({ ...toDraft(), projectCode: f.projectCode, currency: f.currency, rate: f.rate, vat: f.vat });
@@ -1008,7 +1017,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     <>
       <ErpTitleBar
         crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : 'Tạo công nợ']}
-        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : 'Tạo công nợ'}
+        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode || 'Không có mã dự án'} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : 'Tạo công nợ'}
         onBack={onBack}
         backLabel="Tổng hợp công nợ"
         backVariant="primary"
@@ -1087,7 +1096,11 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
           <div className="md:col-span-2 rounded-[3px] border border-sky-200 bg-sky-50/70 px-3 py-2 text-[12px] text-sky-900 flex items-start gap-1.5" data-testid="f-sync">
             <BookOpen size={13} className="mt-0.5 shrink-0" />
             <span>
-              {f.forecast ? (
+              {!f.projectCode.trim() ? (
+                <>
+                  Không có mã dự án — công nợ <b>không</b> đồng bộ sang Báo cáo hiệu quả dự án (không sinh dòng Doanh thu thực tế, các lần Thu tiền không sinh dòng Dòng tiền thu).
+                </>
+              ) : f.forecast ? (
                 <>Dự thu — <b>không</b> đồng bộ sang Báo cáo hiệu quả dự án (chưa xuất hóa đơn).</>
               ) : (
                 <>
@@ -1097,7 +1110,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               )}
             </span>
           </div>
-          <FormRow label="Mã dự án" required error={show('projectCode')}>
+          <FormRow label="Mã dự án" error={show('projectCode')} hint="Không bắt buộc — để trống nếu công nợ không thuộc dự án nào (khi đó không đồng bộ sang Báo cáo hiệu quả dự án)">
             <input list="rec-project-codes" value={f.projectCode} disabled={ro} onChange={(e) => set({ projectCode: e.target.value })} placeholder="Nhập hoặc chọn mã dự án, VD 022.061" className={inp('projectCode', 'font-mono')} data-testid="f-code" />
             <datalist id="rec-project-codes">
               {codes.map((c) => (

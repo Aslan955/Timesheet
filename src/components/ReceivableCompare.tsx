@@ -17,6 +17,7 @@ import {
   DIV_ORDER,
   Legend,
   NO_DIV,
+  NO_PROJ,
   TipRow,
   addDaysIso,
   divRank,
@@ -155,7 +156,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
 
   // 3. Theo khối / dự án
   const byGroup = useMemo(() => {
-    const keyOf = (r: Receivable) => (div ? r.projectCode : r.division || NO_DIV);
+    const keyOf = (r: Receivable) => (div ? r.projectCode || NO_PROJ : r.division || NO_DIV);
     const keys = div
       ? [...new Set([...then, ...now].map(keyOf))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
       : [...DIV_ORDER, ...[...new Set([...then, ...now].map(keyOf))].filter((k) => !DIV_ORDER.includes(k) && k !== NO_DIV).sort(), NO_DIV];
@@ -414,7 +415,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
                 {recon.detail.map(({ r, a, b, notes }) => (
                   <tr key={r.id} className={erp.tr}>
                     <td className={erp.td}>{r.division || NO_DIV}</td>
-                    <td className={`${erp.td} ${erp.code}`}>{r.projectCode}</td>
+                    <td className={`${erp.td} ${erp.code}`}>{r.projectCode || <span className="text-slate-300">—</span>}</td>
                     <td className={`${erp.td} max-w-[280px]`}>
                       <div className="truncate" title={r.content}>
                         {r.invoiceNo ? `HĐ ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Chưa có số HĐ'} · {r.content}

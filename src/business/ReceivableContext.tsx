@@ -541,9 +541,10 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     // Lần nạp đầu: dòng sổ mẫu đã chuyển thành công nợ / lần thu mẫu ⇒ bỏ dòng mẫu để không cộng trùng; sau đó giữ dòng kế toán import.
     const first = firstSync.current;
     firstSync.current = false;
-    syncReceivableLines('revenue', items.filter((r) => !r.forecast && revenueOf(r) !== 0 && r.invoiceDate).map((r) => revenueLineOf(r, proj(r))), 'Kế toán công nợ', first);
+    // Công nợ không có mã dự án ⇒ không đồng bộ (không sinh Doanh thu thực tế / Dòng tiền thu)
+    syncReceivableLines('revenue', items.filter((r) => r.projectCode && !r.forecast && revenueOf(r) !== 0 && r.invoiceDate).map((r) => revenueLineOf(r, proj(r))), 'Kế toán công nợ', first);
     // Mỗi lần Thu tiền ⇒ 1 dòng Dòng tiền thu (kể cả công nợ Dự thu — tiền đã về thật)
-    syncReceivableLines('cashIn', items.flatMap((r) => r.payments.filter((p) => p.amount && p.date).map((p) => cashLineOf(r, p, proj(r)))), 'Kế toán công nợ', first);
+    syncReceivableLines('cashIn', items.filter((r) => r.projectCode).flatMap((r) => r.payments.filter((p) => p.amount && p.date).map((p) => cashLineOf(r, p, proj(r)))), 'Kế toán công nợ', first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
   const [currencies, setCurrencies] = useState<CurrencyDef[]>(SEED_CURRENCIES);

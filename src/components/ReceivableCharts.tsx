@@ -404,6 +404,8 @@ const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter:
 /** Thứ tự khối trên trục (giống mẫu); khối khác có trong dữ liệu xếp sau; cuối cùng là "Chưa gán khối". */
 const DIV_ORDER = ['G1', 'G2', 'G3', 'G4', 'GPDV', 'BFSI'];
 const NO_DIV = 'Chưa gán khối';
+/** Công nợ không gắn dự án (Mã dự án để trống). */
+const NO_PROJ = '(Không có mã dự án)';
 const DOW = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const addDaysIso = (d: string, k: number) => {
   const t = new Date(`${d}T00:00:00Z`);
@@ -514,12 +516,21 @@ const divBars = (items: Receivable[], fDiv: string, pick: (r: Receivable) => boo
   const open = openOf(items);
   if (fDiv) {
     const m = new Map<string, string>();
-    items.forEach((r) => r.projectCode && !m.has(r.projectCode) && m.set(r.projectCode, r.projectName));
+    items.forEach((r) => !m.has(r.projectCode) && m.set(r.projectCode, r.projectName));
     return [...m]
       .map(([code, name]) => {
         const match = (r: Receivable) => r.projectCode === code;
         const xs = open.filter((r) => pick(r) && match(r));
-        return { key: code, label: code, tipTitle: `${code} — ${name}`, value: sumRem(xs), n: xs.length, match, ids: idsOf(xs), scope: { div: fDiv, proj: code } };
+        return {
+          key: code || NO_PROJ,
+          label: code || NO_PROJ,
+          tipTitle: code ? `${code} — ${name}` : NO_PROJ,
+          value: sumRem(xs),
+          n: xs.length,
+          match,
+          ids: idsOf(xs),
+          scope: code ? { div: fDiv, proj: code } : { div: fDiv },
+        };
       })
       .sort((x, y) => y.value - x.value || x.key.localeCompare(y.key, 'vi', { numeric: true }))
       .slice(0, 12);
@@ -725,15 +736,15 @@ const TopProjectChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custO
       .sort((a, b) => b.value - a.value)
       .slice(0, 10)
       .map((g) => ({
-        key: g.code,
-        label: g.code,
-        tipTitle: `${g.code} — ${g.name}`,
+        key: g.code || NO_PROJ,
+        label: g.code || NO_PROJ,
+        tipTitle: g.code ? `${g.code} — ${g.name}` : NO_PROJ,
         tipSub: [g.div === NO_DIV ? g.div : `Khối ${g.div}`, g.cust].filter(Boolean).join(' · '),
         value: g.value,
         n: g.n,
         tipExtra: [['Trong đó quá hạn', fmt(g.over)]] as [string, string][],
         ids: g.ids,
-        scope: { div: g.div === NO_DIV ? '' : g.div, proj: g.code },
+        scope: { div: g.div === NO_DIV ? '' : g.div, proj: g.code || undefined },
       }));
   }, [f.items, custOf, today]);
   return (
@@ -1058,4 +1069,4 @@ export const ReceivableCharts: React.FC<{ items: Receivable[]; custOf: CustOf; o
 );
 
 // Dùng chung cho tab So sánh
-export { C as CHART_COLORS, fmt as fmtMoney, niceMax, pct, Legend, Empty, DataTable, useTip, TipRow, DIV_ORDER, NO_DIV, addDaysIso, divRank, sumRem, openOf, isOver };
+export { C as CHART_COLORS, fmt as fmtMoney, niceMax, pct, Legend, Empty, DataTable, useTip, TipRow, DIV_ORDER, NO_DIV, NO_PROJ, addDaysIso, divRank, sumRem, openOf, isOver };
