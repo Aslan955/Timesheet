@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Panel, Segmented, erp } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
-import { Receivable, creditOf, daysBetween, dueChangesOf, isForecastOverdue, originalDueOf, remainingOf, todayIso, totalOf } from '../business/ReceivableContext';
+import { Receivable, creditOf, daysBetween, dueChangesOf, isForecastOverdue, remainingOf, todayIso, totalOf } from '../business/ReceivableContext';
 
 // Màu theo vai trò (bảng màu phân loại đã kiểm tra độ phân biệt cho người mù màu): xanh = chưa quá hạn / đến hạn, cam = quá hạn, xanh ngọc = đã thu
 const C = { top: '#1f4e79', ok: '#257de0', over: '#f47230', paid: '#00b894', week: '#1f4e79', today: '#0f766e', overDiv: '#9f2a40', missing: '#9ca3af' };
@@ -158,7 +158,9 @@ const VBarPanel: React.FC<{
   testId: string;
   empty: string;
   filter: React.ReactNode;
-}> = ({ title, icon, color, bars, head, note, testId, empty, filter }) => {
+  /** Nhãn của số tổng (vd "Tổng 10 KH đứng đầu" khi chỉ hiện một phần). */
+  totalLabel?: string;
+}> = ({ title, icon, color, bars, head, note, testId, empty, filter, totalLabel = 'Tổng' }) => {
   const [view, setView] = useState<View>('chart');
   const tip = useTip();
   const B = 1e9; // trục tính theo tỷ đồng
@@ -175,11 +177,11 @@ const VBarPanel: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1 text-[11.5px] text-slate-500">
         <span>{note}</span>
         <span>
-          Tổng <b className="text-slate-700">{fmt(total)}</b> · {nTotal} khoản
+          {totalLabel} <b className="text-slate-700">{fmt(total)}</b> · {nTotal} khoản
         </span>
       </div>
       {view === 'table' ? (
-        <DataTable head={[head, 'Số khoản', 'Số tiền còn phải thu (VNĐ)']} rows={bars.map((b) => [b.tipTitle, String(b.n), b.value])} total={['Tổng', String(nTotal), total]} />
+        <DataTable head={[head, 'Số khoản', 'Số tiền còn phải thu (VNĐ)']} rows={bars.map((b) => [b.tipTitle, String(b.n), b.value])} total={[totalLabel, String(nTotal), total]} />
       ) : (
         <div ref={tip.ref} className="relative" onMouseLeave={tip.hide} data-testid={testId}>
           <div className="grid grid-cols-[44px_minmax(0,1fr)] pt-3">
@@ -223,7 +225,11 @@ const VBarPanel: React.FC<{
             <span />
             <div className="grid pt-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
               {bars.map((b) => (
-                <span key={b.key} className={`text-center text-[11px] leading-tight px-0.5 line-clamp-2 break-words ${b.strong ? 'font-bold text-[#1f5fa8]' : 'text-slate-600'}`} title={b.tipTitle}>
+                <span
+                  key={b.key}
+                  className={`text-center text-[11px] leading-tight px-0.5 line-clamp-2 break-words ${b.strong ? 'font-bold text-[#1f5fa8]' : 'text-slate-600'}`}
+                  title={b.tipTitle}
+                >
                   {b.label}
                 </span>
               ))}
@@ -433,8 +439,9 @@ const useChartFilter = (all: Receivable[], id: string, monthMode = false) => {
 
 const sumRem = (xs: Receivable[]) => xs.reduce((s0, r) => s0 + remainingOf(r), 0);
 const openOf = (xs: Receivable[]) => xs.filter((r) => remainingOf(r) > 0);
-const lateOf = (r: Receivable, today: string) => daysBetween(originalDueOf(r), today);
-const isOver = (r: Receivable, today: string) => !!originalDueOf(r) && lateOf(r, today) > 0;
+/** Quá hạn tính theo "Hạn TT theo quy định" đang áp dụng — đã đổi hạn thì lấy hạn mới nhất (số lần đổi vẫn đếm ở biểu đồ đổi hạn). */
+const lateOf = (r: Receivable, today: string) => daysBetween(r.dueDate, today);
+const isOver = (r: Receivable, today: string) => !!r.dueDate && lateOf(r, today) > 0;
 /** Cột theo khối: chưa chọn khối ⇒ đủ các khối (kể cả 0) + "Chưa gán khối"; đã chọn ⇒ chỉ khối trong phạm vi. */
 const divBars = (items: Receivable[], fDiv: string, pick: (r: Receivable) => boolean): VBar[] => {
   const present = [...new Set(items.map((r) => r.division || NO_DIV))];
@@ -454,9 +461,9 @@ const TotalPieChart: React.FC<ChartProps> = ({ all }) => {
   const today = todayIso();
   const slices = useMemo(() => {
     const open = openOf(f.items);
-    const miss = open.filter((r) => !originalDueOf(r));
+    const miss = open.filter((r) => !r.dueDate);
     const over = open.filter((r) => isOver(r, today));
-    const ok = open.filter((r) => !!originalDueOf(r) && lateOf(r, today) <= 0);
+    const ok = open.filter((r) => !!r.dueDate && lateOf(r, today) <= 0);
     const sl = (key: string, label: string, xs: Receivable[], color: string): Slice => ({ key, label, color, n: xs.length, value: sumRem(xs) });
     return [sl('over', 'Đã quá hạn', over, C.over), sl('ok', 'Chưa quá hạn', ok, C.ok), sl('miss', 'Thiếu hạn gốc', miss, C.missing)];
   }, [f.items, today]);
@@ -535,6 +542,7 @@ const TodayDivChart: React.FC<ChartProps> = ({ all }) => {
 type CustOf = (r: Receivable) => { code: string; name: string };
 const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, custOf }) => {
   const f = useChartFilter(all, 'rec-chart-topcust');
+  const nCust = useRef(0);
   const bars: VBar[] = useMemo(() => {
     const m = new Map<string, { code: string; name: string; value: number; n: number; projs: Set<string> }>();
     openOf(f.items).forEach((r) => {
@@ -546,6 +554,7 @@ const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, cust
       g.projs.add(r.projectCode);
       m.set(k, g);
     });
+    nCust.current = m.size;
     return [...m.values()]
       .sort((a, b) => b.value - a.value)
       .slice(0, 10)
@@ -569,6 +578,7 @@ const TopCustomerChart: React.FC<ChartProps & { custOf: CustOf }> = ({ all, cust
       testId="rec-chart-topcust"
       empty="Không còn công nợ phải thu trong phạm vi này"
       filter={f.node}
+      totalLabel={nCust.current > 10 ? `Tổng 10 / ${nCust.current} KH` : 'Tổng'}
     />
   );
 };
@@ -644,7 +654,7 @@ const GroupChart: React.FC<ChartProps> = ({ all }) => {
   const groups = useMemo(() => {
     const keyOf = (r: Receivable): { key: string; label: string; sub: string } =>
       level === 'div'
-        ? { key: r.division, label: r.division || '(Chưa có khối)', sub: '' }
+        ? { key: r.division || NO_DIV, label: r.division || NO_DIV, sub: '' }
         : level === 'proj'
           ? { key: r.projectCode, label: r.projectCode, sub: r.projectName }
           : { key: r.id, label: r.invoiceNo ? `HĐ ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Chưa có số HĐ', sub: r.content };
@@ -700,7 +710,7 @@ const GroupChart: React.FC<ChartProps> = ({ all }) => {
         <div ref={tip.ref} className="relative" onMouseLeave={tip.hide}>
           <div className="space-y-0.5">
             {groups.map((g) => {
-              const can = canDrill && !!g.key;
+              const can = canDrill && !!g.key && g.key !== NO_DIV;
               return (
                 <div
                   key={g.key || 'other'}
@@ -818,7 +828,7 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
               </div>
             ))}
           </div>
-          <div className="mt-2 text-[11px] text-slate-500">Số ngày quá hạn tính từ hạn thanh toán gốc (trước mọi lần điều chỉnh lịch), giống ô "Quá hạn theo hạn gốc".</div>
+          <div className="mt-2 text-[11px] text-slate-500">Số ngày quá hạn tính theo Hạn TT theo quy định (đã đổi hạn thì lấy hạn mới nhất), giống ô "Quá hạn theo hạn gốc".</div>
           {tip.node}
         </div>
       )}

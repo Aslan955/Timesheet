@@ -33,8 +33,8 @@ import {
   vatLabel,
   lateInfo,
   originalDueOf,
-  isRescheduled,
   daysBetween,
+  dueChangesOf,
   creditOf,
   paidOf,
   remainingOf,
@@ -424,12 +424,12 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     [items, fDiv, fCust, fProj, custOf],
   );
   const scopeText = [fDiv ? `Khối ${fDiv}` : 'Toàn công ty', fCust && `KH ${fCust}`, fProj && `Dự án ${fProj}`].filter(Boolean).join(' · ');
-  /** Lọc theo ô thông số nhanh: quá hạn theo hạn gốc / đến hạn trong 7 ngày / đến hạn hôm nay. */
+  /** Lọc theo ô thông số nhanh: quá hạn / đến hạn trong 7 ngày / đến hạn hôm nay — đều theo Hạn TT theo quy định đang áp dụng. */
   const [kpi, setKpi] = useState<'' | 'orig' | 'week' | 'today'>('');
   const today = todayIso();
   const open = (r: Receivable) => remainingOf(r) > 0;
-  /** Quá hạn theo hạn gốc: còn phải thu và hạn gốc (trước mọi lần điều chỉnh lịch) đã qua. */
-  const isOrigOverdue = (r: Receivable) => open(r) && originalDueOf(r) < today;
+  /** Quá hạn theo hạn gốc: còn phải thu và "Hạn TT theo quy định" đã qua — đã đổi hạn thì lấy hạn mới nhất. */
+  const isOrigOverdue = (r: Receivable) => open(r) && !!r.dueDate && r.dueDate < today;
   /** Đến hạn trong vòng 7 ngày: còn phải thu, hạn đang áp dụng từ hôm nay đến hôm nay + 7. */
   const isDueWeek = (r: Receivable) => open(r) && r.dueDate >= today && r.dueDate <= addDays(today, 7);
   const isDueToday = (r: Receivable) => open(r) && r.dueDate === today;
@@ -473,8 +473,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const origOver = scoped.filter(isOrigOverdue);
   const dueWeek = scoped.filter(isDueWeek);
   const dueToday = scoped.filter(isDueToday);
-  const origMaxLate = origOver.reduce((m, r) => Math.max(m, daysBetween(originalDueOf(r), today)), 0);
-  const origResched = origOver.filter(isRescheduled).length;
+  const origMaxLate = origOver.reduce((m, r) => Math.max(m, daysBetween(r.dueDate, today)), 0);
+  const origResched = origOver.filter((r) => dueChangesOf(r) > 0).length;
   const cur = dlg && items.find((r) => r.id === dlg.id);
 
   const exportXlsx = () => {
@@ -584,7 +584,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               valueText={fmt(remSum(origOver))}
               tone={origOver.length ? 'bad' : 'good'}
               badge={`${origOver.length} khoản`}
-              sub={origOver.length ? `Lâu nhất ${origMaxLate} ngày${origResched ? ` · ${origResched} khoản đã dời hạn` : ''}` : 'Không có công nợ quá hạn gốc'}
+              sub={origOver.length ? `Lâu nhất ${origMaxLate} ngày${origResched ? ` · ${origResched} khoản đã đổi hạn` : ''}` : 'Không có công nợ quá hạn gốc'}
               onClick={() => setKpi((v) => (v === 'orig' ? '' : 'orig'))}
               active={kpi === 'orig'}
             />
@@ -725,9 +725,9 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                         <td className={`${erp.td} ${erp.num} font-semibold ${rem ? 'text-rose-700' : 'text-slate-400'}`}>{fmt(rem)}</td>
                         <td className={`${erp.td} text-center whitespace-nowrap`}>
                           {dmy(r.dueDate)}
-                          {isRescheduled(r) && (
-                            <span className="block text-[10.5px] text-slate-500" title="Hạn thanh toán trước khi điều chỉnh lịch">
-                              Hạn gốc {dmy(originalDueOf(r))}
+                          {dueChangesOf(r) > 0 && (
+                            <span className="block text-[10.5px] text-slate-500" title={`Hạn ban đầu ${dmy(originalDueOf(r))} — quá hạn tính theo hạn mới nhất`}>
+                              Đã đổi hạn {dueChangesOf(r)} lần
                             </span>
                           )}
                         </td>

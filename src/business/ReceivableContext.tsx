@@ -134,12 +134,23 @@ export const lateInfo = (r: Receivable, today = todayIso()) => {
   return { days: daysBetween(r.dueDate, today), settled: false };
 };
 /**
- * Hạn gốc = hạn thanh toán trước lần "Điều chỉnh lịch thanh toán" đầu tiên (chưa điều chỉnh ⇒ chính là hạn đang áp dụng).
- * Lấy từ lịch sử: dòng điều chỉnh đầu tiên ghi "Hạn thanh toán dd/mm/yyyy → dd/mm/yyyy".
+ * Hạn ban đầu = hạn thanh toán trước lần đổi hạn đầu tiên (chưa đổi ⇒ chính là hạn đang áp dụng) — chỉ để hiển thị; quá hạn luôn tính theo hạn mới nhất.
+ * Lấy từ lịch sử, dòng sớm nhất trong 2 loại:
+ *  - "Điều chỉnh lịch thanh toán": "Hạn thanh toán dd/mm/yyyy → dd/mm/yyyy";
+ *  - "Sửa thông tin" có đổi hạn: "…; Hạn thanh toán: dd/mm/yyyy → dd/mm/yyyy; …".
  */
 export const originalDueOf = (r: Pick<Receivable, 'dueDate' | 'history'>) => {
-  const m = r.history.find((h) => h.action === 'Điều chỉnh lịch thanh toán')?.detail.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : r.dueDate;
+  // Lần đổi hạn đầu tiên — bằng nút "Điều chỉnh lịch thanh toán" hoặc sửa Hạn thanh toán trong form (lịch sử "Sửa thông tin")
+  for (const h of r.history) {
+    const m =
+      h.action === 'Điều chỉnh lịch thanh toán'
+        ? h.detail.match(/(\d{2})\/(\d{2})\/(\d{4})/)
+        : h.action === 'Sửa thông tin'
+          ? h.detail.match(/Hạn thanh toán: (\d{2})\/(\d{2})\/(\d{4})/)
+          : null;
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  }
+  return r.dueDate;
 };
 /**
  * Số lần đổi "Hạn thanh toán theo quy định": mỗi lần "Điều chỉnh lịch thanh toán" + mỗi lần "Sửa thông tin" có đổi Hạn thanh toán.
@@ -259,7 +270,7 @@ const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
     const i = picks.indexOf(r);
     if (i < 0) return r;
     const due = addDays(today, shift[i]);
-    // Công nợ "còn 4 ngày": ghi là đã điều chỉnh lịch thanh toán (hạn gốc đã qua) để thấy thông số "Quá hạn theo hạn gốc"
+    // Công nợ "còn 4 ngày": ghi là đã điều chỉnh lịch thanh toán 1 lần (minh hoạ ghi chú "Đã đổi hạn n lần" ở cột Hạn TT)
     if (i === 2) {
       const orig = r.dueDate < today ? r.dueDate : addDays(today, -9);
       const d = (x: string) => x.split('-').reverse().join('/');
