@@ -141,6 +141,14 @@ export const originalDueOf = (r: Pick<Receivable, 'dueDate' | 'history'>) => {
   const m = r.history.find((h) => h.action === 'Điều chỉnh lịch thanh toán')?.detail.match(/(\d{2})\/(\d{2})\/(\d{4})/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : r.dueDate;
 };
+/**
+ * Số lần đổi "Hạn thanh toán theo quy định": mỗi lần "Điều chỉnh lịch thanh toán" + mỗi lần "Sửa thông tin" có đổi Hạn thanh toán.
+ * Dùng cho biểu đồ "Khoản đổi hạn thu từ 3 lần trở lên".
+ */
+export const dueChangesOf = (r: Pick<Receivable, 'history'>) =>
+  r.history.filter((h) => h.action === 'Điều chỉnh lịch thanh toán' || (h.action === 'Sửa thông tin' && h.detail.includes('Hạn thanh toán:'))).length;
+/** Dự thu (chưa xuất hóa đơn) đã qua hạn thanh toán đang áp dụng mà còn phải thu. */
+export const isForecastOverdue = (r: Receivable, today = todayIso()) => !!r.forecast && !r.invoiceNo.trim() && !!r.dueDate && r.dueDate < today && remainingOf(r) > 0;
 /** Đã điều chỉnh lịch thanh toán (hạn đang áp dụng khác hạn gốc). */
 export const isRescheduled = (r: Pick<Receivable, 'dueDate' | 'history'>) => originalDueOf(r) !== r.dueDate;
 export type RecState = 'Đã thu đủ' | 'Thu một phần' | 'Chưa thu';
@@ -262,6 +270,78 @@ const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
 };
 
 /**
+ * Dữ liệu mẫu cho tab Biểu đồ:
+ *  - 5 công nợ đã quá hạn được ghi lịch sử đổi hạn thanh toán 3–4 lần (G1 ×2, G2, GPDV, BFSI) ⇒ biểu đồ "Khoản đổi hạn thu từ 3 lần trở lên";
+ *  - 3 công nợ Dự thu chưa xuất hóa đơn đã qua hạn (G1, G2, G4) ⇒ biểu đồ "Dự thu đến hạn chưa xuất hóa đơn".
+ *    Công nợ Dự thu không sinh dòng Doanh thu thực tế và chưa có lần thu ⇒ số của Báo cáo hiệu quả dự án không đổi.
+ */
+const seedChartDemo = (recs: Receivable[]): Receivable[] => {
+  const today = todayIso();
+  const d = (x: string) => x.split('-').reverse().join('/');
+  const REASONS = ['Khách hàng xin lùi hạn', 'Chờ khách hàng ký biên bản nghiệm thu', 'Khách hàng chờ giải ngân vốn', 'Bổ sung hồ sơ thanh toán theo yêu cầu khách hàng'];
+  const used = new Set<string>();
+  const pick = (div: string) => {
+    const r = recs.find((x) => x.seed && !used.has(x.id) && x.division === div && remainingOf(x) > 0 && x.dueDate < today && !x.history.some((h) => h.action === 'Điều chỉnh lịch thanh toán'));
+    if (r) used.add(r.id);
+    return r;
+  };
+  const plan: [string, number][] = [
+    ['G1', 4],
+    ['G1', 3],
+    ['G2', 3],
+    ['GPDV', 3],
+    ['BFSI', 4],
+  ];
+  const times = new Map<string, number>();
+  plan.forEach(([div, k]) => {
+    const r = pick(div);
+    if (r) times.set(r.id, k);
+  });
+  const out = recs.map((r) => {
+    const k = times.get(r.id);
+    if (!k) return r;
+    // Chuỗi hạn: hạn gốc = hạn hiện tại − 15×k ngày, mỗi lần lùi 15 ngày, lần cuối = hạn hiện tại
+    const logs: RecLog[] = Array.from({ length: k }, (_, i) => {
+      const from = addDays(r.dueDate, -15 * (k - i));
+      const to = addDays(r.dueDate, -15 * (k - i - 1));
+      return { at: `${addDays(from, -2)}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(from)} → ${d(to)}`, reason: `${REASONS[i % REASONS.length]} (dữ liệu mẫu)` };
+    });
+    return { ...r, history: [...r.history, ...logs] };
+  });
+  // Dự thu đã qua hạn, chưa xuất hóa đơn
+  const fc: [string, number, number][] = [
+    ['G1', 110_000_000, -15],
+    ['G2', 36_000_000, -6],
+    ['G4', 82_000_000, -21],
+  ];
+  const extra = fc.flatMap(([div, amount, late], i) => {
+    const base = recs.find((x) => x.seed && x.division === div);
+    if (!base) return [];
+    const inv = addDays(today, late - 30);
+    const r: Receivable = {
+      id: `CN-M-DT-${i + 1}`,
+      seed: true,
+      forecast: true,
+      division: div,
+      projectCode: base.projectCode,
+      projectName: base.projectName,
+      content: `Dự thu nghiệm thu giai đoạn ${i + 2} — ${base.projectName}`,
+      invoiceDate: inv,
+      invoiceNo: '',
+      currency: 'VND',
+      amountFx: amount,
+      rate: 1,
+      vat: '10',
+      dueDate: addDays(today, late),
+      payments: [],
+      history: [{ at: `${inv}T10:00:00.000Z`, by: SYS, action: 'Tạo công nợ', detail: `Dữ liệu mẫu — dự thu ${n(amount)} VNĐ, thuế 10%, chưa xuất hóa đơn` }],
+    };
+    return [r];
+  });
+  return [...extra, ...out];
+};
+
+/**
  * Lần thu ⇒ dòng "Dòng tiền thu" của Báo cáo hiệu quả dự án (chiều đồng bộ: Công nợ → Báo cáo, giống Doanh thu).
  * Mỗi lần thu = 1 dòng: Ngày hạch toán = Ngày thu, Số tiền = số VNĐ thực nhận, Mã công trình = Mã dự án.
  */
@@ -354,7 +434,7 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const { ledger, projects, syncReceivableLines } = useBusinessProjects();
   // Dữ liệu mẫu: lấy từ sổ Doanh thu + Dòng tiền thu mẫu nạp sẵn (chỉ lần đầu); từ đó Công nợ là nguồn của cả 2 sổ.
   const [items, setItems] = useState<Receivable[]>(() =>
-    seedRemindDemo(seedPayments(seedFrom(ledger.revenue.filter((e) => !e.source), projects), ledger.cashIn.filter((e) => !e.source), projects)),
+    seedChartDemo(seedRemindDemo(seedPayments(seedFrom(ledger.revenue.filter((e) => !e.source), projects), ledger.cashIn.filter((e) => !e.source), projects))),
   );
   const firstSync = useRef(true);
   // Mỗi lần công nợ thay đổi (tạo / sửa / xoá / import / Dự thu) ⇒ đồng bộ dòng Doanh thu thực tế sang Báo cáo hiệu quả dự án.

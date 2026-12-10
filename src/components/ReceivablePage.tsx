@@ -48,7 +48,7 @@ import { ReceivableImportModal } from './ReceivableImportModal';
 import { MAIL_CLS, PermissionScreen, ViewerSelect } from './ReceivablePermissionPage';
 import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
-import { Level, ReceivableCharts } from './ReceivableCharts';
+import { ReceivableCharts } from './ReceivableCharts';
 
 const USER = 'Kế toán công nợ';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
@@ -417,9 +417,6 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       /* trình duyệt chặn lưu ⇒ bỏ qua */
     }
   };
-  /** Biểu đồ "Số dư theo …": chưa chọn Khối ⇒ theo khối; chọn Khối ⇒ theo khách hàng; chọn KH ⇒ theo dự án; chọn dự án ⇒ theo hóa đơn. */
-  const chartLevel: Level = fProj ? 'inv' : fCust ? 'proj' : fDiv ? 'cust' : 'div';
-  const drill = (lv: Level, key: string) => (lv === 'div' ? pickDiv(key) : lv === 'cust' ? pickCust(key) : lv === 'proj' ? setFProj(key) : undefined);
   /** Công nợ trong phạm vi đang chọn (Khối / KH / Dự án). */
   const scoped = useMemo(
     () => items.filter((r) => inDiv(r) && inCust(r) && (!fProj || r.projectCode === fProj)),
@@ -561,13 +558,13 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       {tab === 'chart' ? (
         <>
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]" data-testid="rec-chart-filters">
-            {scopeFilters}
+            <span className="text-slate-500">Mỗi biểu đồ có bộ lọc Khối / Dự án / Năm riêng ngay trên biểu đồ.</span>
             <span className="ml-auto flex items-center gap-3">
               <ViewerSelect />
-              <span className="text-slate-500">{scoped.length} công nợ trong phạm vi</span>
+              <span className="text-slate-500">{items.length} công nợ được xem</span>
             </span>
           </div>
-          <ReceivableCharts items={scoped} level={chartLevel} custOf={custOf} scopeText={scopeText} onDrill={drill} />
+          <ReceivableCharts items={items} custOf={custOf} />
         </>
       ) : (
         <>
