@@ -158,6 +158,85 @@ export const originalDueOf = (r: Pick<Receivable, 'dueDate' | 'history'>) => {
  */
 export const dueChangesOf = (r: Pick<Receivable, 'history'>) =>
   r.history.filter((h) => h.action === 'Điều chỉnh lịch thanh toán' || (h.action === 'Sửa thông tin' && h.detail.includes('Hạn thanh toán:'))).length;
+/** Giờ chốt số liệu hàng ngày (giờ Việt Nam). */
+export const SNAPSHOT_HOUR = 23;
+/** Thời điểm chốt số liệu của ngày (YYYY-MM-DD) — 23:00 giờ Việt Nam. */
+export const snapshotCutoff = (day: string) => Date.parse(`${day}T${String(SNAPSHOT_HOUR).padStart(2, '0')}:00:00+07:00`);
+const isoOfDmy = (v: string) => {
+  const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+};
+const numOf = (v: string) => Number(v.replace(/,/g, '')) || 0;
+/**
+ * Công nợ như lúc chốt 23:00 ngày `day` (dựng lại từ lịch sử thay đổi):
+ *  - công nợ tạo sau giờ chốt ⇒ null (chưa có);
+ *  - chỉ giữ các lần thu đã ghi nhận trước giờ chốt;
+ *  - các thay đổi sau giờ chốt được hoàn lại về giá trị cũ: Điều chỉnh lịch thanh toán, và trong "Sửa thông tin":
+ *    Hạn thanh toán, Số hóa đơn, Dự thu, Ngày hóa đơn, Mã dự án, Nội dung, Loại tiền, Số tiền nguyên tệ, Tỷ giá, Thuế;
+ *  - lịch sử chỉ còn các dòng trước giờ chốt (nên số lần đổi hạn cũng tính đến thời điểm đó).
+ * Công nợ đã xoá được giữ lại kèm giờ xoá (ReceivableProvider) nên vẫn có trong số liệu chốt của các ngày trước khi xoá.
+ * Hệ thống thật: tác vụ chạy 23:00 mỗi ngày lưu bảng chốt số liệu; ngày đã chốt chỉ đọc, không tính lại.
+ */
+export const snapshotOf = (r: Receivable, day: string): Receivable | null => {
+  const cut = snapshotCutoff(day);
+  const t = (s: string) => Date.parse(s);
+  const created = r.history[0]?.at;
+  if (created ? t(created) > cut : r.invoiceDate > day) return null;
+  const x: Receivable = {
+    ...r,
+    payments: r.payments.filter((p) => (p.at ? t(p.at) <= cut : p.date <= day)),
+    history: r.history.filter((h) => t(h.at) <= cut),
+  };
+  [...r.history]
+    .filter((h) => t(h.at) > cut)
+    .reverse()
+    .forEach((h) => {
+      if (h.action === 'Điều chỉnh lịch thanh toán') {
+        const m = h.detail.match(/(\d{2}\/\d{2}\/\d{4})/);
+        if (m) x.dueDate = isoOfDmy(m[1]) || x.dueDate;
+        return;
+      }
+      if (h.action !== 'Sửa thông tin') return;
+      h.detail.split('; ').forEach((part) => {
+        const m = part.match(/^(.+?): (.*) → (.*)$/);
+        if (!m) return;
+        const old = m[2] === '—' ? '' : m[2];
+        switch (m[1]) {
+          case 'Hạn thanh toán':
+            x.dueDate = isoOfDmy(old);
+            break;
+          case 'Ngày hóa đơn':
+            x.invoiceDate = isoOfDmy(old) || x.invoiceDate;
+            break;
+          case 'Số hóa đơn':
+            x.invoiceNo = old;
+            break;
+          case 'Dự thu':
+            x.forecast = old === 'Có';
+            break;
+          case 'Mã dự án':
+            x.projectCode = old || x.projectCode;
+            break;
+          case 'Nội dung':
+            x.content = old;
+            break;
+          case 'Loại tiền':
+            x.currency = (old || x.currency) as Currency;
+            break;
+          case 'Số tiền nguyên tệ':
+            x.amountFx = numOf(old);
+            break;
+          case 'Tỷ giá':
+            x.rate = numOf(old);
+            break;
+          case 'Thuế':
+            x.vat = VAT_OPTIONS.find((o) => o.label === old)?.key || x.vat;
+            break;
+        }
+      });
+    });
+  return x;
+};
 /** Dự thu (chưa xuất hóa đơn) đã qua hạn thanh toán đang áp dụng mà còn phải thu. */
 export const isForecastOverdue = (r: Receivable, today = todayIso()) => !!r.forecast && !r.invoiceNo.trim() && !!r.dueDate && r.dueDate < today && remainingOf(r) > 0;
 /** Đã điều chỉnh lịch thanh toán (hạn đang áp dụng khác hạn gốc). */
@@ -311,11 +390,14 @@ const seedChartDemo = (recs: Receivable[]): Receivable[] => {
   const out = recs.map((r) => {
     const k = times.get(r.id);
     if (!k) return r;
-    // Chuỗi hạn: hạn gốc = hạn hiện tại − 15×k ngày, mỗi lần lùi 15 ngày, lần cuối = hạn hiện tại
+    // Chuỗi hạn: hạn ban đầu = ngày hóa đơn + 7, lùi dần k lần (mỗi lần ghi trước hạn cũ 1 ngày), lần cuối = hạn hiện tại
+    const orig = addDays(r.invoiceDate, 7);
+    const step = Math.max(1, Math.floor(daysBetween(orig, r.dueDate) / k));
+    const dueAt = (i: number) => (i >= k ? r.dueDate : addDays(orig, step * i));
     const logs: RecLog[] = Array.from({ length: k }, (_, i) => {
-      const from = addDays(r.dueDate, -15 * (k - i));
-      const to = addDays(r.dueDate, -15 * (k - i - 1));
-      return { at: `${addDays(from, -2)}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(from)} → ${d(to)}`, reason: `${REASONS[i % REASONS.length]} (dữ liệu mẫu)` };
+      const from = dueAt(i);
+      const to = dueAt(i + 1);
+      return { at: `${addDays(from, -1)}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(from)} → ${d(to)}`, reason: `${REASONS[i % REASONS.length]} (dữ liệu mẫu)` };
     });
     return { ...r, history: [...r.history, ...logs] };
   });
@@ -416,6 +498,11 @@ type Ctx = {
   visible: Receivable[];
   /** Người đang xem có quyền Ghi công nợ. */
   writable: boolean;
+  /**
+   * Số liệu chốt lúc 23:00 ngày `day` (đã qua) — công nợ người đang xem được thấy.
+   * Mỗi ngày chỉ dựng một lần rồi giữ nguyên (không thay đổi theo các thao tác sau đó, kể cả xoá công nợ).
+   */
+  snapshotAt: (day: string) => Receivable[];
 };
 const C = createContext<Ctx | null>(null);
 /** Tài khoản mặc định khi mở prototype. */
@@ -491,7 +578,13 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           : x,
       ),
     );
-  const remove: Ctx['remove'] = (id) => setItems((xs) => xs.filter((x) => x.id !== id));
+  // Công nợ bị xoá vẫn được giữ lại (kèm giờ xoá) để số liệu đã chốt của các ngày trước không đổi
+  const [removed, setRemoved] = useState<{ r: Receivable; at: string }[]>([]);
+  const remove: Ctx['remove'] = (id) => {
+    const r = items.find((x) => x.id === id);
+    if (r) setRemoved((rs) => [...rs, { r, at: now() }]);
+    setItems((xs) => xs.filter((x) => x.id !== id));
+  };
   const importMany: Ctx['importMany'] = (recs) => setItems((xs) => [...recs, ...xs]);
 
   // ---------- Phân quyền (xem theo dự án, ghi, nhận email nhắc) ----------
@@ -500,7 +593,24 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const visible = React.useMemo(() => visibleFor(viewer, items, projects, perms), [viewer, items, projects, perms]);
   const writable = canWrite(viewer, projects, perms);
 
-  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable }}>{children}</C.Provider>;
+  // ---------- Số liệu chốt 23:00 hàng ngày ----------
+  // Giả lập bảng chốt số liệu: ngày đã qua giờ chốt được dựng 1 lần từ lịch sử (snapshotOf) rồi đóng băng trong phiên làm việc.
+  const frozen = useRef(new Map<string, Receivable[]>());
+  const snapshotAt: Ctx['snapshotAt'] = React.useCallback(
+    (day: string) => {
+      let snap = frozen.current.get(day);
+      if (!snap) {
+        const cut = snapshotCutoff(day);
+        const alive = [...items, ...removed.filter((x) => Date.parse(x.at) > cut).map((x) => x.r)];
+        snap = alive.map((r) => snapshotOf(r, day)).filter((r): r is Receivable => !!r);
+        if (cut <= Date.now()) frozen.current.set(day, snap);
+      }
+      return visibleFor(viewer, snap, projects, perms);
+    },
+    [items, removed, viewer, projects, perms],
+  );
+
+  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable, snapshotAt }}>{children}</C.Provider>;
 };
 
 export const useReceivables = () => {

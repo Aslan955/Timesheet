@@ -16,7 +16,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowRightLeft, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import {
   Currency,
@@ -49,6 +49,7 @@ import { MAIL_CLS, PermissionScreen, ViewerSelect } from './ReceivablePermission
 import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 import { ReceivableCharts } from './ReceivableCharts';
+import { ReceivableCompare } from './ReceivableCompare';
 
 const USER = 'Kế toán công nợ';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
@@ -402,14 +403,16 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   }, [divOpts, custOpts, projOpts]);
   const pickCust = (v: string) => (setFCust(v), setFProj(''));
   /** 2 tab: Thông số chính (bảng tổng hợp) / Biểu đồ — nhớ tab đã chọn trên trình duyệt này. */
-  const [tab, setTabState] = useState<'main' | 'chart'>(() => {
+  type Tab = 'main' | 'chart' | 'compare';
+  const [tab, setTabState] = useState<Tab>(() => {
     try {
-      return localStorage.getItem('imis.receivable.tab') === 'chart' ? 'chart' : 'main';
+      const t = localStorage.getItem('imis.receivable.tab');
+      return t === 'chart' || t === 'compare' ? t : 'main';
     } catch {
       return 'main';
     }
   });
-  const setTab = (t: 'main' | 'chart') => {
+  const setTab = (t: Tab) => {
     setTabState(t);
     try {
       localStorage.setItem('imis.receivable.tab', t);
@@ -551,14 +554,26 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         tabs={[
           { key: 'main', label: 'Thông số chính', icon: Wallet },
           { key: 'chart', label: 'Biểu đồ', icon: BarChart3 },
+          { key: 'compare', label: 'So sánh', icon: ArrowRightLeft },
         ]}
         value={tab}
         onChange={setTab}
       />
-      {tab === 'chart' ? (
+      {tab === 'compare' ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
+            <span className="text-slate-500">So sánh số liệu đã chốt 23:00 của một ngày đã qua (không thay đổi) với số liệu hiện tại.</span>
+            <span className="ml-auto flex items-center gap-3">
+              <ViewerSelect />
+              <span className="text-slate-500">{items.length} công nợ được xem</span>
+            </span>
+          </div>
+          <ReceivableCompare items={items} />
+        </>
+      ) : tab === 'chart' ? (
         <>
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]" data-testid="rec-chart-filters">
-            <span className="text-slate-500">Mỗi biểu đồ có bộ lọc Khối / Dự án / Năm riêng ngay trên biểu đồ.</span>
+            <span className="text-slate-500">Mỗi biểu đồ có bộ lọc Khối / Dự án / Ngày chốt riêng ngay trên biểu đồ.</span>
             <span className="ml-auto flex items-center gap-3">
               <ViewerSelect />
               <span className="text-slate-500">{items.length} công nợ được xem</span>
