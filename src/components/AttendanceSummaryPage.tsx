@@ -12,9 +12,16 @@ import {
   CheckSquare, 
   AlertCircle,
   FileCheck,
-  ChevronDown
+  ChevronDown,
+  ShieldCheck,
+  History,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AttendanceLateReport } from './AttendanceLateReport';
+import {
+  addMonths, buildReport, closeMonth, fmtDateTime, fmtMonth, reopenMonth, setPayrollLocked, useClosing,
+} from '../business/attendanceClosingStore';
 
 interface EmployeeSummary {
   id: string; // STT
@@ -52,7 +59,47 @@ export const AttendanceSummaryPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDivision, setSelectedDivision] = useState('All');
   const [selectedDepartment, setSelectedDepartment] = useState('All');
-  const [selectedMonth, setSelectedMonth] = useState('2026-05');
+  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+
+  // Chốt công tháng + báo cáo công phát sinh sau chốt
+  const closingState = useClosing();
+  const [tab, setTab] = useState<'sheet' | 'late'>('sheet');
+  const [period, setPeriod] = useState(addMonths('2026-11', 1));
+  const [closeAsk, setCloseAsk] = useState(false);
+  const [reopenAsk, setReopenAsk] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [showLogs, setShowLogs] = useState(false);
+  const closing = closingState.closings[selectedMonth];
+  const monthClosed = !!closing;
+  const payrollLocked = !!closingState.payrollLocked[selectedMonth];
+  const lateTodo = buildReport(closingState, period).filter((r) => r.status !== 'done').length;
+  const isRowLocked = (row: EmployeeSummary) => monthClosed || isRowLocked(row);
+  const closedMsg = `Tháng ${fmtMonth(selectedMonth)} đã chốt công — mở chốt tháng trước khi khoá / mở khoá / sửa từng người.`;
+  const reopenRemoved = closingState.changes.filter(
+    (c) => c.days[0]?.date.startsWith(selectedMonth) && !closingState.processed[`${c.empId}|${selectedMonth}`],
+  ).length;
+
+  const doClose = () => {
+    closeMonth(selectedMonth);
+    setData((d) => d.map((r) => ({ ...r, isLocked: true })));
+    setCloseAsk(false);
+    showToast(`Đã chốt công tháng ${fmtMonth(selectedMonth)} lúc ${fmtDateTime(new Date().toISOString())}.`, 'success');
+  };
+  const doReopen = () => {
+    if (payrollLocked) {
+      showToast(`Không thể mở chốt: kỳ lương tháng ${fmtMonth(selectedMonth)} đã khoá.`, 'error');
+      return;
+    }
+    if (!reopenReason.trim()) {
+      showToast('Vui lòng nhập lý do mở chốt.', 'error');
+      return;
+    }
+    reopenMonth(selectedMonth, reopenReason.trim());
+    setData((d) => d.map((r) => ({ ...r, isLocked: false })));
+    setReopenAsk(false);
+    setReopenReason('');
+    showToast(`Đã mở chốt công tháng ${fmtMonth(selectedMonth)}. Bảng công mở để tính lại.`, 'info');
+  };
   const [standardWorkingDays, setStandardWorkingDays] = useState(24);
   const [showFilters, setShowFilters] = useState(false);
 
@@ -126,7 +173,7 @@ export const AttendanceSummaryPage: React.FC = () => {
     setSearchTerm('');
     setSelectedDivision('All');
     setSelectedDepartment('All');
-    setSelectedMonth('2026-05');
+    setSelectedMonth('2026-11');
     setStandardWorkingDays(24);
     setIsOptionAutoSave(true);
     setIsOptionLockAll(false);
@@ -143,7 +190,7 @@ export const AttendanceSummaryPage: React.FC = () => {
         const matchesDiv = selectedDivision === 'All' || item.division === selectedDivision;
         const matchesDept = selectedDepartment === 'All' || item.department === selectedDepartment;
         
-        if (matchesDiv && matchesDept && !item.isLocked) {
+        if (matchesDiv && matchesDept && !isRowLocked(item)) {
           // Calculate dynamically with standard working days
           const calculatedWorking = +(standardWorkingDays - Math.random() * 2).toFixed(1);
           const calculatedExcused = +(Math.random() * 1.5).toFixed(1);
@@ -175,6 +222,10 @@ export const AttendanceSummaryPage: React.FC = () => {
   };
 
   const handleLock = () => {
+    if (monthClosed) {
+      showToast(closedMsg, 'error');
+      return;
+    }
     if (selectedIds.length === 0) {
       showToast('⚠️ Vui lòng chọn ít nhất một nhân viên từ bảng để khóa!', 'error');
       return;
@@ -190,6 +241,10 @@ export const AttendanceSummaryPage: React.FC = () => {
   };
 
   const handleUnlockSelected = () => {
+    if (monthClosed) {
+      showToast(closedMsg, 'error');
+      return;
+    }
     if (selectedIds.length === 0) {
       showToast('⚠️ Vui lòng chọn ít nhất một nhân viên từ bảng để mở khóa!', 'error');
       return;
@@ -217,7 +272,7 @@ export const AttendanceSummaryPage: React.FC = () => {
     const num = parseFloat(val);
     if (isNaN(num)) return;
     const target = data.find(i => i.id === id);
-    if (target?.isLocked) {
+    if (target && isRowLocked(target)) {
       showToast(`⚠️ Nhân viên ${target.fullName} đã bị khóa, không thể chỉnh sửa trực tiếp!`, 'error');
       return;
     }
@@ -254,6 +309,30 @@ export const AttendanceSummaryPage: React.FC = () => {
         )}
       </AnimatePresence>
 
+      {/* Tab: Bảng công tháng | Công phát sinh sau chốt */}
+      <div className="flex items-center gap-1 border-b border-slate-200">
+        {([
+          ['sheet', 'Bảng công tháng', 0],
+          ['late', 'Công phát sinh sau chốt', lateTodo],
+        ] as const).map(([key, label, badge]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`px-4 py-2 text-xs font-black border-b-2 -mb-px flex items-center gap-1.5 ${
+              tab === key ? 'border-orange-500 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {label}
+            {badge > 0 && <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">{badge}</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'late' ? (
+        <AttendanceLateReport period={period} onPeriodChange={setPeriod} />
+      ) : (
+      <>
       {/* Unified Compact Control Center */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
         {/* Main Toolbar Row */}
@@ -453,6 +532,53 @@ export const AttendanceSummaryPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Thanh chốt công tháng */}
+      <div className={`rounded-2xl border p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 ${
+        monthClosed ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200'
+      }`}>
+        <div className="flex items-start gap-2.5 text-xs">
+          {monthClosed ? <ShieldCheck size={18} className="text-emerald-600 mt-0.5" /> : <Unlock size={18} className="text-amber-600 mt-0.5" />}
+          <div className="leading-5">
+            <div className="font-black text-slate-800">
+              Kỳ công tháng {fmtMonth(selectedMonth)}: {monthClosed ? 'Đã chốt công' : 'Đang mở — chưa chốt công'}
+            </div>
+            {monthClosed ? (
+              <div className="text-slate-600 font-semibold">
+                Chốt lúc <b>{fmtDateTime(closing!.closedAt)}</b> bởi {closing!.closedBy}. Toàn bộ bảng công tháng đã khoá.
+                Timesheet duyệt / từ chối sau mốc này vào tab <b>Công phát sinh sau chốt</b> của kỳ {fmtMonth(addMonths(selectedMonth, 1))}.
+              </div>
+            ) : (
+              <div className="text-slate-600 font-semibold">
+                Số công còn thay đổi theo timesheet được duyệt. Chốt công khi đã rà xong để lấy số tính lương.
+              </div>
+            )}
+            <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-violet-700 font-bold cursor-pointer" title="Chỉ có trong prototype">
+              <input type="checkbox" checked={payrollLocked} onChange={(e) => setPayrollLocked(selectedMonth, e.target.checked)} className="accent-violet-600" />
+              Giả lập: kỳ lương tháng {fmtMonth(selectedMonth)} đã khoá
+            </label>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setShowLogs(true)} className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-lg flex items-center gap-1">
+            <History size={12} /> Lịch sử chốt
+          </button>
+          {monthClosed ? (
+            <button
+              type="button"
+              onClick={() => (payrollLocked ? showToast(`Không thể mở chốt: kỳ lương tháng ${fmtMonth(selectedMonth)} đã khoá.`, 'error') : setReopenAsk(true))}
+              className={`px-3.5 py-1.5 font-bold text-xs rounded-lg flex items-center gap-1 ${payrollLocked ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-white hover:bg-slate-50 border border-slate-300 text-slate-700'}`}
+              title={payrollLocked ? 'Kỳ lương đã khoá — không mở chốt được' : 'Mở chốt để tính lại bảng công'}
+            >
+              <Unlock size={12} /> Mở chốt
+            </button>
+          ) : (
+            <button type="button" onClick={() => setCloseAsk(true)} className="px-3.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs rounded-lg flex items-center gap-1">
+              <Lock size={12} /> Chốt công tháng {fmtMonth(selectedMonth)}
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Main Aggregation Data Table (Strict blueprint with dark blue headers) */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
         <div className="p-4 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between">
@@ -519,7 +645,7 @@ export const AttendanceSummaryPage: React.FC = () => {
                     <tr 
                       key={row.id}
                       className={`transition-colors duration-150 hover:bg-slate-50/80 ${
-                        row.isLocked ? 'bg-slate-50/40 text-slate-450' : ''
+                        isRowLocked(row) ? 'bg-slate-50/40 text-slate-450' : ''
                       } ${isSelected ? 'bg-blue-50/40' : ''}`}
                     >
                       {/* Select row checkbox */}
@@ -537,6 +663,10 @@ export const AttendanceSummaryPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
+                            if (monthClosed) {
+                              showToast(closedMsg, 'error');
+                              return;
+                            }
                             const updated = data.map(item => {
                               if (item.id === row.id) {
                                 return { ...item, isLocked: !item.isLocked };
@@ -545,20 +675,20 @@ export const AttendanceSummaryPage: React.FC = () => {
                             });
                             setData(updated);
                             showToast(
-                              row.isLocked 
+                              isRowLocked(row) 
                                 ? `🔓 Đã mở khóa chỉnh sửa cho ${row.fullName}` 
                                 : `🔒 Đã khóa bảng công cho ${row.fullName}`,
-                              row.isLocked ? 'info' : 'success'
+                              isRowLocked(row) ? 'info' : 'success'
                             );
                           }}
                           className={`p-1 rounded-md transition-colors ${
-                            row.isLocked 
+                            isRowLocked(row) 
                               ? 'bg-red-50 text-red-600 hover:bg-red-100' 
                               : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
                           }`}
-                          title={row.isLocked ? "Bản ghi đã khóa (Click để mở khóa)" : "Bản ghi đang mở (Click để khóa)"}
+                          title={isRowLocked(row) ? "Bản ghi đã khóa (Click để mở khóa)" : "Bản ghi đang mở (Click để khóa)"}
                         >
-                          {row.isLocked ? <Lock size={12} /> : <Unlock size={12} />}
+                          {isRowLocked(row) ? <Lock size={12} /> : <Unlock size={12} />}
                         </button>
                       </td>
 
@@ -596,7 +726,7 @@ export const AttendanceSummaryPage: React.FC = () => {
 
                       {/* Số ngày làm việc thực tế (Editable if unlocked, otherwise formatted) */}
                       <td className="py-2.5 px-4 border-r border-slate-100 text-center bg-slate-50/50">
-                        {row.isLocked ? (
+                        {isRowLocked(row) ? (
                           <span className="font-mono text-slate-800 text-xs font-black bg-slate-100 px-2.5 py-1 rounded">
                             {row.actualWorkingDays.toFixed(1)} ngày
                           </span>
@@ -617,7 +747,7 @@ export const AttendanceSummaryPage: React.FC = () => {
 
                       {/* Số ngày nghỉ có phép (Editable if unlocked) */}
                       <td className="py-2.5 px-4 text-center bg-slate-50/50 border-r border-slate-100">
-                        {row.isLocked ? (
+                        {isRowLocked(row) ? (
                           <span className="font-mono text-slate-700 text-xs font-bold bg-slate-100 px-2.5 py-1 rounded">
                             {row.excusedLeaveDays.toFixed(1)} ngày
                           </span>
@@ -638,7 +768,7 @@ export const AttendanceSummaryPage: React.FC = () => {
 
                       {/* Số ngày nghỉ không phép (Editable if unlocked) */}
                       <td className="py-2.5 px-4 text-center bg-slate-50/50">
-                        {row.isLocked ? (
+                        {isRowLocked(row) ? (
                           <span className="font-mono text-rose-800 text-xs font-bold bg-rose-50 px-2.5 py-1 rounded">
                             {row.unexcusedLeaveDays.toFixed(1)} ngày
                           </span>
@@ -698,6 +828,73 @@ export const AttendanceSummaryPage: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
+
+      {/* Hộp xác nhận chốt công */}
+      {closeAsk && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-3">
+            <div className="font-black text-sm text-slate-800">Chốt công tháng {fmtMonth(selectedMonth)}?</div>
+            <p className="text-xs text-slate-600 leading-5">
+              Sau khi chốt, toàn bộ bảng công tháng {fmtMonth(selectedMonth)} được khoá và dùng để tính lương.
+              Timesheet duyệt hoặc từ chối sau thời điểm chốt sẽ vào <b>Công phát sinh sau chốt</b> của kỳ {fmtMonth(addMonths(selectedMonth, 1))}.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCloseAsk(false)} className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold">Huỷ</button>
+              <button type="button" onClick={doClose} className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-bold">Chốt công</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hộp mở chốt */}
+      {reopenAsk && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-3">
+            <div className="font-black text-sm text-slate-800">Mở chốt công tháng {fmtMonth(selectedMonth)}?</div>
+            <p className="text-xs text-slate-600 leading-5">
+              Bảng công tháng {fmtMonth(selectedMonth)} được mở để tính lại; chốt lại sẽ lấy mốc thời gian mới.
+              {reopenRemoved > 0 && <> Có <b>{reopenRemoved}</b> khoản công phát sinh sau chốt chưa xử lý của tháng này sẽ được gộp lại vào bảng công khi tính lại.</>}
+              {' '}Khoản đã xử lý vẫn giữ trên báo cáo.
+            </p>
+            <label className="flex flex-col gap-1 text-xs font-bold text-slate-600">
+              Lý do mở chốt <span className="text-rose-600">*</span>
+              <textarea value={reopenReason} onChange={(e) => setReopenReason(e.target.value.slice(0, 500))} rows={3}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold" placeholder="Vd: bổ sung đơn nghỉ phép nhập thiếu" />
+              <span className="text-[10px] text-slate-400 text-right">{reopenReason.length}/500</span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setReopenAsk(false); setReopenReason(''); }} className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold">Huỷ</button>
+              <button type="button" onClick={doReopen} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">Mở chốt</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lịch sử chốt */}
+      {showLogs && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
+              <div className="font-black text-sm text-slate-800">Lịch sử chốt công tháng {fmtMonth(selectedMonth)}</div>
+              <button type="button" onClick={() => setShowLogs(false)} className="p-1 rounded hover:bg-slate-100"><X size={16} /></button>
+            </div>
+            <div className="p-5 text-xs space-y-2 max-h-80 overflow-y-auto">
+              {closingState.logs.filter((l) => l.month === selectedMonth).length === 0 && <div className="text-slate-400">Tháng này chưa chốt công lần nào.</div>}
+              {closingState.logs.filter((l) => l.month === selectedMonth).slice().reverse().map((l, i) => (
+                <div key={i} className="flex gap-3 border-b border-slate-100 pb-2">
+                  <span className={`shrink-0 px-2 py-0.5 h-fit rounded-full text-[10px] font-black ${l.action === 'Chốt công' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{l.action}</span>
+                  <div className="leading-5">
+                    <div className="font-bold text-slate-700">{fmtDateTime(l.at)} · {l.by}</div>
+                    {l.reason && <div className="text-slate-500">Lý do: {l.reason}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
