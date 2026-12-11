@@ -5,6 +5,7 @@ import {
   ELIGIBLE_CONTRACTS, EMPLOYEES, HODS, closingIdOf, closingName, closingStart, creatableProjects, targetMonthAt, OnsiteRec, PROJECTS, RATE, RoleKey, SiteZone, Slot, USERS, ZONE_LABEL, ZONE_SHORT,
   calcHours, dow, emp, endDate, fmtD, fmtDT, money, nowIso, proj, recAddresses, recRates, startDate, toMin,
 } from '../../onsite/onsiteData';
+import { execOrgOf } from '../../onsite/onsiteData';
 import { useOnsite } from '../../onsite/OnsiteContext';
 
 /** Dòng lịch trình đang nhập: khoảng cách có thể chưa chọn. */
@@ -112,7 +113,8 @@ export const OnsiteFormModal: React.FC<{
   const changeProject = (id: string) => {
     setProjectId(id);
     const np = PROJECTS.find((x) => x.id === id);
-    setHodId(np ? HODS.find((h) => h.org === np.org)?.id || '' : '');
+    // HOD = HOD khối thực hiện của mã (không khai ⇒ khối sở hữu dự án)
+    setHodId(np ? HODS.find((h) => h.org === execOrgOf(np))?.id || '' : '');
     setEmployeeIds([]);
   };
 
@@ -307,7 +309,7 @@ export const OnsiteFormModal: React.FC<{
                   <option value="">Người phê duyệt</option>
                   {HODS.map((h) => <option key={h.id} value={h.id}>{h.name} ({h.org})</option>)}
                 </select>
-                <div className="text-[10px] text-gray-500 mt-1">Tự lấy HOD của khối sở hữu dự án, không sửa được.</div>
+                <div className="text-[10px] text-gray-500 mt-1">Tự lấy HOD của khối thực hiện mã dự án{p && execOrgOf(p) !== p.org ? ` (${execOrgOf(p)} — dự án thuộc ${p.org})` : ''}, không sửa được.</div>
               </div>
               <div>
                 <label className={lbl}>Tài liệu đính kèm</label>

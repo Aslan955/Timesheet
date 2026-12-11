@@ -3,7 +3,7 @@
  * Mã, trạng thái, ClosedDate, PM lấy thẳng từ BusinessProjectContext (một nguồn sự thật — PROJECTS-STATUS-SIMPLIFY 4.2, D46);
  * phần /Projects tự quản (ngân sách, cờ sửa, % hoàn thành, lịch sử…) giữ ở overlay của ProjectsContext.
  */
-import { BizProject, bizStatusLabel, codeClosedDate, codeRecordStatus, jiraOf, liveOutsource } from '../business/BusinessProjectContext';
+import { BizProject, bizStatusLabel, codeClosedDate, codeRecordStatus, execDivisionOf, jiraOf, liveOutsource } from '../business/BusinessProjectContext';
 import { PROJECT_TYPE_STAFFING, QProject, S, mkProject } from './projectData';
 
 const RECORD_TO_ID = { Open: S.OPEN, 'In Progress': S.IN_PROGRESS, 'On-hold': S.ON_HOLD, Closed: S.CLOSED } as const;
@@ -52,8 +52,9 @@ export const bizRows = (biz: BizProject[]): QProject[] =>
         pm: c.pm,
         jiraKey: jiraOf(p, c.code) === 'Đã tạo' ? c.code : undefined,
         projectName: `${p.name} — ${c.label}`,
-        department: p.division,
-        division: p.division,
+        // Khối thực hiện của mã (mặc định khối dự án) — người duyệt onsite / OT / timesheet theo khối này
+        department: execDivisionOf(p, c.code),
+        division: execDivisionOf(p, c.code),
         customer: `${p.customerCode} - ${p.customerName}`,
         projectTypeId: c.typeId,
         targetedCost: c.cost || null,

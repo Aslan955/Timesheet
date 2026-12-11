@@ -476,6 +476,26 @@ export const projectCodes = (p: Pick<BizProject, 'masterCode' | 'businessCode' |
     p.warranty?.code || '',
     ...(p.outsourceCodes || []).filter((o) => o.state === 'Có hiệu lực').map((o) => o.code),
   ].map((c) => (c || '').trim().toLowerCase()).filter(Boolean);
+/** Khối thực hiện của 1 mã: khai riêng ⇒ khối đó; không khai ⇒ khối của dự án. Báo cáo / chi phí / mục tiêu vẫn tính theo khối dự án. */
+export const execDivisionOf = (p: Pick<BizProject, 'division' | 'codeDivisions' | 'productionCode'>, code: string): string =>
+  p.codeDivisions?.[code] || defaultDivisionOf(p, code);
+/** Khối mặc định khi mã chưa khai riêng: mã outsource (Mã SX.x) theo khối thực hiện của mã SX, còn lại theo khối dự án. */
+export const defaultDivisionOf = (p: Pick<BizProject, 'division' | 'codeDivisions' | 'productionCode'>, code: string): string =>
+  p.productionCode && code.startsWith(`${p.productionCode}.`) ? p.codeDivisions?.[p.productionCode] || p.division : p.division;
+/** HOD (Giám đốc khối) của từng khối — dữ liệu mẫu; hệ thống thật lấy theo người mang vai trò HOD của khối. */
+export const DIVISION_HOD: Record<string, string> = {
+  G1: 'Nguyễn Đằng Giang',
+  G2: 'Hoàng Văn Nam',
+  G3: 'Trần Minh Khôi',
+  G4: 'Phan Anh Tuấn',
+  BFSI: 'Lê Hoài Thanh',
+  GPDV: 'Đỗ Quang Huy',
+};
+export const hodOfDivision = (d: string) => DIVISION_HOD[d] || '—';
+/** Được chọn / đổi khối thực hiện của mã: người lập PAKD (AM) khi cấp mã, Quản trị (PMO / Admin) sau khi đã cấp. */
+export const canSetExecDivision = (role: BizRole) => role === 'AM' || role === 'QT';
+/** Mã có khối thực hiện khác khối dự án. */
+export const isCrossDivision = (p: Pick<BizProject, 'division' | 'codeDivisions' | 'productionCode'>, code: string) => !!code && execDivisionOf(p, code) !== p.division;
 /** Mã thuộc nhánh sản xuất của dự án: Mã SX (.2) hoặc mã con của nó (<Mã SX>.x, vd 022.061.2.2 — kể cả mã outsource). */
 export const isProdCode = (p: Pick<BizProject, 'productionCode'>, code: string) => {
   const prod = (p.productionCode || '').trim().toLowerCase();
@@ -539,6 +559,8 @@ export interface BizProject {
   outsourcePm?: string;
   /** Mã bảo hành (tối đa 1, Mã tổng.3) — yêu cầu → GĐK duyệt cấp mã. */
   warranty?: BizWarranty;
+  /** Khối thực hiện riêng của từng mã (KD / SX / bảo hành / outsource) — HOD khối này duyệt onsite, OT, timesheet của mã; thiếu ⇒ theo khối dự án. */
+  codeDivisions?: Record<string, string>;
 
   division: string;
   projectType: string;
@@ -1038,8 +1060,12 @@ const SEED: BizProject[] = [
       {
         outsourceCodes: [{ code: '022.061.2.1', content: 'Thuê ngoài kiểm thử hiệu năng', pm: 'Phạm Hữu Trường', state: 'Có hiệu lực', createdAt: '2026-03-10T08:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-03-10T08:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' }],
         jira: { '022.061.2.1': 'Đang gửi' },
+        codeDivisions: { '022.061.2': 'G3', '022.061.2.1': 'GPDV' },
       },
-      [{ at: '2026-03-10T08:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.1 · PM Phạm Hữu Trường · Nội dung: Thuê ngoài kiểm thử hiệu năng · Có hiệu lực' }],
+      [
+        { at: '2026-03-10T08:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.1 · PM Phạm Hữu Trường · Nội dung: Thuê ngoài kiểm thử hiệu năng · Có hiệu lực' },
+        { at: '2026-03-10T08:05:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Đổi khối thực hiện', note: '022.061.2: G1 ⇒ G3 · 022.061.2.1: G1 ⇒ GPDV' },
+      ],
     ),
     seedProject('BP-5', 'ERP Tập đoàn 022', '022.070', 'G1', 'Tập đoàn 022', '2026-01-01', '2027-06-30', [5_000_000_000, 3_000_000_000, 500_000_000, 12_000_000], { revenue: 0.78, cashIn: 0.6, cost: 1.12, workload: 0.85 }, ['Lê Hoài Thanh', 'Nguyễn Thị Huyền']),
     // Demo: AM gửi yêu cầu đóng dự án ⇒ chờ GĐ khối duyệt
@@ -1536,6 +1562,8 @@ interface Ctx {
   decideWarranty: (id: string, approve: boolean, by: string, note?: string) => string;
   /** Đổi PM 1 mã từ /projects (D49, D53): ghi PM về dự án kinh doanh + lịch sử + Jira update_pm; mã Closed ⇒ bỏ qua. */
   setCodePm: (id: string, code: string, pm: string, by: string) => void;
+  /** Đổi khối thực hiện của 1 mã (người lập PAKD khi cấp mã / PMO, Admin ở /projects): ghi lịch sử; đơn onsite / OT chờ duyệt của mã chuyển sang HOD khối mới. */
+  setCodeDivision: (id: string, code: string, division: string, by: string) => void;
   /** Mục tiêu giá trị hợp đồng ký theo năm / khối. */
   targets: SignTargets;
   setYearTargets: (year: string, byDivision: Record<string, number>) => void;
@@ -2003,6 +2031,25 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     );
   };
 
+  const setCodeDivision = (id: string, code: string, division: string, by: string) => {
+    const p0 = projects.find((p) => p.id === id);
+    if (!p0 || !code || execDivisionOf(p0, code) === division) return;
+    const before = execDivisionOf(p0, code);
+    patchLog(
+      id,
+      (p) => {
+        const next = { ...(p.codeDivisions || {}) };
+        if (division === defaultDivisionOf({ ...p, codeDivisions: next }, code)) delete next[code];
+        else next[code] = division;
+        return { codeDivisions: next };
+      },
+      [
+        { by, action: 'Đổi khối thực hiện', note: `${code}: ${before} ⇒ ${division}${division === p0.division ? ' (về khối dự án)' : ''}` },
+        { by: 'Hệ thống', action: 'Chuyển người duyệt', note: `Đơn onsite / OT / timesheet chờ duyệt của mã ${code} chuyển sang HOD khối ${division}; đơn đã duyệt giữ nguyên` },
+      ],
+    );
+  };
+
   const setAttachments = (id: string, files: BizAttachment[], by: string, note: string) => {
     const at = now();
     setProjects((prev) =>
@@ -2244,7 +2291,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
   };
 
   return (
-    <BusinessProjectContext.Provider value={{ projects, ledger, importLedger, importVhc, removeLedgerEntry, syncReceivableLines, removeLedgerVersion, nextLedgerVer, createProject, updateProject, deleteProject, importMonthly, savePlanMonths, saveContract, setAttachments, addOutsourceCode, decideOutsource, removeOutsourceCode, requestWarranty, decideWarranty, setCodePm, approveCode, reopenProject, submitPakd, savePakdForm, savePakdAdjust, cancelPakdAdjust, decidePakd, finishProject, requestCloseProject, decideCloseProject, targets, setYearTargets }}>
+    <BusinessProjectContext.Provider value={{ projects, ledger, importLedger, importVhc, removeLedgerEntry, syncReceivableLines, removeLedgerVersion, nextLedgerVer, createProject, updateProject, deleteProject, importMonthly, savePlanMonths, saveContract, setAttachments, addOutsourceCode, decideOutsource, removeOutsourceCode, requestWarranty, decideWarranty, setCodePm, setCodeDivision, approveCode, reopenProject, submitPakd, savePakdForm, savePakdAdjust, cancelPakdAdjust, decidePakd, finishProject, requestCloseProject, decideCloseProject, targets, setYearTargets }}>
       {children}
     </BusinessProjectContext.Provider>
   );

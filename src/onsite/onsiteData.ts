@@ -10,7 +10,7 @@
 // ───────────────────────── Kiểu dữ liệu ─────────────────────────
 export type HodSt = 'DRAFT' | 'REQUESTED' | 'APPROVED_PM' | 'APPROVED' | 'REJECTED_PM' | 'REJECTED';
 export type PmoSt = null | 'APPROVED' | 'REJECTED';
-export type RoleKey = 'emp' | 'pm' | 'hod' | 'pmo' | 'hr' | 'admin';
+export type RoleKey = 'emp' | 'pm' | 'hod' | 'hod2' | 'pmo' | 'hr' | 'admin';
 export type SiteZone = 'HN_LT30' | 'HN_GE30' | 'OUT_HN';
 export type Contract = 'Thử việc' | 'Chính thức' | 'Thực tập' | 'Cộng tác viên';
 
@@ -57,6 +57,7 @@ export const USERS: Record<RoleKey, { id: string; name: string; label: string }>
   emp: { id: 'u-emp', name: 'Nguyễn Văn Bình', label: 'Nhân viên thường' },
   pm: { id: 'u-pm', name: 'Trần Minh Quân', label: 'PM (A.26.014 / S.26.007)' },
   hod: { id: 'u-hod', name: 'Phạm Thu Hà', label: 'HOD Khối Delivery 1' },
+  hod2: { id: 'u-hod2', name: 'Ngô Đức Mạnh', label: 'HOD Khối Delivery 2' },
   pmo: { id: 'u-pmo', name: 'Lê Hoàng Long', label: 'PMO' },
   hr: { id: 'u-hr', name: 'Đỗ Mai Anh', label: 'HR' },
   admin: { id: 'u-admin', name: 'Administrator', label: 'Admin' },
@@ -67,9 +68,12 @@ export const HODS = [
 ];
 export const PROJECTS = [
   { id: 'P1', code: 'A.26.014.NHA', name: 'Triển khai Core Banking – Ngân hàng A', pmId: 'u-pm', pmName: 'Trần Minh Quân', org: 'Khối Delivery 1', active: true, members: ['E1', 'E2', 'E5'] },
-  { id: 'P2', code: 'S.26.007.DLB', name: 'Hệ thống vận hành lưới điện B', pmId: 'u-pm', pmName: 'Trần Minh Quân', org: 'Khối Delivery 1', active: true, members: ['E1', 'E3', 'E5', 'E6'] },
+  // Mã sản xuất của dự án Khối Delivery 1 do Khối Delivery 2 thực hiện ⇒ HOD Delivery 2 duyệt, HOD Delivery 1 chỉ xem
+  { id: 'P2', code: 'S.26.007.DLB', name: 'Hệ thống vận hành lưới điện B', pmId: 'u-pm', pmName: 'Trần Minh Quân', org: 'Khối Delivery 1', execOrg: 'Khối Delivery 2', active: true, members: ['E1', 'E3', 'E5', 'E6'] },
   { id: 'P3', code: 'X.26.003.CDV', name: 'Cổng dịch vụ công Bộ C', pmId: 'u-pm2', pmName: 'Vũ Đức Thành', org: 'Khối Delivery 2', active: true, members: ['E4', 'E2'] },
   { id: 'P5', code: 'X.26.009.TCE', name: 'Tư vấn chuyển đổi số Tập đoàn E', pmId: 'u-hod', pmName: 'Phạm Thu Hà', org: 'Khối Delivery 2', active: true, members: ['E4', 'E2'] },
+  // Mã sản xuất của dự án Khối Delivery 2 do Khối Delivery 1 thực hiện ⇒ HOD Delivery 1 duyệt
+  { id: 'P6', code: 'X.26.012.QLH.2', name: 'Quản lý hồ sơ Bộ C — mã sản xuất', pmId: 'u-pm', pmName: 'Trần Minh Quân', org: 'Khối Delivery 2', execOrg: 'Khối Delivery 1', active: true, members: ['E2', 'E5'] },
   { id: 'P4', code: 'H.25.011.ADD', name: 'Nâng cấp hạ tầng D (đã đóng mã)', pmId: 'u-pm2', pmName: 'Vũ Đức Thành', org: 'Khối Delivery 2', active: false, members: ['E4'] },
 ];
 export const EMPLOYEES = [
@@ -147,6 +151,17 @@ export const endDate = (r: OnsiteRec) => r.slots.map((s) => s.date).sort().slice
 /** Onsite.Month = tháng của ngày bắt đầu (OnsiteService.CreateAsync). */
 export const monthOf = (r: OnsiteRec) => Number(startDate(r).slice(5, 7));
 export const proj = (id: string) => PROJECTS.find((p) => p.id === id)!;
+/** Khối thực hiện của mã dự án (khai riêng ở Dự án kinh doanh); không khai ⇒ khối sở hữu dự án. */
+export const execOrgOf = (p: { org: string; execOrg?: string }) => p.execOrg || p.org;
+export const isHodRole = (r: RoleKey) => r === 'hod' || r === 'hod2';
+export const hodOrgOf = (userId: string) => HODS.find((h) => h.id === userId)?.org;
+/** HOD được DUYỆT / TỪ CHỐI đơn: khối của HOD = khối thực hiện của mã dự án. */
+export const hodApproves = (role: RoleKey, userId: string, projectId: string) => isHodRole(role) && execOrgOf(proj(projectId)) === hodOrgOf(userId);
+/** HOD khối gốc của dự án (mã đã giao khối khác thực hiện): chỉ XEM đơn. */
+export const hodViewsOnly = (role: RoleKey, userId: string, projectId: string) =>
+  isHodRole(role) && !hodApproves(role, userId, projectId) && proj(projectId).org === hodOrgOf(userId);
+/** HOD duyệt đơn của mã = HOD khối thực hiện. */
+export const execHodOf = (projectId: string) => HODS.find((h) => h.org === execOrgOf(proj(projectId)));
 export const emp = (id: string) => EMPLOYEES.find((e) => e.id === id)!;
 export const dow = (d: string) => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(d + 'T00:00').getDay()];
 export const money = (n: number) => Math.round(n).toLocaleString('vi-VN');
@@ -288,6 +303,22 @@ const SEED_RECORDS: SeedRec[] = [
     slots: [full('2026-11-12'), full('2026-11-13')],
     history: [log('2026-11-10T09:00', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu (chờ HOD duyệt)'), log('2026-11-11T10:30', 'Phạm Thu Hà', 'Duyệt', 'Đã được phê duyệt cấp 2 (HOD/Admin)')],
   },
+  // Khối thực hiện: đơn chờ HOD của mã S.26.007 (thực hiện: Delivery 2) — HOD Delivery 2 duyệt, HOD Delivery 1 chỉ xem
+  {
+    id: 'r16', code: 'ONS_20261209_0001', projectId: 'P2', employeeId: 'E3', hodStatus: 'APPROVED_PM', status: null,
+    createdAt: '2026-12-09T08:30', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
+    isLocked: false, address: 'Trung tâm điều độ B, Sóc Sơn, Hà Nội', zone: 'HN_GE30', regType: 0, description: 'Hỗ trợ vận hành sau nghiệm thu (khối Delivery 2 thực hiện)', hodId: 'u-hod2',
+    slots: [full('2026-12-10'), full('2026-12-11')],
+    history: [log('2026-12-09T08:30', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-12-09T09:00', 'Trần Minh Quân', 'Duyệt', 'PM duyệt cấp 1 — chờ HOD khối thực hiện (Khối Delivery 2)')],
+  },
+  // Khối thực hiện: mã X.26.012.QLH.2 (dự án Delivery 2) do Delivery 1 thực hiện — HOD Delivery 1 duyệt
+  {
+    id: 'r17', code: 'ONS_20261209_0002', projectId: 'P6', employeeId: 'E5', hodStatus: 'APPROVED_PM', status: null,
+    createdAt: '2026-12-09T10:00', createdBy: 'Trần Minh Quân', creatorId: 'u-pm',
+    isLocked: false, address: 'Trụ sở Bộ C, Hà Nội', zone: 'HN_LT30', regType: 0, description: 'Triển khai phân hệ lưu trữ', hodId: 'u-hod',
+    slots: [full('2026-12-14')],
+    history: [log('2026-12-09T10:00', 'Trần Minh Quân', 'Gửi yêu cầu', 'Tạo đơn và gửi yêu cầu'), log('2026-12-09T10:10', 'Trần Minh Quân', 'Duyệt', 'PM duyệt cấp 1 — chờ HOD khối thực hiện (Khối Delivery 1)')],
+  },
 ];
 export const INIT_RECORDS: OnsiteRec[] = SEED_RECORDS.map(({ address, zone, ...r }) => ({ ...r, slots: r.slots.map((x) => ({ address, zone, ...x })) }));
 
@@ -392,8 +423,9 @@ export function reportScope(role: RoleKey): ReportScope {
     const me = EMPLOYEES.find((e) => e.userId === uid)?.id;
     return { kind: 'self', label: 'Dòng onsite của tôi', canSee: (eid) => eid === me };
   }
-  const hodOrg = role === 'hod' ? HODS.find((h) => h.id === uid)?.org : undefined;
-  const pids = new Set(PROJECTS.filter((p) => p.pmId === uid || (!!hodOrg && p.org === hodOrg)).map((p) => p.id));
+  const hodOrg = isHodRole(role) ? HODS.find((h) => h.id === uid)?.org : undefined;
+  // HOD: dự án / mã thuộc khối (khối sở hữu hoặc khối thực hiện) + dự án mình làm PM
+  const pids = new Set(PROJECTS.filter((p) => p.pmId === uid || (!!hodOrg && (p.org === hodOrg || execOrgOf(p) === hodOrg))).map((p) => p.id));
   return { kind: 'projects', label: hodOrg ? `Dự án ${hodOrg} + dự án tôi làm PM` : 'Dự án tôi làm PM', canSee: (_e, pid) => pids.has(pid) };
 }
 /** HCNS và Admin được chốt / mở lại chốt (đã xác nhận — quyền mới Report_Onsite.Approve). */
@@ -401,14 +433,14 @@ export const canCloseOnsite = (role: RoleKey) => role === 'hr' || role === 'admi
 
 // ───────────────────────── Quyền tạo đơn onsite (đề xuất) ─────────────────────────
 /** Chỉ PM dự án, HOD, HR, Admin được tạo đơn; nhân viên thường và PMO không tự tạo (code hiện cho cả PMO). */
-export const ONSITE_CREATE_ROLES: RoleKey[] = ['pm', 'hod', 'hr', 'admin'];
+export const ONSITE_CREATE_ROLES: RoleKey[] = ['pm', 'hod', 'hod2', 'hr', 'admin'];
 export const canCreateOnsite = (role: RoleKey) => ONSITE_CREATE_ROLES.includes(role);
 /** Dự án được chọn khi tạo: PM chỉ dự án mình làm PM; HOD dự án thuộc khối mình hoặc dự án khối khác mà mình làm PM; HR / Admin mọi dự án còn hoạt động. */
 export function creatableProjects(role: RoleKey, userId: string) {
   const hodOrg = HODS.find((h) => h.id === userId)?.org;
   return PROJECTS.filter((p) => p.active && (
     role === 'pm' ? p.pmId === userId
-      : role === 'hod' ? p.org === hodOrg || p.pmId === userId
+      : isHodRole(role) ? p.org === hodOrg || execOrgOf(p) === hodOrg || p.pmId === userId
         : role === 'hr' || role === 'admin'));
 }
 
