@@ -42,6 +42,7 @@ import {
   stepFor,
   userName,
 } from '../../overtime/overtime';
+import { execOrgOf, hodViewOnly, orgName } from '../../overtime/overtime';
 
 /** D-19: tiền hiện thống nhất, không số lẻ, kèm ₫. */
 const vnd = (n: number) => `${money(n)} ₫`;
@@ -696,7 +697,15 @@ export const ListTab: React.FC<{ toast: Toast; ask: (c: ConfirmState) => void; i
                     <td className={`${erp.td} text-center`}>
                       <Tag cls={r.kind === 'Hourly' ? 'bg-sky-50 border-sky-300 text-sky-700' : 'bg-indigo-50 border-indigo-300 text-indigo-700'}>{r.kind === 'Hourly' ? 'Hourly OT' : 'Package OT'}</Tag>
                     </td>
-                    <td className={`${erp.td} whitespace-nowrap`}>{project(r.projectId)?.code}</td>
+                    <td className={`${erp.td} whitespace-nowrap`}>
+                      {project(r.projectId)?.code}
+                      {execOrgOf(project(r.projectId)) !== project(r.projectId)?.orgId && (
+                        <span className="block text-[10.5px] text-violet-700" title={`Đơn vị sở hữu: ${orgName(project(r.projectId)?.orgId)} · Đơn vị thực hiện: ${orgName(execOrgOf(project(r.projectId)))} — HOD đơn vị thực hiện duyệt`}>
+                          Thực hiện: {orgName(execOrgOf(project(r.projectId)))}
+                        </span>
+                      )}
+                      {hodViewOnly(viewer, r.projectId) && <Tag cls="bg-slate-50 border-slate-300 text-slate-600">Chỉ xem · khối gốc</Tag>}
+                    </td>
                     <td className={`${erp.td} whitespace-nowrap`}>{userName(r.creatorId)}</td>
                     <td className={erp.td}>{dmy(r.creationTime)}</td>
                     <td className={`${erp.td} min-w-[200px]`}>{r.description}</td>

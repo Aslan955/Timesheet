@@ -115,6 +115,8 @@ export interface OtProject {
   name: string;
   /** Đơn vị của dự án (Project.OrganizationId) — có thể là khối hoặc phòng ban. */
   orgId: number;
+  /** Khối / đơn vị thực hiện của mã (khai ở Dự án kinh doanh) — HOD đơn vị này duyệt; thiếu ⇒ theo orgId. */
+  execOrgId?: number;
   state: ProjectState;
   staffing?: boolean;
   /** Thành viên dự án (ProjectTeam) — danh sách phân công của đơn lấy từ đây. */
@@ -122,7 +124,8 @@ export interface OtProject {
 }
 export const PROJECTS: OtProject[] = [
   { id: 'P1', code: 'A.26.DA.001', name: 'Dự án mẫu 001 (Phòng A1)', orgId: 11, state: 'InProgress', members: ['E01', 'E02', 'E03', 'E04'] },
-  { id: 'P2', code: 'A.26.DA.002', name: 'Dự án mẫu 002 (Phòng A2)', orgId: 12, state: 'InProgress', members: ['E01', 'E05', 'E03'] },
+  // Mã do Khối B thực hiện (dự án thuộc Phòng A2 — Khối A) ⇒ HOD Khối B duyệt, HOD Khối A chỉ xem
+  { id: 'P2', code: 'A.26.DA.002', name: 'Dự án mẫu 002 (Phòng A2 · Khối B thực hiện)', orgId: 12, execOrgId: 21, state: 'InProgress', members: ['E01', 'E05', 'E03'] },
   { id: 'P3', code: 'B.26.DA.003', name: 'Dự án mẫu 003 (Phòng B1)', orgId: 21, state: 'InProgress', members: ['E06', 'E07', 'E04', 'E08'] },
   { id: 'P4', code: 'B.25.DA.004', name: 'Dự án mẫu 004 (đã đóng)', orgId: 21, state: 'Closed', members: ['E06', 'E07'] },
   { id: 'P5', code: 'A.26.ST.005', name: 'Dự án Staffing 005', orgId: 1, state: 'InProgress', staffing: true, members: ['S01', 'S02', 'S03'] },
@@ -316,8 +319,13 @@ export const MSG_LOCKED = 'Kỳ lương đã bị khoá. Cần mở khoá trư�
 export const MSG_NO_PERM = 'Bạn không có quyền thực hiện thao tác này';
 
 // ------------------------------------------------------------------ Phạm vi xem / duyệt (to-be)
-/** D-11: HOD xem và duyệt mọi đơn (OT giờ + OT gói) của dự án thuộc khối mình + đơn vị con. */
-export const hodInScope = (u: OtUser, projectId: string) => has(u, 'HOD') && divisionScope(u.divisionId).includes(project(projectId)?.orgId ?? -1);
+/** Đơn vị thực hiện của mã: khai riêng ⇒ đơn vị đó; không khai ⇒ đơn vị của dự án. */
+export const execOrgOf = (p?: OtProject) => p?.execOrgId ?? p?.orgId ?? -1;
+/** D-11 + khối thực hiện: HOD DUYỆT đơn (OT giờ + OT gói) của mã có đơn vị thực hiện thuộc khối mình + đơn vị con. */
+export const hodInScope = (u: OtUser, projectId: string) => has(u, 'HOD') && divisionScope(u.divisionId).includes(execOrgOf(project(projectId)));
+/** HOD khối sở hữu dự án (mã đã giao khối khác thực hiện): chỉ XEM đơn. */
+export const hodViewOnly = (u: OtUser, projectId: string) =>
+  has(u, 'HOD') && !hodInScope(u, projectId) && divisionScope(u.divisionId).includes(project(projectId)?.orgId ?? -1);
 /** Nhân sự có tên trong đơn. */
 export const requestEmployees = (r: OtRequest): string[] => (r.kind === 'Hourly' ? [...new Set(r.rows.map((x) => x.employeeId))] : r.assignments.map((a) => a.employeeId));
 /** D-23: nhân sự có tên trong đơn (đơn đã gửi duyệt). */
@@ -330,7 +338,7 @@ export const isLive = (r: OtRequest) => !isEditable(r);
 
 /** Danh sách: người tạo · nhân sự có tên (D-23) · HOD theo khối (D-11) · HR, Admin · PMO, IT chỉ xem (D-22). Nháp chỉ người tạo thấy (D-29). */
 export const canSeeRequest = (u: OtUser, r: OtRequest) =>
-  r.creatorId === u.id || (r.statusId !== ST.DRAFT && (isNamedIn(u, r) || hodInScope(u, r.projectId) || has(u, 'HR', 'Admin', 'PMO', 'IT')));
+  r.creatorId === u.id || (r.statusId !== ST.DRAFT && (isNamedIn(u, r) || hodInScope(u, r.projectId) || hodViewOnly(u, r.projectId) || has(u, 'HR', 'Admin', 'PMO', 'IT')));
 /** "Y/c của tôi": đơn mình tạo + đơn có tên mình (D-23). */
 export const isMine = (u: OtUser, r: OtRequest) => r.creatorId === u.id || isNamedIn(u, r);
 

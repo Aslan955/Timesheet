@@ -17,6 +17,7 @@ import { approvedTime, canCreateOnsite, creatableProjects, recMonth, targetMonth
   EMPLOYEES, HCNS_MAIL, HODS, HOD_LABEL, approvedLeaves, OnsiteRec, PROJECTS, Slot, USERS, emp, endDate, fmtD, fmtDT, log, money, monthOf, nowIso, overlap, proj,
   startDate,
 } from '../onsite/onsiteData';
+import { execHodOf, execOrgOf, hodApproves, hodViewsOnly, isHodRole } from '../onsite/onsiteData';
 import { useOnsite } from '../onsite/OnsiteContext';
 import { Badge, ConfirmModal, FormData, HistoryModal, IconBtn, OnsiteFormModal, RejectModal, RoleSwitcher, Toast, closingLabel } from './onsite/OnsiteUi';
 
@@ -25,15 +26,17 @@ export type Scope = 'all' | 'mine' | 'pending';
 /** Đếm "Y/c của tôi" / "Cần phê duyệt" cho thẻ Onsite (TotalRequestsService.BuildOnsiteCounts). */
 export function onsiteRequestCounts(records: OnsiteRec[], role: keyof typeof USERS) {
   const me = USERS[role];
-  const isHod = role === 'hod', isPmo = role === 'pmo', isHrAdmin = role === 'hr' || role === 'admin';
+  const isHod = isHodRole(role), isPmo = role === 'pmo', isHrAdmin = role === 'hr' || role === 'admin';
   // ĐỀ XUẤT: HR / Admin / PMO xem toàn bộ; PMO không còn duyệt nên không có "Cần phê duyệt"
   const managerRole = isHrAdmin || isPmo;
-  const hodCovers = (r: OnsiteRec) => isHod && proj(r.projectId).org === 'Khối Delivery 1';
+  // HOD duyệt theo khối thực hiện của mã; HOD khối gốc của dự án chỉ xem
+  const hodCovers = (r: OnsiteRec) => isHod && hodApproves(role, me.id, r.projectId);
+  const hodSees = (r: OnsiteRec) => hodCovers(r) || hodViewsOnly(role, me.id, r.projectId);
   const isPmOf = (r: OnsiteRec) => proj(r.projectId).pmId === me.id;
   // ĐỀ XUẤT: nhân viên thấy đơn mình được cử đi (chỉ xem)
   const myEmpId = EMPLOYEES.find((e) => e.userId === me.id)?.id;
   const isMine = (r: OnsiteRec) => r.creatorId === me.id || (!!myEmpId && r.employeeId === myEmpId && r.hodStatus !== 'DRAFT');
-  const base = records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id) && (isMine(r) || hodCovers(r) || isPmOf(r) || isPmo || managerRole));
+  const base = records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id) && (isMine(r) || hodSees(r) || isPmOf(r) || isPmo || managerRole));
   const pending = base.filter((r) => {
     const waitPmo = r.hodStatus === 'APPROVED' && r.status !== 'APPROVED';
     const rejected = r.hodStatus === 'REJECTED' || r.status === 'REJECTED';
@@ -67,7 +70,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
   useEffect(() => { if (createTick > 0) setForm({ mode: 'create' }); }, [createTick]);
 
   const me = USERS[role];
-  const isAdmin = role === 'admin', isHr = role === 'hr', isPmo = role === 'pmo', isHod = role === 'hod';
+  const isAdmin = role === 'admin', isHr = role === 'hr', isPmo = role === 'pmo', isHod = isHodRole(role);
   const isRegular = role === 'emp';
   // ĐỀ XUẤT: đơn onsite chỉ duyệt 1 lần (PM cấp 1 → HOD); bỏ bước PMO duyệt / từ chối. HR / Admin duyệt thay được.
   const hasHodApprove = !isRegular && !isPmo;
@@ -78,7 +81,9 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
   // ĐỀ XUẤT: HR / Admin / PMO xem toàn bộ (code: Admin chỉ thấy đơn liên quan); PMO chỉ xem
   const managerRole = isHr || isAdmin || isPmo;
 
-  const hodCovers = (r: OnsiteRec) => isHod && proj(r.projectId).org === 'Khối Delivery 1';
+  // HOD duyệt theo khối thực hiện của mã; HOD khối gốc của dự án chỉ xem
+  const hodCovers = (r: OnsiteRec) => isHod && hodApproves(role, me.id, r.projectId);
+  const hodSees = (r: OnsiteRec) => hodCovers(r) || hodViewsOnly(role, me.id, r.projectId);
   const isPmOf = (r: OnsiteRec) => proj(r.projectId).pmId === me.id;
   // ĐỀ XUẤT: nhân viên thấy đơn mình được cử đi (chỉ Xem + Lịch sử, kèm cột "Tính vào kỳ")
   const myEmpId = EMPLOYEES.find((e) => e.userId === me.id)?.id;
@@ -103,7 +108,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
 
   // ── GetOnsiteBaseQuery: nháp chỉ người tạo thấy; còn lại: người tạo, HOD trong khối, PM dự án, PMO, IT/HR/PMO ──
   const base = useMemo(() => records.filter((r) => (r.hodStatus !== 'DRAFT' || r.creatorId === me.id)
-    && (isMine(r) || hodCovers(r) || isPmOf(r) || isPmo || managerRole)), [records, role]);
+    && (isMine(r) || hodSees(r) || isPmOf(r) || isPmo || managerRole)), [records, role]);
   // ── GetOnsiteScopeQuery(PendingApproval) / BuildOnsiteCounts ──
   const isPending = (r: OnsiteRec) => {
     const waitPmo = r.hodStatus === 'APPROVED' && r.status !== 'APPROVED';
@@ -147,7 +152,8 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
 
   // ── Thao tác (OnsiteService) ──
   const update = (id: string, fn: (r: OnsiteRec) => OnsiteRec) => setRecords((rs) => rs.map((r) => (r.id === id ? fn(r) : r)));
-  const hodName = (hodId: string, projectId: string) => HODS.find((h) => h.id === hodId)?.name || HODS.find((h) => h.org === proj(projectId).org)?.name || '';
+  // Người duyệt = HOD khối thực hiện của mã (đổi khối ⇒ đơn chờ duyệt chuyển sang HOD mới)
+  const hodName = (hodId: string, projectId: string) => execHodOf(projectId)?.name || HODS.find((h) => h.id === hodId)?.name || '';
   /** Phụ lục 03 – B1: gửi yêu cầu = mail cho HOD phê duyệt, cc HCNS (mô phỏng). */
   const mailText = (hodId: string, projectId: string) => `Đã gửi mail cho HOD ${hodName(hodId, projectId)}, cc ${HCNS_MAIL}`;
 
@@ -429,6 +435,16 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
                         </td>
                         <td className="px-3 py-1.5 border-r border-gray-200 max-w-[220px]">
                           <div className="font-mono text-[11px] text-gray-700">{p.code}</div>
+                          {execOrgOf(p) !== p.org && (
+                            <div className="text-[10px] text-violet-700" title={`Khối sở hữu dự án: ${p.org} · Khối thực hiện mã: ${execOrgOf(p)} — HOD ${execHodOf(r.projectId)?.name || ''} duyệt`}>
+                              Thực hiện: {execOrgOf(p)}
+                            </div>
+                          )}
+                          {hodViewsOnly(role, me.id, r.projectId) && (
+                            <span className="inline-block mt-0.5 text-[10px] px-1.5 py-px rounded border bg-slate-50 text-slate-600 border-slate-300" title={`Mã do ${execOrgOf(p)} thực hiện — HOD ${execHodOf(r.projectId)?.name || ''} duyệt; bạn là HOD khối sở hữu dự án nên chỉ xem`}>
+                              Chỉ xem · khối gốc
+                            </span>
+                          )}
                           <div className="text-[10.5px] text-gray-500 truncate" title={p.name}>{p.name}</div>
                         </td>
                         <td className="px-3 py-1.5 border-r border-gray-200 whitespace-nowrap">

@@ -134,6 +134,7 @@ import {
   isClosePending,
   type CloseReview,
 } from '../business/BusinessProjectContext';
+import { execDivisionOf, isCrossDivision, hodOfDivision, canSetExecDivision } from '../business/BusinessProjectContext';
 import { ProjectCloseModal, closeModeOf } from './ProjectCloseModal';
 import type { CloseExtraCost, CloseExtraKey } from '../business/BusinessProjectContext';
 type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
@@ -1642,8 +1643,22 @@ const JiraTag: React.FC<{ state: JiraState }> = ({ state }) => (
 );
 
 const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; onFlash?: (msg: string) => void }> = ({ project: p, actor, role, onFlash }) => {
-  const { projects, addOutsourceCode, removeOutsourceCode } = useBusinessProjects();
+  const { projects, addOutsourceCode, removeOutsourceCode, setCodeDivision } = useBusinessProjects();
   const [creating, setCreating] = useState(false);
+  const canSetDiv = canSetExecDivision(role);
+  /** Các mã có khối thực hiện: KD / SX / bảo hành / outsource chưa xoá (trừ bị từ chối). */
+  const execRows = [
+    { kind: 'Mã kinh doanh', code: p.businessCode },
+    { kind: 'Mã sản xuất', code: p.productionCode },
+    ...(p.warranty?.code ? [{ kind: 'Mã bảo hành', code: p.warranty.code }] : []),
+    ...liveOutsource(p).filter((o) => o.state !== 'Từ chối').map((o) => ({ kind: 'Mã outsource', code: o.code })),
+  ].filter((r) => r.code);
+  const divTag = (c: string) =>
+    c && isCrossDivision(p, c) ? (
+      <span className="cursor-help" title={`Khối thực hiện ${execDivisionOf(p, c)} — HOD ${hodOfDivision(execDivisionOf(p, c))} duyệt onsite / OT / timesheet của mã này`}>
+        <Tag cls="bg-violet-50 text-violet-700 border-violet-300">Khối {execDivisionOf(p, c)}</Tag>
+      </span>
+    ) : null;
   const outs = liveOutsource(p);
   const pms = useMemo(
     () => peopleOf(projects, (x) => [x.businessPm, x.productionPm, x.salesDirector, x.warranty?.pm, ...(x.outsourceCodes || []).map((o) => o.pm)]),
@@ -1660,6 +1675,7 @@ const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; o
     c ? (
       <span className="flex flex-wrap items-center gap-2">
         <span className="font-mono font-bold text-[#1f5fa8]">{c}</span>
+        {divTag(c)}
         {issued && <RecordTag status={codeRecordStatus(p, c)} code={c} />}
         {issued && <JiraTag state={jiraOf(p, c)} />}
       </span>
@@ -1671,6 +1687,7 @@ const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; o
       <span className="font-mono font-bold text-[#1f5fa8] cursor-help" title={o.content}>
         {o.code}
       </span>
+      {divTag(o.code)}
       {o.state === 'Chờ HOD duyệt' && <Tag cls="bg-amber-50 text-amber-700 border-amber-300">Chờ HOD duyệt</Tag>}
       {o.state === 'Từ chối' && (
         <span title={`Lý do: ${o.rejectReason || '—'} · ${o.decidedBy || ''} · ${dmy(o.decidedAt || '')}`} className="cursor-help">
@@ -1754,6 +1771,69 @@ const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; o
           })),
         ]}
       />
+      {execRows.length > 0 && (
+        <div className="border-t border-slate-200" data-testid="exec-division">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[12px]">
+            <Building2 size={13} className="text-[#1f5fa8]" />
+            <b className="text-[#1e3a5f]">Khối thực hiện theo mã</b>
+            <span className="text-slate-500">
+              HOD khối thực hiện duyệt đơn onsite, OT và timesheet của mã; HOD khối dự án ({p.division}) chỉ xem. Báo cáo, chi phí, mục tiêu vẫn tính theo khối dự án.
+            </span>
+            {!canSetDiv && <span className="ml-auto text-slate-400">Người lập PAKD (AM) hoặc Quản trị được đổi</span>}
+          </div>
+          <table className={`${erp.table} w-full`}>
+            <thead>
+              <tr>
+                <th className={`${erp.th} text-left`}>Loại mã</th>
+                <th className={`${erp.th} text-left`}>Mã</th>
+                <th className={`${erp.th} text-left`}>Khối thực hiện</th>
+                <th className={`${erp.th} text-left`}>HOD duyệt onsite / OT / timesheet</th>
+                <th className={`${erp.th} text-left`}>HOD chỉ xem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {execRows.map((r) => {
+                const d = execDivisionOf(p, r.code);
+                const cross = d !== p.division;
+                const locked = codeRecordStatus(p, r.code) === 'Closed';
+                return (
+                  <tr key={r.code} className={`${erp.tr} ${cross ? '!bg-violet-50/50' : ''}`}>
+                    <td className={erp.td}>{r.kind}</td>
+                    <td className={`${erp.td} ${erp.code} font-bold whitespace-nowrap`}>{r.code}</td>
+                    <td className={erp.td}>
+                      {canSetDiv && !locked ? (
+                        <select
+                          value={d}
+                          onChange={(e) => {
+                            setCodeDivision(p.id, r.code, e.target.value, actor);
+                            onFlash?.(`Đã đổi khối thực hiện mã ${r.code} sang ${e.target.value} — đơn chờ duyệt chuyển sang HOD ${hodOfDivision(e.target.value)}`);
+                          }}
+                          className={`${erp.input} h-7`}
+                          data-testid={`exec-div-${r.code}`}
+                        >
+                          {DIVISIONS.map((x) => (
+                            <option key={x} value={x}>
+                              {x}
+                              {x === p.division ? ' (khối dự án)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="font-semibold" title={locked ? 'Mã đã Closed — không đổi khối' : undefined}>
+                          {d}
+                          {!cross && <span className="font-normal text-slate-400"> (khối dự án)</span>}
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${erp.td} font-semibold`}>{hodOfDivision(d)}</td>
+                    <td className={`${erp.td} text-slate-600`}>{cross ? `${hodOfDivision(p.division)} (khối ${p.division})` : <span className="text-slate-300">—</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       <AnimatePresence>
         {creating && nextCode && (
           <OutsourceCreateModal
