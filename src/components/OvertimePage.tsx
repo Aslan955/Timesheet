@@ -34,6 +34,7 @@ import {
 } from '../overtime/overtime';
 
 
+import { PagedRows } from './erp/Paging';
 export const SplitText: React.FC<{ split: Split }> = ({ split }) => {
   const parts = BUCKETS.filter((b) => split[b] > 0);
   if (!parts.length) return <span className="text-slate-400">Không có giờ nào được tính OT</span>;
@@ -109,7 +110,7 @@ const PayrollTab: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {data.map((p) => (
+              <PagedRows rows={data} render={(p) => (
                 <React.Fragment key={p.employeeId}>
                   <tr className={`${erp.tr} cursor-pointer`} onClick={() => setOpen(open === p.employeeId ? null : p.employeeId)} data-testid={`ot-pay-${p.employeeId}`}>
                     <td className={`${erp.td} text-center`}>{open === p.employeeId ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
@@ -136,7 +137,7 @@ const PayrollTab: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {p.lines.map((l, i) => (
+                            <PagedRows rows={p.lines} render={(l, i) => (
                               <tr key={i}>
                                 <td className={`${erp.td} ${erp.code}`}>{l.requestCode}</td>
                                 <td className={erp.td}>{dmy(l.date)}</td>
@@ -145,7 +146,7 @@ const PayrollTab: React.FC = () => {
                                 <td className={`${erp.td} ${erp.num}`}>{num2(l.hourRate)}</td>
                                 <td className={`${erp.td} ${erp.num}`}>{num2(l.pay)}</td>
                               </tr>
-                            ))}
+                            )} />
                             {p.packages.map((k, i) => (
                               <tr key={`k${i}`}>
                                 <td className={`${erp.td} ${erp.code}`}>{k.requestCode}</td>
@@ -159,7 +160,7 @@ const PayrollTab: React.FC = () => {
                     </tr>
                   )}
                 </React.Fragment>
-              ))}
+              )} />
               {!data.length && (
                 <tr><td colSpan={7} className={`${erp.td} text-center text-slate-400 py-6`}>Không có OT nào tính vào kỳ này.</td></tr>
               )}
@@ -180,7 +181,7 @@ const PayrollTab: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {waiting.map((r) => {
+              <PagedRows rows={waiting} render={(r) => {
                 const dates = r.kind === 'Hourly' ? r.rows.map((x) => x.date) : [r.startDate];
                 const periods = [...new Set<string>(dates.map((d) => landingPeriod(d, todayIso())))];
                 return (
@@ -197,7 +198,7 @@ const PayrollTab: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!waiting.length && (
                 <tr><td colSpan={4} className={`${erp.td} text-center text-slate-400 py-4`}>Không còn đơn nào đang chờ.</td></tr>
               )}

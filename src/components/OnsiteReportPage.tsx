@@ -19,6 +19,7 @@ import * as XLSX from 'xlsx';
 import { Badge, ConfirmModal } from './onsite/OnsiteUi';
 import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 /** Màu nhãn theo bộ khung ERP (giống màn Báo cáo hiệu quả dự án). */
 const TAG = {
   done: 'bg-emerald-50 text-emerald-700 border-emerald-300',
@@ -628,7 +629,7 @@ export const OnsiteReportPage: React.FC = () => {
             <table className={`${erp.table} text-[12px]`}>
               <thead><tr>{['Mã đơn', 'Nhân viên', 'Dự án', 'Tháng onsite', 'Ngày onsite', 'Nhóm', 'Lý do (đối soát)', 'Kết quả', ...(canClose ? ['Thao tác'] : [])].map((h) => <th key={h} className={`${erp.th} text-left`}>{h}</th>)}</tr></thead>
               <tbody>
-                {legacyAll.map((r) => {
+                <PagedRows rows={legacyAll} render={(r) => {
                   const lg = r.legacy!, rm = recMonth(r);
                   const res = r.closingId ? <Tag cls={TAG.done} icon={CheckCircle2}>{`Đã chốt bổ sung kỳ ${r.closingId.slice(3).split('-').reverse().join('/')}`}</Tag>
                     : lg.decision === 'PAY' ? <Tag cls={TAG.part} icon={Eye}>{`Trả bù · dự kiến kỳ ${targetMonthAt(rm, closings, approvedTime(r)).name}`}</Tag>
@@ -652,7 +653,7 @@ export const OnsiteReportPage: React.FC = () => {
                       )}
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           </div>
@@ -667,7 +668,7 @@ export const OnsiteReportPage: React.FC = () => {
             <table className={`${erp.table} text-[12px]`}>
               <thead><tr>{['Mã đơn phép', 'Nhân viên', 'Ngày nghỉ', 'Giờ', 'Trạng thái', 'Log lúc', 'Duyệt / từ chối', 'Tác động lên tiền onsite', ...(canClose ? ['Thao tác'] : [])].map((h) => <th key={h} className={`${erp.th} text-left`}>{h}</th>)}</tr></thead>
               <tbody>
-                {leaveRows.map((l) => {
+                <PagedRows rows={leaveRows} render={(l) => {
                   const im = leaveImpact(l), block = leavePayrollBlock(l, periods);
                   return (
                     <tr key={l.id}>
@@ -692,7 +693,7 @@ export const OnsiteReportPage: React.FC = () => {
                       )}
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           </div>
@@ -772,7 +773,7 @@ export const OnsiteReportPage: React.FC = () => {
             </thead>
             <tbody>
               {rows.length === 0 && <tr><td colSpan={COLS} className={`${erp.td} border-x-0 text-center text-slate-400 py-8`}>Không có dữ liệu</td></tr>}
-              {rows.map((x, i) => {
+              <PagedRows rows={rows} render={(x, i) => {
                 const e = emp(x.employeeId);
                 const isOpen = openKey === x.key;
                 const sel = selected.includes(x.key);
@@ -821,7 +822,7 @@ export const OnsiteReportPage: React.FC = () => {
                     )}
                   </React.Fragment>
                 );
-              })}
+              }} />
             </tbody>
             {rows.length > 0 && (
               <tfoot>
@@ -990,7 +991,7 @@ export const RowDetail: React.FC<{ row: ReportRow; records: OnsiteRec[]; closing
         </tr>
       </thead>
       <tbody>
-        {items.map((it, i) => {
+        <PagedRows rows={items} render={(it, i) => {
           const main = it.recs[0];
           return (
             <tr key={`${it.date}-${i}`} className={toneCls[it.tone]}>
@@ -1022,7 +1023,7 @@ export const RowDetail: React.FC<{ row: ReportRow; records: OnsiteRec[]; closing
               <td className={`${c} ${noteCls[it.tone]}`}>{it.note}</td>
             </tr>
           );
-        })}
+        }} />
       </tbody>
       <tfoot>
         <tr className={erp.totalRow}>

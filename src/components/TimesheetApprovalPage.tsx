@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
+import { PagedRows } from './erp/Paging';
 // ==========================================================================
 // Period helpers (Tuần / Tháng) — dùng ISO week, khớp dữ liệu IMIS gốc.
 // ==========================================================================
@@ -597,7 +598,7 @@ export const TimesheetApprovalPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.map((r, idx) => {
+              <PagedRows rows={filtered} render={(r, idx) => {
                 const selected = selectedIds.has(r.id);
                 return (
                   <tr key={r.id} className={`transition-colors group ${selected ? 'bg-blue-50/50' : 'hover:bg-slate-50/70'}`}>
@@ -675,7 +676,7 @@ export const TimesheetApprovalPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
 
               {filtered.length === 0 && (
                 <tr>

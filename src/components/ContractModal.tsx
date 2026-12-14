@@ -16,6 +16,7 @@ import { X, Save, Paperclip, Plus, Trash2, FileText, AlertCircle, FileSignature 
 import { BizAddendum, BizAttachment, BizContract, BizProject } from '../business/BusinessProjectContext';
 import { Btn, FormRow, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -258,7 +259,7 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
                   </tr>
                 </thead>
                 <tbody>
-                  {d.addenda.map((a, i) => {
+                  <PagedRows rows={d.addenda} render={(a, i) => {
                     const bad = touched && !!errors[`add-${a.id}`];
                     const cell = `w-full h-8 px-2 bg-transparent text-[13px] outline-none focus:bg-[#eaf2fc] focus:ring-1 focus:ring-inset focus:ring-[#1f5fa8] ${bad ? 'bg-rose-50' : ''}`;
                     return (
@@ -300,7 +301,7 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                   {!d.addenda.length && (
                     <tr>
                       <td colSpan={6} className={`${erp.td} text-center text-slate-400 py-5 border-x-0`}>

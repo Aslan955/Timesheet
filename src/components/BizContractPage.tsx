@@ -20,6 +20,7 @@ import { ContractModal } from './ContractModal';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Quản lý hợp đồng'];
 const ACTOR = 'namnv (Quản lý hợp đồng)';
 const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
@@ -283,7 +284,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
               </tr>
             </thead>
             <tbody>
-              {rows.map((c) => {
+              <PagedRows rows={rows} render={(c) => {
                 const m = nextMs(c, track);
                 const ms = m ? msStateOf(m, track[msKey(c.p.id, m.id)]) : undefined;
                 const over = overdueMs(c, track).length;
@@ -338,7 +339,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={16} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
@@ -561,7 +562,7 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
               </tr>
             </thead>
             <tbody>
-              {c.milestones.map((m, i) => {
+              <PagedRows rows={c.milestones} render={(m, i) => {
                 const tr = track[msKey(p.id, m.id)];
                 const st = msStateOf(m, tr);
                 return (
@@ -589,7 +590,7 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
             {c.milestones.length > 0 && (
               <tfoot>
@@ -633,14 +634,14 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
               </tr>
             </thead>
             <tbody>
-              {c.addenda.map((a) => (
+              <PagedRows rows={c.addenda} render={(a) => (
                 <tr key={a.id} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 ${erp.code}`}>{a.number}</td>
                   <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(a.signDate)}</td>
                   <td className={erp.td}>{a.content}</td>
                   <td className={`${erp.td} border-r-0`}>{a.files.length ? a.files.map((f) => f.name).join(', ') : <span className="text-slate-300">—</span>}</td>
                 </tr>
-              ))}
+              )} />
               {!c.addenda.length && (
                 <tr>
                   <td colSpan={4} className={`${erp.td} border-x-0 py-4 text-center text-slate-400`}>
@@ -685,7 +686,7 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
                 </tr>
               </thead>
               <tbody>
-                {cl.recs.map((r) => (
+                <PagedRows rows={cl.recs} render={(r) => (
                   <tr key={r.id} className={erp.tr}>
                     <td className={`${erp.td} border-l-0 font-mono whitespace-nowrap`}>{r.forecast ? <span className="font-sans text-slate-400">Dự thu</span> : r.invoiceNo || '—'}</td>
                     <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(r.invoiceDate)}</td>
@@ -696,7 +697,7 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
                     <td className={`${erp.td} ${erp.num} ${remainingOf(r) ? 'text-rose-700 font-semibold' : 'text-slate-400'}`}>{fmt(remainingOf(r))}</td>
                     <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{recStateOf(r)}</td>
                   </tr>
-                ))}
+                )} />
                 {!cl.recs.length && (
                   <tr>
                     <td colSpan={8} className={`${erp.td} border-x-0 py-4 text-center text-slate-400`}>
@@ -723,14 +724,14 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
               </tr>
             </thead>
             <tbody>
-              {history.map((h, i) => (
+              <PagedRows rows={history} render={(h, i) => (
                 <tr key={i} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{dt(h.at)}</td>
                   <td className={`${erp.td} whitespace-nowrap`}>{h.by}</td>
                   <td className={`${erp.td} whitespace-nowrap font-semibold text-[#1e3a5f]`}>{h.action}</td>
                   <td className={`${erp.td} border-r-0`}>{h.detail}</td>
                 </tr>
-              ))}
+              )} />
               {!history.length && (
                 <tr>
                   <td colSpan={4} className={`${erp.td} border-x-0 py-4 text-center text-slate-400`}>

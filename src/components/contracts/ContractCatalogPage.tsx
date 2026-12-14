@@ -19,6 +19,7 @@ import {
 } from './catalog';
 import { ACTIVE_TAG, ErrText, INACTIVE_TAG, INPUT, LINK, ME, errCls, exportSheet, fmtAt, lb, uid, useFlash } from './ui';
 
+import { PagedRows } from '../erp/Paging';
 const CRUMBS = ['Human Resources', 'Danh mục hợp đồng'];
 type Tab = 'types' | 'companies' | 'signers' | 'appendix';
 type Item = { id: string; code: string; name: string; active: boolean };
@@ -107,7 +108,7 @@ export const CatalogHistoryDialog: React.FC<{ noun: string; item: Item; onClose:
                 </tr>
               </thead>
               <tbody>
-                {list.map((h) => (
+                <PagedRows rows={list} render={(h) => (
                   <tr key={h.id} className={erp.tr}>
                     <td className={`${erp.td} whitespace-nowrap`}>{fmtAt(h.at)}</td>
                     <td className={erp.td}>{h.by}</td>
@@ -118,7 +119,7 @@ export const CatalogHistoryDialog: React.FC<{ noun: string; item: Item; onClose:
                       ))}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           ) : (
@@ -274,7 +275,7 @@ function CatalogTab<T extends Item>({ cfg, flash }: { cfg: TabCfg<T>; flash: (m:
               </tr>
             </thead>
             <tbody>
-              {rows.map((x, i) => {
+              <PagedRows rows={rows} render={(x, i) => {
                 const used = cfg.usedBy(x);
                 return (
                   <React.Fragment key={x.id}>
@@ -352,7 +353,7 @@ function CatalogTab<T extends Item>({ cfg, flash }: { cfg: TabCfg<T>; flash: (m:
                     )}
                   </React.Fragment>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={cfg.cols.length + 3} className="px-3 py-10 text-center text-slate-400">

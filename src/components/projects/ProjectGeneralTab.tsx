@@ -32,6 +32,7 @@ import {
 import { ConfirmDialog } from './ProjectPopups';
 import { DetailField, SectionTitle, StatusPill } from './ProjectUi';
 
+import { PagedRows } from '../erp/Paging';
 // Work Order (VwProposal) giả lập theo mã WO
 const woInfo = (wo?: string) =>
   wo
@@ -151,7 +152,7 @@ const MilestoneTable: React.FC<{ p: QProject; onChange?: (m: QProject['milestone
       </tr>
     </thead>
     <tbody>
-      {p.milestones.map((m, i) => (
+      <PagedRows rows={p.milestones} render={(m, i) => (
         <tr key={i} className={erp.tr}>
           <td className={erp.td}>{i + 1}</td>
           <td className={erp.td}>{onChange ? <input value={m.name} onChange={(e) => onChange(p.milestones.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className={`${erp.inputFull} h-7`} /> : m.name}</td>
@@ -165,7 +166,7 @@ const MilestoneTable: React.FC<{ p: QProject; onChange?: (m: QProject['milestone
             </td>
           )}
         </tr>
-      ))}
+      )} />
       {!p.milestones.length && (
         <tr>
           <td colSpan={onChange ? 5 : 4} className="text-center text-slate-400 py-3 border border-slate-200">

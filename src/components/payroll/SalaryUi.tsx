@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, Info, Loader2, Ma
 import { Btn, erp } from '../erp/Erp';
 import { ImportFile, MailItem, PeriodStatusId, SAMPLE_IMPORT_FILES, STATUS_NAME, ToastType, fmtCurrency } from '../../payroll/salary/salaryData';
 
+import { PagedRows } from '../erp/Paging';
 // ───────────────────────── Toast (toastr) ─────────────────────────
 const TOAST_CLS: Record<ToastType, string> = {
   success: 'bg-[#0f8f6c]',
@@ -205,7 +206,7 @@ export const ImportPopup: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {file.rows.map((r, i) => (
+                <PagedRows rows={file.rows} render={(r, i) => (
                   <tr key={i} className={erp.tr}>
                     <td className={`${erp.td} text-center text-slate-500`}>{i + 2}</td>
                     <td className={`${erp.td} ${erp.code}`}>{r.code || <span className="text-slate-300">(trống)</span>}</td>
@@ -215,7 +216,7 @@ export const ImportPopup: React.FC<{
                       </td>
                     ))}
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>

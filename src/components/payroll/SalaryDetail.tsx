@@ -11,6 +11,7 @@ import {
 } from '../../payroll/salary/salaryData';
 import { ConfirmPopup, ImportPopup, StatusPill } from './SalaryUi';
 
+import { PagedRows } from '../erp/Paging';
 type Kind = 'text' | 'money' | 'num' | 'n2' | 'date' | 'dt' | 'center';
 interface Col {
   label: string;
@@ -308,7 +309,7 @@ export const SalaryDetailPage: React.FC<{
                   </tr>
                 </thead>
                 <tbody>
-                  {st.issues.map((x) => (
+                  <PagedRows rows={st.issues} render={(x) => (
                     <tr key={x.EmployeeId} className={erp.tr}>
                       <td className={erp.td}>{x.StaffId || <span className="text-slate-400">—</span>}</td>
                       <td className={erp.td}>{x.FullName}</td>
@@ -318,7 +319,7 @@ export const SalaryDetailPage: React.FC<{
                         {x.MissingDivision && <Tag cls="bg-orange-50 text-orange-700 border-orange-300">Thiếu khối</Tag>}
                       </td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>
@@ -368,7 +369,7 @@ export const SalaryDetailPage: React.FC<{
                 <span className="flex items-center gap-1.5 ml-auto">
                   Cỡ trang
                   <select className={`${erp.input} h-6 text-[11px]`} value={pageSize} onChange={(e) => (setPageSize(Number(e.target.value)), setPage(0))}>
-                    {[10, 20, 50].map((n) => (
+                    {[10, 20, 50, 100].map((n) => (
                       <option key={n}>{n}</option>
                     ))}
                   </select>

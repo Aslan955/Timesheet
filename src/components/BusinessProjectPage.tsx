@@ -153,6 +153,7 @@ import { ConfigurationTab } from './ConfigurationTab';
 import { ResourcesTab } from './ResourcesTab';
 import { openProjectRecord, takePending } from '../projects/projectLinks';
 
+import { PagedRows } from './erp/Paging';
 const CURRENT_USER = 'namnv';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Danh sách dự án'];
 
@@ -660,12 +661,12 @@ const CodeDecisionModal: React.FC<{
     >
       <table className={`${erp.table} w-full`}>
         <tbody>
-          {rows.map((r) => (
+          <PagedRows rows={rows} render={(r) => (
             <tr key={r.code}>
               <td className={`${erp.td} ${erp.code} font-bold text-[#1f5fa8] whitespace-nowrap w-[40%]`}>{r.code}</td>
               <td className={erp.td}>{r.detail}</td>
             </tr>
-          ))}
+          )} />
         </tbody>
       </table>
       <FormRow label="Ý kiến" required={needNote} error={noteErr ? 'Vui lòng nhập lý do từ chối' : undefined}>
@@ -1033,7 +1034,7 @@ const ProjectList: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {rows.map((p, i) => {
+              <PagedRows rows={rows} render={(p, i) => {
                 const dl = pakdDeadlineCell(p);
                 const act = rowAction(p, role);
                 return (
@@ -1144,7 +1145,7 @@ const ProjectList: React.FC<{
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={20} className={`${erp.td} text-center text-slate-400 py-6`}>
@@ -1452,7 +1453,7 @@ const FinanceSection: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {reconcile.map((r) => {
+                <PagedRows rows={reconcile} render={(r) => {
                   const diff = Math.round(r.plan - r.info);
                   return (
                     <tr key={r.label} className={erp.tr}>
@@ -1469,7 +1470,7 @@ const FinanceSection: React.FC<{
                       </td>
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           )}
@@ -2538,7 +2539,7 @@ const ProjectDetail: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {[...p.history].reverse().map((h, i) => (
+              <PagedRows rows={[...p.history].reverse()} render={(h, i) => (
                 <tr key={i} className={erp.tr}>
                   <td className={`${erp.td} text-center text-slate-500 border-l-0 w-12`}>{i + 1}</td>
                   <td className={`${erp.td} whitespace-nowrap`}>{dt(h.at)}</td>
@@ -2546,7 +2547,7 @@ const ProjectDetail: React.FC<{
                   <td className={`${erp.td} font-semibold`}>{h.action}</td>
                   <td className={`${erp.td} text-slate-600 border-r-0`}>{h.note || '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>

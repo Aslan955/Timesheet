@@ -12,8 +12,8 @@ import { useMgmtMm } from '../business/mgmtHours';
 import { FinRole, MgmtImportRow, currentMonth, finCan, finDenyMsg, finViewDivision, fmtMonth, importMgmt, importedMgmtOf, removeMgmtImport, setMgmtModuleOn, useFinCost } from '../business/finCostStore';
 import { Btn, Panel, Segmented, Tag, erp } from './erp/Erp';
 
+import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
 type Flash = (msg: string, kind?: 'ok' | 'error') => void;
-const PAGE = 10;
 const vnd = (n: number) => Math.round(n).toLocaleString('en-US');
 const dmyhm = (iso: string) => {
   const d = new Date(iso);
@@ -28,29 +28,17 @@ const norm = (s: unknown) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
+/** Phân trang theo quy tắc chung: 10 / 20 / 50 / 100 dòng mỗi trang, mặc định 10; số dòng tăng ⇒ giữ trang, vượt số trang ⇒ về trang cuối. */
 const usePage = (len: number) => {
-  const pages = Math.max(1, Math.ceil(len / PAGE));
+  const [size, setSizeS] = useState(DEFAULT_PAGE_SIZE);
+  const pages = Math.max(1, Math.ceil(len / size));
   const [page, setPage] = useState(0);
   const cur = Math.min(page, pages - 1);
-  return { pages, cur, start: cur * PAGE, setPage };
+  return { pages, cur, size, start: cur * size, setPage, setSize: (n: number) => (setSizeS(n), setPage(0)) };
 };
-const Pager: React.FC<{ len: number; pages: number; cur: number; setPage: (n: number) => void; testid: string }> = ({ len, pages, cur, setPage, testid }) =>
-  len ? (
-    <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200 text-[12px] text-slate-600" data-testid={testid}>
-      <span>
-        {cur * PAGE + 1}–{Math.min(len, (cur + 1) * PAGE)} / {len} dòng
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur === 0} onClick={() => setPage(cur - 1)}>
-        ‹ Trước
-      </Btn>
-      <span>
-        Trang {cur + 1}/{pages}
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>
-        Sau ›
-      </Btn>
-    </div>
-  ) : null;
+const Pager: React.FC<{ len: number; pages: number; cur: number; size: number; setPage: (n: number) => void; setSize: (n: number) => void; testid?: string }> = ({ len, pages, cur, size, setPage, setSize, testid }) => (
+  <TablePager total={len} page={cur + 1} pages={pages} size={size} start={cur * size} setPage={(p) => setPage(p - 1)} setSize={setSize} testid={testid} className="border-t border-slate-200" />
+);
 
 /** Tháng từ ô Excel: MM/yyyy, M/yyyy, yyyy-MM, ngày dd/MM/yyyy hoặc số ngày Excel ⇒ YYYY-MM; sai ⇒ null. */
 const parseMonth = (v: unknown): string | null => {
@@ -187,7 +175,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
             </tr>
           </thead>
           <tbody>
-            {rows.slice(rp.start, rp.start + PAGE).map((x) => {
+            {rows.slice(rp.start, rp.start + rp.size).map((x) => {
               const ver = verOf(x.p, x.month);
               return (
                 <tr key={`${x.code}|${x.month}`} className={ver ? 'bg-slate-50 text-slate-400' : ''}>
@@ -240,7 +228,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
       <Panel collapsible title="Nhật ký import CP quản lý phân bổ" icon={History} noPad>
         <table className={erp.table}>
           <tbody>
-            {st.importLogs.slice(lp.start, lp.start + PAGE).map((l, i) => (
+            {st.importLogs.slice(lp.start, lp.start + lp.size).map((l, i) => (
               <tr key={i}>
                 <td className={`${td} border-l-0 text-slate-500 w-[150px]`}>{dmyhm(l.at)}</td>
                 <td className={`${td} w-[80px]`}>{l.by}</td>
@@ -481,7 +469,7 @@ const MgmtImportModal: React.FC<{
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((r) => (
+                    <PagedRows rows={rows} render={(r) => (
                       <tr key={r.line} className={r.errors.length ? '!bg-rose-50/70' : r.warnings.length ? '!bg-amber-50/50' : ''}>
                         <td className={`${erp.td} border-l-0 text-center`}>{r.line}</td>
                         <td className={`${erp.td} whitespace-nowrap`}>
@@ -511,7 +499,7 @@ const MgmtImportModal: React.FC<{
                         <td className={`${erp.td} ${erp.num} font-semibold`}>{r.errors.length ? '' : vnd(r.amount)}</td>
                         <td className={`${erp.td} border-r-0 text-slate-600`}>{r.note}</td>
                       </tr>
-                    ))}
+                    )} />
                   </tbody>
                 </table>
               </div>

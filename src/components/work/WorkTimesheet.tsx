@@ -15,6 +15,7 @@ import {
 } from '../../work/workStore';
 import { Avatar, TypeIcon, WModal, WorkToolbar, flash } from './workUi';
 
+import { PagedRows } from '../erp/Paging';
 const STATUS_CLS: Record<SheetStatus, string> = {
   open: 'bg-slate-100 text-slate-700 border-slate-300',
   submitted: 'bg-amber-50 text-amber-800 border-amber-300',
@@ -112,7 +113,7 @@ const SheetGrid: React.FC<{ user: string; p: Period; readOnly?: boolean }> = ({ 
           </tr>
         </thead>
         <tbody>
-          {rows.map((i) => {
+          <PagedRows rows={rows} render={(i) => {
             const pj = projectOf(s, i.projectId);
             const t = days.reduce((a, d) => a + hours(i, d), 0);
             return (
@@ -154,7 +155,7 @@ const SheetGrid: React.FC<{ user: string; p: Period; readOnly?: boolean }> = ({ 
                 <td className={`${erp.td} ${erp.num} font-semibold`}>{fmtH(t)}</td>
               </tr>
             );
-          })}
+          }} />
           {!rows.length && (
             <tr>
               <td colSpan={days.length + 2} className={`${erp.td} text-center text-slate-400 py-4`}>
@@ -303,14 +304,14 @@ const MySheet: React.FC = () => {
         <Panel title="Lịch sử bảng công kỳ này" icon={Clock} noPad>
           <table className={erp.table}>
             <tbody>
-              {[...sh.log].reverse().map((l, k) => (
+              <PagedRows rows={[...sh.log].reverse()} render={(l, k) => (
                 <tr key={k} className={erp.tr}>
                   <td className={`${erp.td} whitespace-nowrap w-40`}>{dt(l.at)}</td>
                   <td className={`${erp.td} w-44`}>{l.by}</td>
                   <td className={`${erp.td} font-semibold w-40`}>{l.action}</td>
                   <td className={erp.td}>{l.note || ''}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -375,7 +376,7 @@ const ApproveSheets: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ u, sh, team }) => {
+              <PagedRows rows={rows} render={({ u, sh, team }) => {
                 const tot = periodDays(p).reduce((a, d) => a + loggedOn(s, u, d), 0);
                 const att = periodDays(p).reduce((a, d) => a + attendanceOf(u, d), 0);
                 const short = sheetIssues(s, u, p);
@@ -433,7 +434,7 @@ const ApproveSheets: React.FC = () => {
                     )}
                   </React.Fragment>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={8} className={`${erp.td} text-center text-slate-400 py-4`}>

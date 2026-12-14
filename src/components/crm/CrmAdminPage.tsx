@@ -10,6 +10,7 @@ import { CRM_DIVISIONS, CRM_USERS, PermissionRequest, ROLE_LABEL, canDecidePermi
 import { crm, useCrm, useMe } from '../../crm/crmStore';
 import { CrmTitle, DivTag, NoAccess, TAG, useToast } from './crmUi';
 
+import { PagedRows } from '../erp/Paging';
 type Tab = 'users' | 'assign' | 'matrix' | 'audit';
 
 export const CrmAdminPage: React.FC = () => {
@@ -105,7 +106,7 @@ const AssignTab: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
               </tr>
             </thead>
             <tbody>
-              {customers.map((c) => {
+              <PagedRows rows={customers} render={(c) => {
                 const has = c.ownerIds.includes(who);
                 return (
                   <tr key={c.id} className={erp.tr}>
@@ -127,7 +128,7 @@ const AssignTab: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                     <td className={`${erp.td} border-r-0 text-[12px]`}>{c.ownerIds.map(userName).join(', ') || <span className="text-rose-600">Chưa phân công</span>}</td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -187,7 +188,7 @@ const AssignTab: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
             </tr>
           </thead>
           <tbody>
-            {reqs.map((r) => (
+            <PagedRows rows={reqs} render={(r) => (
               <tr key={r.id} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 whitespace-nowrap`}>
                   {userName(r.userId)} <DivTag d={userById(r.userId)?.division} />
@@ -217,7 +218,7 @@ const AssignTab: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
             {!reqs.length && (
               <tr>
                 <td colSpan={5} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -249,7 +250,7 @@ const UsersTab: React.FC = () => {
           </tr>
         </thead>
         <tbody>
-          {users.map((u) => (
+          <PagedRows rows={users} render={(u) => (
             <tr key={u.id} className={erp.tr}>
               <td className={`${erp.td} border-l-0 font-semibold`}>{u.name}</td>
               <td className={`${erp.td} text-[12px]`}>{u.email}</td>
@@ -262,7 +263,7 @@ const UsersTab: React.FC = () => {
               <td className={`${erp.td} text-[12px]`}>{isTop(u) ? 'Toàn bộ 5 khối' : u.role === 'gdk' ? `Dữ liệu khối ${u.division}` : 'Khách được phân công'}</td>
               <td className={`${erp.td} border-r-0 text-right tabular-nums`}>{u.role === 'nsk' ? s.customers.filter((c) => c.ownerIds.includes(u.id)).length : '—'}</td>
             </tr>
-          ))}
+          )} />
         </tbody>
       </table>
     </Panel>
@@ -342,7 +343,7 @@ const AuditTab: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {list.map((a) => (
+            <PagedRows rows={list} render={(a) => (
               <tr key={a.id} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 whitespace-nowrap tabular-nums`}>{new Date(a.at).toLocaleString('vi-VN')}</td>
                 <td className={`${erp.td} whitespace-nowrap`}>{userName(a.by)}</td>
@@ -352,7 +353,7 @@ const AuditTab: React.FC = () => {
                 <td className={`${erp.td} whitespace-nowrap`}>{a.target}</td>
                 <td className={`${erp.td} border-r-0 text-[12px]`}>{a.detail || '—'}</td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </div>

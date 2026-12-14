@@ -33,6 +33,7 @@ import {
   ym,
 } from '../overtime/overtime';
 
+import { PagedRows } from './erp/Paging';
 type Toast = (r: Res) => boolean;
 type PopupState = { mode: 'create' } | { mode: 'edit' | 'view' | 'review'; id: string };
 interface Row {
@@ -195,7 +196,7 @@ const StaffingPopup: React.FC<{ state: PopupState; onClose: () => void; toast: T
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
+            <PagedRows rows={rows} render={(r, i) => (
               <tr key={r.key} className={erp.tr}>
                 <td className={`${erp.td} text-center`}>
                   {canRemove && (
@@ -223,7 +224,7 @@ const StaffingPopup: React.FC<{ state: PopupState; onClose: () => void; toast: T
                   </select>
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </div>
@@ -346,7 +347,7 @@ export const OvertimeStaffingPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r: StaffingRequest, i) => (
+              <PagedRows rows={rows} render={(r: StaffingRequest, i) => (
                 <tr key={r.id} className={erp.tr} data-testid={`st-row-${r.id}`}>
                   <td className={`${erp.td} text-center`}>
                     <input type="checkbox" checked={selected.includes(r.id)} onChange={(e) => setSelected((l) => (e.target.checked ? [...l, r.id] : l.filter((x) => x !== r.id)))} data-testid={`st-check-${r.id}`} />
@@ -377,18 +378,13 @@ export const OvertimeStaffingPage: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )} />
               {!rows.length && (
                 <tr><td colSpan={12} className={`${erp.td} text-center text-slate-400 py-6`}>No data to display</td></tr>
               )}
             </tbody>
           </table>
-        </div>
-        <div className="flex items-center justify-between px-3 py-2 border-t border-slate-200 text-[12px] text-slate-500">
-          <span>Page 1 of 1 ({rows.length} items)</span>
-          <span className="flex items-center gap-1.5">Page size:<select className={erp.input} defaultValue="10">{[10, 20, 50].map((n) => <option key={n}>{n}</option>)}</select></span>
-        </div>
-      </Panel>
+        </div>      </Panel>
 
       {popup && <StaffingPopup key={popup.mode === 'create' ? 'new' : popup.id + popup.mode} state={popup} onClose={() => setPopup(null)} toast={show} />}
       {confirm && <Confirm state={confirm} onClose={() => setConfirm(null)} />}

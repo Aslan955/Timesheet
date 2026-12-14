@@ -37,6 +37,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { LeaveReportPage } from './LeaveReportPage';
 
+import { PagedRows } from './erp/Paging';
 const CreateRequestModal = ({ isOpen, onClose, balance }: { isOpen: boolean; onClose: () => void; balance: number }) => {
   const [leaveType, setLeaveType] = useState('annual');
   const [fromDate, setFromDate] = useState('');
@@ -483,9 +484,9 @@ const ManagementDashboard = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {MOCK_TEAM_REQUESTS
+                <PagedRows rows={MOCK_TEAM_REQUESTS
                   .filter(r => managementTab === 'queue' ? r.status === 'Pending' : r.status !== 'Pending')
-                  .map(req => (
+                  } render={req => (
                   <tr key={req.id} className="group hover:bg-gray-50 transition-colors cursor-pointer">
                     <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                        <input type="checkbox" className="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
@@ -525,7 +526,7 @@ const ManagementDashboard = () => {
                       )}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>
@@ -762,11 +763,11 @@ export const LeaveBalancesPage: React.FC = () => {
                         <tr className="text-gray-400 font-bold border-b border-gray-50"><th className="pb-4">Ngày tạo</th><th className="pb-4 font-bold">Loại đơn</th><th className="pb-4 font-bold">Thời gian</th><th className="pb-4 font-bold">Số ngày</th><th className="pb-4 font-bold">Trạng thái</th><th className="pb-4 text-right font-bold">Thao tác</th></tr>
                       </thead>
                       <tbody className="divide-y divide-gray-55 font-bold">
-                        {MOCK_LEAVES.filter(l => l.employeeId === 'V00437').map(l => (
+                        <PagedRows rows={MOCK_LEAVES.filter(l => l.employeeId === 'V00437')} render={l => (
                           <tr key={l.id} className="hover:bg-gray-50 transition-colors">
                             <td className="py-4 text-gray-500 font-mono font-bold">{l.createdAt}</td><td className="py-4 font-bold text-gray-800">{l.leaveType}</td><td className="py-4 text-gray-600">{l.startDate.split(' ')[0]} - {l.endDate.split(' ')[0]}</td><td className="py-4 font-black text-blue-600">{(l.totalHours / 8).toFixed(1)} ngày</td><td className="py-4"><span className={`px-2 py-1 rounded-full text-[10px] font-bold ${l.status === 'Approved' ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>{l.status}</span></td><td className="py-4 text-right"><button className="text-blue-600 font-bold hover:underline">Chi tiết</button></td>
                           </tr>
-                        ))}
+                        )} />
                       </tbody>
                     </table>
                   </div>

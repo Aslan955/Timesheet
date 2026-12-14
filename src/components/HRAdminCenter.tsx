@@ -19,6 +19,7 @@ import {
   GlobalLedgerEntry
 } from '../constants';
 
+import { PagedRows } from './erp/Paging';
 interface HRAdminCenterProps {
   triggerToast?: (msg: string) => void;
 }
@@ -257,7 +258,7 @@ export const HRAdminCenter: React.FC<HRAdminCenterProps> = ({ triggerToast }) =>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {pendingTicketsList.map(ticket => (
+                  <PagedRows rows={pendingTicketsList} render={ticket => (
                     <tr key={ticket.id} className="hover:bg-gray-50 group transition-colors">
                       <td className="px-6 py-4">
                         <p className="font-extrabold text-gray-900 uppercase tracking-wide">{ticket.employeeName}</p>
@@ -309,7 +310,7 @@ export const HRAdminCenter: React.FC<HRAdminCenterProps> = ({ triggerToast }) =>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             )}
@@ -479,7 +480,7 @@ export const HRAdminCenter: React.FC<HRAdminCenterProps> = ({ triggerToast }) =>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 font-bold">
-                {filteredLedger.map((entry) => (
+                <PagedRows rows={filteredLedger} render={(entry) => (
                   <tr key={entry.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 text-gray-400 font-mono font-bold">{entry.timestamp}</td>
                     <td className="px-6 py-4">
@@ -500,7 +501,7 @@ export const HRAdminCenter: React.FC<HRAdminCenterProps> = ({ triggerToast }) =>
                     <td className="px-6 py-4 text-center font-bold text-gray-500">{entry.performer}</td>
                     <td className="px-6 py-4 text-right font-black text-purple-600 text-sm">{entry.balanceAfter.toFixed(1)} ngày</td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           )}

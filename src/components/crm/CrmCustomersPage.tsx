@@ -20,6 +20,7 @@ import {
 import { crm, useCrm, useMe } from '../../crm/crmStore';
 import { CRUMBS, DivTag, DueText, Modal, NoAccess, RoleSwitcher, TAG, TierTag, CrmTitle, useToast } from './crmUi';
 
+import { PagedRows } from '../erp/Paging';
 type Mode = { kind: 'list' } | { kind: 'detail'; id: string } | { kind: 'new' } | { kind: 'edit'; id: string };
 
 export const CrmCustomersPage: React.FC = () => {
@@ -223,7 +224,7 @@ const CustomerList: React.FC<{ onOpen: (id: string) => void; onNew: () => void; 
               </tr>
             </thead>
             <tbody>
-              {rows.map((c) => {
+              <PagedRows rows={rows} render={(c) => {
                 const p = primaryOf(c);
                 const last = lastContactOf(c);
                 const gap = last ? daysBetween(last, t) : null;
@@ -287,7 +288,7 @@ const CustomerList: React.FC<{ onOpen: (id: string) => void; onNew: () => void; 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={11} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
@@ -431,7 +432,7 @@ const ProfileTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => voi
               </tr>
             </thead>
             <tbody>
-              {c.contacts.map((x) => (
+              <PagedRows rows={c.contacts} render={(x) => (
                 <tr key={x.id} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap font-semibold`}>
                     {x.primary && <Star size={12} className="inline -mt-0.5 mr-1 text-amber-500 fill-amber-400" />}
@@ -481,7 +482,7 @@ const ProfileTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => voi
                   <td className={`${erp.td} text-[12px]`}>{x.emailPersonal || '—'}</td>
                   <td className={`${erp.td} border-r-0 text-[12px] whitespace-nowrap`}>{x.assistantName ? `${x.assistantName} · ${x.assistantPhone}` : '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>
@@ -641,9 +642,9 @@ const WorkTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => void }
             </tr>
           </thead>
           <tbody>
-            {[...c.commitments]
+            <PagedRows rows={[...c.commitments]
               .sort((a, b) => Number(a.done) - Number(b.done) || a.dueDate.localeCompare(b.dueDate))
-              .map((x) => (
+              } render={(x) => (
                 <tr key={x.id} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 text-center`}>
                     <input
@@ -662,7 +663,7 @@ const WorkTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => void }
                   </td>
                   <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{userName(x.ownerId)}</td>
                 </tr>
-              ))}
+              )} />
             {!c.commitments.length && (
               <tr>
                 <td colSpan={4} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -727,7 +728,7 @@ const WorkTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => void }
             </tr>
           </thead>
           <tbody>
-            {c.projects.map((x) => (
+            <PagedRows rows={c.projects} render={(x) => (
               <tr key={x.id} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 font-semibold`}>{x.name}</td>
                 <td className={`${erp.td} ${erp.code}`}>{x.code || '—'}</td>
@@ -748,7 +749,7 @@ const WorkTab: React.FC<{ c: Customer; me: CrmUser; toast: (m: string) => void }
                 </td>
                 <td className={`${erp.td} ${erp.num} border-r-0`}>{fmtMoney(x.value)}</td>
               </tr>
-            ))}
+            )} />
             {!c.projects.length && (
               <tr>
                 <td colSpan={4} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -776,7 +777,7 @@ const CustomerGifts: React.FC<{ c: Customer; gifts: Gift[] }> = ({ c, gifts }) =
         </tr>
       </thead>
       <tbody>
-        {gifts.map((g) => (
+        <PagedRows rows={gifts} render={(g) => (
           <tr key={g.id} className={erp.tr}>
             <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{dmy(g.date)}</td>
             <td className={erp.td}>{g.occasion}</td>
@@ -786,7 +787,7 @@ const CustomerGifts: React.FC<{ c: Customer; gifts: Gift[] }> = ({ c, gifts }) =
             <td className={`${erp.td} ${erp.num}`}>{fmtMoney(g.value * g.quantity)}</td>
             <td className={`${erp.td} border-r-0`}>{userName(g.givenBy)}</td>
           </tr>
-        ))}
+        )} />
         {!gifts.length && (
           <tr>
             <td colSpan={7} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -844,7 +845,7 @@ const CustomerLog: React.FC<{ code: string }> = ({ code }) => {
           </tr>
         </thead>
         <tbody>
-          {list.map((a) => (
+          <PagedRows rows={list} render={(a) => (
             <tr key={a.id} className={erp.tr}>
               <td className={`${erp.td} border-l-0 whitespace-nowrap tabular-nums`}>{new Date(a.at).toLocaleString('vi-VN')}</td>
               <td className={`${erp.td} whitespace-nowrap`}>{userName(a.by)}</td>
@@ -853,7 +854,7 @@ const CustomerLog: React.FC<{ code: string }> = ({ code }) => {
               </td>
               <td className={`${erp.td} border-r-0`}>{a.detail || '—'}</td>
             </tr>
-          ))}
+          )} />
           {!list.length && (
             <tr>
               <td colSpan={4} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -1284,7 +1285,7 @@ const ImportModal: React.FC<{ onClose: () => void; toast: (m: string) => void }>
                   </tr>
                 </thead>
                 <tbody>
-                  {res.list.map((c) => (
+                  <PagedRows rows={res.list} render={(c) => (
                     <tr key={c.id} className={erp.tr}>
                       <td className={erp.td}>{c.name}</td>
                       <td className={erp.td}>{c.division}</td>
@@ -1292,7 +1293,7 @@ const ImportModal: React.FC<{ onClose: () => void; toast: (m: string) => void }>
                       <td className={erp.td}>{c.contacts.map((k) => `${k.primary ? '★ ' : ''}${k.name}`).join(', ')}</td>
                       <td className={erp.td}>{exists(c) ? <Tag cls={TAG.amber}>Cập nhật</Tag> : <Tag cls={TAG.green}>Mới</Tag>}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>

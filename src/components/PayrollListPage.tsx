@@ -14,6 +14,7 @@ import { PayrollImportModal } from './PayrollImportModal';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from './erp/Erp';
 import { SalaryCodePage } from './payroll/SalaryCodePage';
 
+import { PagedRows } from './erp/Paging';
 const HR = 'HR - Lý Trịnh Hương';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const dmy = (iso?: string) => {
@@ -109,7 +110,7 @@ export const PayrollListPage: React.FC<{ onNavigate?: (item: string) => void }> 
                   </tr>
                 </thead>
                 <tbody>
-                  {sorted.map((x) => {
+                  <PagedRows rows={sorted} render={(x) => {
                     const v = latestVersion(x);
                     const t = sumRows(rowsOf(v));
                     const st = periodStatus(x);
@@ -129,7 +130,7 @@ export const PayrollListPage: React.FC<{ onNavigate?: (item: string) => void }> 
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                 </tbody>
               </table>
             </div>
@@ -300,7 +301,7 @@ const PeriodDetail: React.FC<{ period: PayPeriod; onBack: () => void; flash: (m:
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r, i) => (
+                  <PagedRows rows={rows} render={(r, i) => (
                     <tr key={r.code} className={erp.tr}>
                       <td className={`${erp.td} text-center text-slate-500 border-l-0`}>{i + 1}</td>
                       <td className={`${erp.td} ${erp.code}`}>{r.code}</td>
@@ -312,7 +313,7 @@ const PeriodDetail: React.FC<{ period: PayPeriod; onBack: () => void; flash: (m:
                       <td className={`${erp.td} ${erp.num}`}>{money(r.net)}</td>
                       <td className={`${erp.td} ${erp.num} border-r-0`}>{money(r.cost)}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
                 <tfoot>
                   <tr className={erp.totalRow}>

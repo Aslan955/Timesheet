@@ -21,6 +21,7 @@ import { GroupedBars, HBars, LineChart, CHART } from './WorkCharts';
 import { IssueTable } from './WorkPages';
 import { GanttView } from './WorkGantt';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Danh sách project
 // ==========================================================================
@@ -635,7 +636,7 @@ const ProjectSettings: React.FC<{ p: WProject }> = ({ p }) => {
               </tr>
             </thead>
             <tbody>
-              {d.members.map((m) => (
+              <PagedRows rows={d.members} render={(m) => (
                 <tr key={m.name} className={erp.tr}>
                   <td className={erp.td}>
                     <span className="inline-flex items-center gap-1.5">
@@ -670,7 +671,7 @@ const ProjectSettings: React.FC<{ p: WProject }> = ({ p }) => {
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -722,7 +723,7 @@ const ProjectSettings: React.FC<{ p: WProject }> = ({ p }) => {
                 </tr>
               </thead>
               <tbody>
-                {d.versions.map((v) => {
+                <PagedRows rows={d.versions} render={(v) => {
                   const xs = s.issues.filter((i) => i.projectId === p.id && i.fixVersion === v.name && !i.archived);
                   return (
                     <tr key={v.name} className={erp.tr}>
@@ -743,7 +744,7 @@ const ProjectSettings: React.FC<{ p: WProject }> = ({ p }) => {
                       </td>
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           </Panel>
@@ -764,16 +765,16 @@ const ProjectSettings: React.FC<{ p: WProject }> = ({ p }) => {
               </tr>
             </thead>
             <tbody>
-              {s.audit
+              <PagedRows rows={s.audit
                 .filter((a) => a.projectId === p.id)
-                .map((a, k) => (
+                } render={(a, k) => (
                   <tr key={k} className={erp.tr}>
                     <td className={`${erp.td} whitespace-nowrap`}>{dt(a.at)}</td>
                     <td className={erp.td}>{a.by}</td>
                     <td className={`${erp.td} font-semibold whitespace-nowrap`}>{a.action}</td>
                     <td className={erp.td}>{a.detail}</td>
                   </tr>
-                ))}
+                )} />
             </tbody>
           </table>
         </Panel>
@@ -812,7 +813,7 @@ const ProjectBoards: React.FC<{ p: WProject; admin: boolean }> = ({ p, admin }) 
             </tr>
           </thead>
           <tbody>
-            {list.map((x) => (
+            <PagedRows rows={list} render={(x) => (
               <tr key={x.id} className={`${erp.tr} ${b?.id === x.id ? '!bg-[#deebff]' : ''}`}>
                 <td className={`${erp.td} font-semibold`}>{x.name}</td>
                 <td className={erp.td}>{x.type === 'scrum' ? 'Scrum' : `Kanban${x.kanbanBacklog ? ' + backlog' : ''}`}</td>
@@ -826,7 +827,7 @@ const ProjectBoards: React.FC<{ p: WProject; admin: boolean }> = ({ p, admin }) 
                   </Btn>
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </Panel>

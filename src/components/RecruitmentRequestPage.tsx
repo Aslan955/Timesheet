@@ -34,6 +34,7 @@ import {
   computeSla,
 } from '../recruitment/RecruitmentContext';
 
+import { PagedRows } from './erp/Paging';
 const formatDate = (s: string) => (s ? new Date(s).toLocaleDateString('en-GB') : '—');
 
 // ==========================================================================
@@ -480,7 +481,7 @@ export const RecruitmentRequestPage: React.FC<{ skin?: SkinName }> = ({ skin = '
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {assignedCandidates.map((c) => {
+                    <PagedRows rows={assignedCandidates} render={(c) => {
                       const app = c.applications.find((a) => a.requestId === view.requestId);
                       const mailCount = sentForCandidate(c.id).length;
                       return (
@@ -569,7 +570,7 @@ export const RecruitmentRequestPage: React.FC<{ skin?: SkinName }> = ({ skin = '
                           </td>
                         </tr>
                       );
-                    })}
+                    }} />
                   </tbody>
                 </table>
               )}

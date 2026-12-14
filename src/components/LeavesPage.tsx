@@ -5,10 +5,7 @@ import {
   Upload, 
   FileSpreadsheet, 
   Search, 
-  ChevronLeft, 
   ChevronRight, 
-  ChevronsLeft, 
-  ChevronsRight,
   Filter,
   Eye,
   Check,
@@ -21,6 +18,7 @@ import {
 } from 'lucide-react';
 import { MOCK_LEAVES, LeaveRequest } from '../constants';
 
+import { PagedRows } from './erp/Paging';
 const Tabs = () => (
   <div className="flex border-b border-gray-200 mb-4 overflow-x-auto">
     <button className="px-4 py-2 text-sm font-medium border-b-2 border-blue-600 text-blue-600 whitespace-nowrap">All (4)</button>
@@ -129,7 +127,7 @@ export const LeavesPage: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {MOCK_LEAVES.map((leaf, index) => (
+            <PagedRows rows={MOCK_LEAVES} render={(leaf, index) => (
               <tr key={leaf.id} className="border-b border-gray-200 hover:bg-blue-50 transition-colors group">
                 <td className="px-2 py-2 border-r border-gray-200 text-center text-gray-500">{index + 1}</td>
                 <td className="px-3 py-2 border-r border-gray-200 text-blue-600 font-medium">{leaf.employeeId}</td>
@@ -171,29 +169,9 @@ export const LeavesPage: React.FC = () => {
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
-      </div>
-
-      {/* Pagination */}
-      <div className="mt-4 flex items-center justify-between">
-        <div className="flex border border-gray-200 rounded divide-x divide-gray-200">
-          <button className="p-1 text-gray-400 hover:bg-gray-50"><ChevronsLeft size={14} /></button>
-          <button className="p-1 text-gray-400 hover:bg-gray-50"><ChevronLeft size={14} /></button>
-          <button className="px-3 py-1 text-xs font-bold bg-[#007bff] text-white">1</button>
-          <button className="p-1 text-gray-400 hover:bg-gray-50"><ChevronRight size={14} /></button>
-          <button className="p-1 text-gray-400 hover:bg-gray-50"><ChevronsRight size={14} /></button>
-        </div>
-        
-        <div className="flex items-center space-x-2 text-[11px] text-gray-600">
-          <span>Page Size:</span>
-          <select className="border border-gray-300 rounded px-1.5 py-0.5 outline-none focus:border-blue-400 font-semibold">
-            <option>10</option>
-            <option>20</option>
-            <option>50</option>
-          </select>
-        </div>
       </div>
     </div>
   );

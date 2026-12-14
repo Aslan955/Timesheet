@@ -46,6 +46,7 @@ import {
   HRTicket 
 } from '../constants';
 
+import { PagedRows } from './erp/Paging';
 interface DashboardProps {
   onNavigate?: (item: string) => void;
 }
@@ -488,7 +489,7 @@ export const DashboardPage: React.FC<DashboardProps> = ({ onNavigate }) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredMyRequests.map((item) => (
+                      <PagedRows rows={filteredMyRequests} render={(item) => (
                         <tr key={item.id} className="h-11 hover:bg-slate-50/60 transition-colors">
                           <td className="px-3">
                             <span className={`px-2 py-0.5 text-[13px] font-medium rounded-md border ${MODULE_META[item.module].className}`}>{MODULE_META[item.module].label}</span>
@@ -499,7 +500,7 @@ export const DashboardPage: React.FC<DashboardProps> = ({ onNavigate }) => {
                             <StatusPill status={item.status} />
                           </td>
                         </tr>
-                      ))}
+                      )} />
                       {Array.from({ length: requestFillerCount }).map((_, i) => (
                         <tr key={`filler-${i}`} className="h-11">
                           <td className="px-3" colSpan={4}>
@@ -536,7 +537,7 @@ export const DashboardPage: React.FC<DashboardProps> = ({ onNavigate }) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {attendanceLogs.map((log, idx) => (
+                      <PagedRows rows={attendanceLogs} render={(log, idx) => (
                         <tr key={log.id} className="h-10 hover:bg-slate-50/60 transition-colors">
                           <td className="px-3 font-medium text-slate-400 font-mono">{idx + 1}</td>
                           <td className="px-3 font-medium text-slate-700 font-mono">{log.date}</td>
@@ -546,7 +547,7 @@ export const DashboardPage: React.FC<DashboardProps> = ({ onNavigate }) => {
                             <span className="px-2 py-0.5 bg-blue-50 text-blue-600 text-[13px] font-medium rounded-md border border-blue-100 whitespace-nowrap">{log.type}</span>
                           </td>
                         </tr>
-                      ))}
+                      )} />
                     </tbody>
                   </table>
                 </div>

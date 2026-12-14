@@ -2,8 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { 
   ChevronLeft, 
   ChevronRight, 
-  ChevronsLeft, 
-  ChevronsRight,
   Search,
   Filter,
   CheckCircle2,
@@ -37,6 +35,7 @@ import { MOCK_TIMESHEETS, TimesheetEntry } from '../constants';
 import { motion, AnimatePresence } from 'motion/react';
 import { PersonalTimesheetCalendar } from './PersonalTimesheetCalendar';
 
+import { PagedRows } from './erp/Paging';
 // ===== Period helpers (Weekly / Monthly filter) =====
 const PERIOD_YEAR = 2026;
 const TOTAL_WEEKS = 52;
@@ -804,7 +803,7 @@ export const TimesheetPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredTimesheets.map((item, idx) => {
+              <PagedRows rows={filteredTimesheets} render={(item, idx) => {
                 const isSelected = selectedIds.includes(item.id);
                 return (
                   <tr 
@@ -955,7 +954,7 @@ export const TimesheetPage: React.FC = () => {
 
                   </tr>
                 );
-              })}
+              }} />
 
               {filteredTimesheets.length === 0 && (
                 <tr>
@@ -966,26 +965,6 @@ export const TimesheetPage: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="p-3.5 px-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-          <div className="flex border border-slate-200 rounded-xl overflow-hidden divide-x divide-slate-200 bg-white">
-            <button className="p-1.5 text-slate-400 hover:bg-slate-50 cursor-pointer"><ChevronsLeft size={14} /></button>
-            <button className="p-1.5 text-slate-400 hover:bg-slate-50 cursor-pointer"><ChevronLeft size={14} /></button>
-            <button className="px-3 py-1.5 text-xs font-bold bg-blue-600 text-white">1</button>
-            <button className="p-1.5 text-slate-400 hover:bg-slate-50 cursor-pointer"><ChevronRight size={14} /></button>
-            <button className="p-1.5 text-slate-400 hover:bg-slate-50 cursor-pointer"><ChevronsRight size={14} /></button>
-          </div>
-          
-          <div className="flex items-center space-x-2">
-            <span>Hiển thị:</span>
-            <select className="border border-slate-200 rounded-xl px-2 py-1 outline-none font-bold bg-white cursor-pointer">
-              <option>30 dòng / trang</option>
-              <option>50 dòng / trang</option>
-              <option>100 dòng / trang</option>
-            </select>
-          </div>
         </div>
 
       </div>
@@ -1151,7 +1130,7 @@ export const TimesheetPage: React.FC = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-xs font-medium">
-                              {workLog.map((r, i) => (
+                              <PagedRows rows={workLog} render={(r, i) => (
                                 <tr key={i} className="hover:bg-slate-50">
                                   <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{r.date}</td>
                                   <td className="py-2.5 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">{r.issueKey}</td>
@@ -1159,7 +1138,7 @@ export const TimesheetPage: React.FC = () => {
                                   <td className="py-2.5 px-3 text-slate-500">{r.description}</td>
                                   <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800 whitespace-nowrap">{r.hours}</td>
                                 </tr>
-                              ))}
+                              )} />
                             </tbody>
                             <tfoot>
                               <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs font-black text-slate-700">
@@ -1188,7 +1167,7 @@ export const TimesheetPage: React.FC = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-xs font-medium">
-                              {attendance.map((r, i) => (
+                              <PagedRows rows={attendance} render={(r, i) => (
                                 <tr key={i} className="hover:bg-slate-50">
                                   <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{r.date}</td>
                                   <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">{r.workMode}</td>
@@ -1204,7 +1183,7 @@ export const TimesheetPage: React.FC = () => {
                                     }`}>{r.status}</span>
                                   </td>
                                 </tr>
-                              ))}
+                              )} />
                             </tbody>
                             <tfoot>
                               <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs font-black text-slate-700">

@@ -13,6 +13,7 @@ import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, FlaskConical, I
 import { BlockStatus, KHOIS, KHOI_NAME, Khoi, PayPeriod, PayRow, completeRow, impactOf, latestVersion, periodLabel, prevPeriodOf, rowsOf, sumRows, usePayroll } from '../payroll/PayrollContext';
 import { Btn, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const norm = (s: unknown) =>
   String(s ?? '')
@@ -367,7 +368,7 @@ export const PayrollImportModal: React.FC<{ period: PayPeriod; by: string; onClo
                         </tr>
                       </thead>
                       <tbody>
-                        {impacts.map((im) => {
+                        <PagedRows rows={impacts} render={(im) => {
                           const t = sumRows(parsed.rows.filter((r) => r.khoi === im.khoi));
                           return (
                             <tr key={im.khoi} className={erp.tr}>
@@ -383,7 +384,7 @@ export const PayrollImportModal: React.FC<{ period: PayPeriod; by: string; onClo
                               </td>
                             </tr>
                           );
-                        })}
+                        }} />
                       </tbody>
                       <tfoot>
                         {(() => {

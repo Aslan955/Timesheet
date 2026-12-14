@@ -51,12 +51,17 @@ import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp
 import { ChartPick, ReceivableCharts } from './ReceivableCharts';
 import { ReceivableCompare } from './ReceivableCompare';
 
+import { PagedRows } from './erp/Paging';
 const USER = 'Kế toán công nợ';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
 /** Cột ghim bên phải: viền + bóng bên trái để tách khỏi phần cuộn. */
 const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
-const fmtFx = (v: number, c: Currency) => (c === 'VND' || c === 'JPY' || c === 'KRW' ? fmt(v) : (v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+const fmtRate = (v: number) => (v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+/** Số tiền nguyên tệ: VND số nguyên; ngoại tệ tối đa 2 chữ số thập phân, không bắt buộc (vd 483.75, 17,387.5, 1,000). */
+const fmtFx = (v: number, c: Currency) => (c === 'VND' ? fmt(v) : (v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+/** Làm tròn số tiền nguyên tệ: VND tới đồng, ngoại tệ tới 2 chữ số thập phân. */
+const roundFx = (v: number, c: Currency) => (c === 'VND' ? Math.round(v) : Math.round(v * 100) / 100);
 const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '');
 /** Tên gọi công nợ: "hóa đơn 0000214" · dự thu / chưa có số HĐ ⇒ theo mã dự án + ngày. */
 const invName = (r: Pick<Receivable, 'invoiceNo' | 'forecast' | 'projectCode' | 'invoiceDate'>) =>
@@ -170,12 +175,14 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
   const rem = remainingOf(r);
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const fx2 = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  /** Số tiền nguyên tệ ngoại tệ: tối đa 2 chữ số thập phân. */
+  const fxA = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
   const isSameFx = (c: Currency) => c !== 'VND' && c === r.currency && r.rate > 0;
   const remFxOf = (c: Currency) => (isSameFx(c) ? r2(rem / r.rate) : 0);
   const init = (c: Currency) => {
     if (c === 'VND') return { fx: fmt(rem), rate: '1' };
     const ref = currencies.find((x) => x.code === c)?.refRate || (isSameFx(c) ? r.rate : 0);
-    return { fx: isSameFx(c) ? fx2(remFxOf(c)) : ref ? fx2(r2(rem / ref)) : '', rate: ref ? fx2(ref) : '' };
+    return { fx: isSameFx(c) ? fxA(remFxOf(c)) : ref ? fxA(r2(rem / ref)) : '', rate: ref ? fx2(ref) : '' };
   };
   const [date, setDate] = useState(todayIso());
   const [cur, setCur] = useState<Currency>(r.currency || 'VND');
@@ -203,7 +210,7 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
           : !isVnd && (rate == null || rate <= 0)
             ? 'Nhập tỷ giá ngày thu lớn hơn 0.'
             : same && fx > remFx + 0.005
-              ? `Số nguyên tệ thu không được vượt số nguyên tệ còn phải TT (${fx2(remFx)} ${cur}).`
+              ? `Số nguyên tệ thu không được vượt số nguyên tệ còn phải TT (${fxA(remFx)} ${cur}).`
               : credit! > rem
                 ? `Số tiền quy đổi không được vượt số còn phải TT (${fmt(rem)} VNĐ).`
                 : '';
@@ -217,7 +224,7 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
     if (err) return flash(err, 'error');
     collect(r.id, { date, amount: vnd!, currency: cur, amountFx: isVnd ? undefined : fx!, rate: isVnd ? undefined : rate!, fxDiff: fxDiff || undefined, note: note.trim() || undefined }, USER);
     const after = rem - credit!;
-    flash(`${after === 0 ? `Đã thu đủ ${invName(r)}` : `Đã thu ${isVnd ? '' : `${fx2(fx!)} ${cur} = `}${fmt(vnd!)} VNĐ — còn phải TT ${fmt(after)} VNĐ`} · đã ghi 1 dòng Dòng tiền thu vào Báo cáo hiệu quả dự án`);
+    flash(`${after === 0 ? `Đã thu đủ ${invName(r)}` : `Đã thu ${isVnd ? '' : `${fxA(fx!)} ${cur} = `}${fmt(vnd!)} VNĐ — còn phải TT ${fmt(after)} VNĐ`} · đã ghi 1 dòng Dòng tiền thu vào Báo cáo hiệu quả dự án`);
     onClose();
   };
   return (
@@ -253,13 +260,13 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
         </FormRow>
       ) : (
         <>
-          <FormRow label="Số tiền nguyên tệ" required hint={same ? `Còn phải TT ${fx2(remFx)} ${cur}` : undefined}>
-            <AddonInput value={fxS} onChange={setFxS} onBlur={() => fx != null && setFxS(fx2(fx))} unit={cur} testid="collect-fx" />
+          <FormRow label="Số tiền nguyên tệ" required hint={same ? `Còn phải TT ${fxA(remFx)} ${cur}` : undefined}>
+            <AddonInput value={fxS} onChange={setFxS} onBlur={() => fx != null && setFxS(isVnd ? fmt(fx) : fxA(fx))} unit={cur} testid="collect-fx" />
           </FormRow>
           <FormRow label="Tỷ giá ngày thu" required hint={same ? `Tỷ giá trên hóa đơn: ${fx2(r.rate)}` : undefined}>
             <AddonInput value={rateS} onChange={setRateS} onBlur={() => rate != null && setRateS(fx2(rate))} unit={`VNĐ / ${cur}`} testid="collect-rate" placeholder="VD: 26,100" />
           </FormRow>
-          <FormRow label="Số tiền quy đổi" hint={fx != null && rate != null ? `= ${fx2(fx)} ${cur} × ${fx2(rate)}` : 'Tự tính = Số tiền nguyên tệ × Tỷ giá ngày thu'}>
+          <FormRow label="Số tiền quy đổi" hint={fx != null && rate != null ? `= ${fxA(fx)} ${cur} × ${fx2(rate)}` : 'Tự tính = Số tiền nguyên tệ × Tỷ giá ngày thu'}>
             <AddonInput value={vnd != null ? fmt(vnd) : ''} unit="VNĐ" testid="collect-amount" readOnly />
           </FormRow>
         </>
@@ -433,8 +440,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const open = (r: Receivable) => remainingOf(r) > 0;
   /** Quá hạn theo hạn gốc: còn phải thu và "Hạn TT theo quy định" đã qua — đã đổi hạn thì lấy hạn mới nhất. */
   const isOrigOverdue = (r: Receivable) => open(r) && !!r.dueDate && r.dueDate < today;
-  /** Đến hạn trong vòng 7 ngày: còn phải thu, hạn đang áp dụng từ hôm nay đến hôm nay + 7. */
-  const isDueWeek = (r: Receivable) => open(r) && r.dueDate >= today && r.dueDate <= addDays(today, 7);
+  /** Đến hạn trong vòng 7 ngày: còn phải thu, hạn đang áp dụng từ hôm nay đến hôm nay + 6 (đủ 7 ngày, gồm hôm nay). */
+  const isDueWeek = (r: Receivable) => open(r) && r.dueDate >= today && r.dueDate <= addDays(today, 6);
   const isDueToday = (r: Receivable) => open(r) && r.dueDate === today;
   const [dlg, setDlg] = useState<Dlg>(null);
   /** Lọc chuyển từ tab Biểu đồ (kích đúp vào biểu đồ): chỉ hiện đúng các công nợ của cột / miếng đã chọn. */
@@ -628,7 +635,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               valueText={fmt(remSum(dueWeek))}
               tone={dueWeek.length ? 'bad' : 'good'}
               badge={`${dueWeek.length} khoản`}
-              sub={dueWeek.length ? `Hạn TT từ ${dmy(today).slice(0, 5)} đến ${dmy(addDays(today, 7)).slice(0, 5)}` : 'Không có công nợ đến hạn trong 7 ngày'}
+              sub={dueWeek.length ? `Hạn TT từ ${dmy(today).slice(0, 5)} đến ${dmy(addDays(today, 6)).slice(0, 5)}` : 'Không có công nợ đến hạn trong 7 ngày'}
               onClick={() => setKpi((v) => (v === 'week' ? '' : 'week'))}
               active={kpi === 'week'}
             />
@@ -749,7 +756,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => {
+                  <PagedRows rows={rows} render={(r) => {
                     const rem = remainingOf(r);
                     const l = lateInfo(r);
                     return (
@@ -765,7 +772,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                         <td className={`${erp.td} text-center font-mono whitespace-nowrap`}>{r.invoiceNo || (r.forecast ? <Tag cls="bg-sky-50 text-sky-800 border-sky-300">Dự thu</Tag> : <Tag cls="bg-amber-50 text-amber-800 border-amber-300">Chưa có số HĐ</Tag>)}</td>
                         <td className={`${erp.td} text-center`}>{r.currency}</td>
                         <td className={`${erp.td} ${erp.num}`}>{fmtFx(r.amountFx, r.currency)}</td>
-                        <td className={`${erp.td} ${erp.num}`}>{fmt(r.rate)}</td>
+                        <td className={`${erp.td} ${erp.num}`}>{fmtRate(r.rate)}</td>
                         <td className={`${erp.td} ${erp.num}`}>{fmt(revenueOf(r))}</td>
                         <td className={`${erp.td} text-center whitespace-nowrap`}>{vatLabel(r.vat)}</td>
                         <td className={`${erp.td} ${erp.num}`}>{fmt(taxOf(r))}</td>
@@ -805,7 +812,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                   {!rows.length && (
                     <tr>
                       <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
@@ -894,13 +901,13 @@ const CurrencyModal: React.FC<{ onClose: () => void; onAdded: (c: CurrencyDef) =
         <div className="max-h-[150px] overflow-auto border border-slate-200 rounded-[3px]">
           <table className={erp.table}>
             <tbody>
-              {currencies.map((x) => (
+              <PagedRows rows={currencies} render={(x) => (
                 <tr key={x.code} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 border-t-0 font-mono font-semibold w-16`}>{x.code}</td>
                   <td className={`${erp.td} border-t-0`}>{x.name}</td>
                   <td className={`${erp.td} border-t-0 border-r-0 ${erp.num} text-slate-500`}>{x.refRate ? fmt(x.refRate) : '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>
@@ -920,7 +927,7 @@ const addDays = (d: string, n: number) => {
 };
 const toDraft = (r?: Receivable): FormDraft =>
   r
-    ? { projectCode: r.projectCode, content: r.content, invoiceDate: r.invoiceDate, invoiceNo: r.invoiceNo, forecast: !!r.forecast, currency: r.currency, amountFx: fmtFx(r.amountFx, r.currency), rate: fmt(r.rate), vat: r.vat, dueDate: r.dueDate, note: r.note || '' }
+    ? { projectCode: r.projectCode, content: r.content, invoiceDate: r.invoiceDate, invoiceNo: r.invoiceNo, forecast: !!r.forecast, currency: r.currency, amountFx: fmtFx(r.amountFx, r.currency), rate: fmtRate(r.rate), vat: r.vat, dueDate: r.dueDate, note: r.note || '' }
     : { projectCode: '', content: '', invoiceDate: todayIso(), invoiceNo: '', forecast: false, currency: 'VND', amountFx: '', rate: '1', vat: '10', dueDate: addDays(todayIso(), 30), note: '' };
 
 const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
@@ -944,19 +951,26 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   /** Chọn loại tiền: VND ⇒ tỷ giá 1; loại khác ⇒ điền sẵn tỷ giá tham khảo của danh mục (sửa được). */
   const pickCurrency = (code: string) => {
     const def = currencies.find((c) => c.code === code);
-    set({ currency: code, rate: code === 'VND' ? '1' : def?.refRate ? fmt(def.refRate) : '' });
+    set({ currency: code, rate: code === 'VND' ? '1' : def?.refRate ? fmtRate(def.refRate) : '' });
   };
   const amountFx = parseNum(f.amountFx);
   const rate = f.currency === 'VND' ? 1 : parseNum(f.rate);
   // Doanh thu = nguyên tệ × tỷ giá; Tiền thuế = Doanh thu × thuế suất; Tổng cộng = Doanh thu + Tiền thuế.
-  const calc = { amountFx: amountFx ?? 0, rate: rate ?? 0, vat: f.vat };
+  const calc = { amountFx: amountFx == null ? 0 : roundFx(amountFx, f.currency), rate: rate ?? 0, vat: f.vat };
   const revenue = revenueOf(calc);
   const tax = taxOf(calc);
   const vnd = totalOf(calc);
   const paid = r ? paidOf(r) : 0;
   const errs: Partial<Record<keyof FormDraft, string>> = {
     // Mã dự án không bắt buộc: để trống ⇒ công nợ không gắn dự án, không đồng bộ sang Báo cáo hiệu quả dự án
-    projectCode: f.projectCode.trim() && !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án (để trống nếu công nợ không thuộc dự án nào).' : '',
+    // Công nợ đã có lần thu thì không được bỏ Mã dự án (Thu thực tế của dự án ở báo cáo sẽ giảm)
+    projectCode: f.projectCode.trim()
+      ? !proj
+        ? 'Không tìm thấy mã dự án trong Danh sách dự án (để trống nếu công nợ không thuộc dự án nào).'
+        : ''
+      : r && r.projectCode && r.payments.length
+        ? 'Công nợ đã có lần thu — không bỏ được Mã dự án. Muốn bỏ thì huỷ các lần thu trước.'
+        : '',
     content: !f.content.trim() ? 'Nhập nội dung.' : '',
     invoiceDate: !f.invoiceDate ? 'Nhập ngày hóa đơn.' : '',
     invoiceNo: f.forecast ? '' : !f.invoiceNo.trim() ? 'Nhập số hóa đơn (hoặc tích Dự thu nếu chưa xuất hóa đơn).' : items.some((x) => x.id !== id && x.invoiceNo.trim().toLowerCase() === f.invoiceNo.trim().toLowerCase()) ? 'Số hóa đơn đã có trong danh sách công nợ.' : '',
@@ -982,7 +996,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       invoiceNo: f.forecast ? '' : f.invoiceNo.trim(),
       forecast: f.forecast || undefined,
       currency: f.currency,
-      amountFx: amountFx!,
+      amountFx: roundFx(amountFx!, f.currency),
       rate: rate!,
       vat: f.vat,
       // Hạn thanh toán của công nợ đã có chỉ đổi qua "Điều chỉnh lịch thanh toán" (có lý do).
@@ -1211,7 +1225,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               value={f.currency === 'VND' ? '1' : f.rate}
               disabled={ro || f.currency === 'VND'}
               onChange={(e) => set({ rate: e.target.value })}
-              onBlur={() => rate != null && f.currency !== 'VND' && set({ rate: fmt(rate) })}
+              onBlur={() => rate != null && f.currency !== 'VND' && set({ rate: fmtRate(rate) })}
               className={inp('rate', 'text-right tabular-nums')}
               data-testid="f-rate"
             />
@@ -1257,9 +1271,9 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </tr>
               </thead>
               <tbody>
-                {[...r.payments]
+                <PagedRows rows={[...r.payments]
                   .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))
-                  .map((p, i, arr) => {
+                  } render={(p, i, arr) => {
                     const cum = arr.slice(0, i + 1).reduce((s, x) => s + creditOf(x), 0);
                     const pc = p.currency || 'VND';
                     return (
@@ -1277,7 +1291,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                         <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{p.by}</td>
                       </tr>
                     );
-                  })}
+                  }} />
                 {!r.payments.length && (
                   <tr>
                     <td colSpan={11} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -1301,7 +1315,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                   </tr>
                 </thead>
                 <tbody>
-                  {[...r.history].reverse().map((h, i) => (
+                  <PagedRows rows={[...r.history].reverse()} render={(h, i) => (
                     <tr key={i} className={erp.tr}>
                       <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{dt(h.at)}</td>
                       <td className={`${erp.td} whitespace-nowrap`}>{h.by}</td>
@@ -1309,7 +1323,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                       <td className={erp.td}>{h.detail}</td>
                       <td className={`${erp.td} border-r-0 italic text-slate-600`}>{h.reason || ''}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>

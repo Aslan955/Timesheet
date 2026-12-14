@@ -22,6 +22,7 @@ import { GRID_METRICS, GridMetric, fmtNum, metricValue, parseAmount, setCell, su
 import { norm, parseMonth } from './BizMonthlyImportModal';
 import { Btn, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const fmtMonth = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
 const colName = (c: number) => XLSX.utils.encode_col(c);
 
@@ -366,7 +367,7 @@ export const BlockPlanImportModal: React.FC<{
                         </tr>
                       </thead>
                       <tbody>
-                        {preview.map(({ p, changed, before, after }) => (
+                        <PagedRows rows={preview} render={({ p, changed, before, after }) => (
                           <tr key={p.id} className={erp.tr}>
                             <td className={erp.td}>
                               <p className="font-semibold text-slate-800 truncate max-w-[220px]" title={p.name}>
@@ -381,7 +382,7 @@ export const BlockPlanImportModal: React.FC<{
                             ))}
                             <td className={`${erp.td} ${erp.num} font-semibold`}>{changed || <span className="text-slate-400">0</span>}</td>
                           </tr>
-                        ))}
+                        )} />
                       </tbody>
                     </table>
                     <p className="mt-1.5 text-[11.5px] text-slate-500">Số đậm = sau khi import, số gạch ngang bên dưới = đang nhập. Dự án không có trong file giữ nguyên.</p>

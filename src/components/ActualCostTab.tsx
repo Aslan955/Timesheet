@@ -14,6 +14,7 @@ import { BizProject, latestActualMonth, monthsBetween } from '../business/Busine
 import { Khoi, PayRow, latestVersion, usePayroll } from '../payroll/PayrollContext';
 import { KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const STD_HOURS = 176;
 const ALL = 'all';
 const fmt = (n: number) => Math.round(n || 0).toLocaleString('en-US');
@@ -164,7 +165,7 @@ export const ActualCostTab: React.FC<{ project: BizProject }> = ({ project: p })
               </tr>
             </thead>
             <tbody>
-              {members.map((m, i) => (
+              <PagedRows rows={members} render={(m, i) => (
                 <tr key={m.row.code} className={erp.tr}>
                   <td className={`${erp.td} text-center text-slate-500 border-l-0`}>{i + 1}</td>
                   <td className={`${erp.td} font-mono text-[#1f5fa8]`}>{m.row.code}</td>
@@ -178,7 +179,7 @@ export const ActualCostTab: React.FC<{ project: BizProject }> = ({ project: p })
                   <td className={`${erp.td} ${erp.num}`}>{m.hours}</td>
                   <td className={`${erp.td} ${erp.num} font-semibold text-rose-700 border-r-0`}>{fmt(m.cost)}</td>
                 </tr>
-              ))}
+              )} />
               {!members.length && (
                 <tr>
                   <td colSpan={isAll ? 9 : 8} className="px-3 py-8 text-center text-slate-400 italic">

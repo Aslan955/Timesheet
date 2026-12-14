@@ -12,6 +12,7 @@ import { usePmo } from '../../pmo/PmoContext';
 import { ErpPage, ErpTitleBar, Panel, erp } from '../erp/Erp';
 import { HealthBadge, PhaseStrip, RoleSelect, TypeTag } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 const FilterCell: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className="flex items-center gap-1.5 min-w-0">
     <span className="text-[12px] text-slate-600 whitespace-nowrap">{label}</span>
@@ -278,7 +279,7 @@ export const PmoPortfolioPage: React.FC<{ scope: 'khoi' | 'tct'; onNavigate?: (i
               </tr>
             </thead>
             <tbody>
-              {rows.map((p) => {
+              <PagedRows rows={rows} render={(p) => {
                 const e = pct(p.ecv, p.contractValue);
                 const d = e - pct(p.ecvPlan, p.contractValue);
                 const m = marginOf(p);
@@ -311,7 +312,7 @@ export const PmoPortfolioPage: React.FC<{ scope: 'khoi' | 'tct'; onNavigate?: (i
                     <td className={`${erp.td} border-r-0 text-center tabular-nums whitespace-nowrap`}>{dmy('2026-10-09')} {p.lastSync}</td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={12} className="px-3 py-8 text-center text-slate-400 italic">

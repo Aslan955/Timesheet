@@ -50,6 +50,7 @@ import { useMgmtMm } from '../business/mgmtHours';
 import { MgmtPermissionTab } from './MgmtPermissionTab';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Segmented, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'CP quản lý phân bổ từ tập đoàn'];
 const ALL = 'Tất cả';
 const dmy = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
@@ -655,7 +656,7 @@ const WorklogModal: React.FC<{ p: BizProject; month: string; src: MmSource; onCl
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              <PagedRows rows={rows} render={(r) => (
                 <tr key={`${r.empId}|${r.code}`} className={erp.tr}>
                   <td className={td}>
                     {r.empName} <span className="text-slate-400 text-[11px]">({r.empId})</span>
@@ -675,7 +676,7 @@ const WorklogModal: React.FC<{ p: BizProject; month: string; src: MmSource; onCl
                   </td>
                   <td className={`${num} font-semibold`}>{ratioText(r.ratio)}</td>
                 </tr>
-              ))}
+              )} />
               {!rows.length && (
                 <tr>
                   <td colSpan={7} className={`${erp.td} text-center text-slate-400 py-6`}>
@@ -783,7 +784,7 @@ const VersionModal: React.FC<{ month: string; role: MgmtRole; src: MmSource; pro
               </tr>
             </thead>
             <tbody>
-              {[...vers].reverse().map((v) => {
+              <PagedRows rows={[...vers].reverse()} render={(v) => {
                 const mm = sumOf((p) => verMm(v, p));
                 const cp = ps.reduce((a, p) => a + Math.round(verMm(v, p) * v.rate), 0);
                 const cur = v === last;
@@ -800,7 +801,7 @@ const VersionModal: React.FC<{ month: string; role: MgmtRole; src: MmSource; pro
                     <td className={`${erp.td} max-w-[280px]`}>{v.reason || (v.no === 1 ? 'Chốt lần đầu' : '')}</td>
                   </tr>
                 );
-              })}
+              }} />
               <tr className="bg-sky-50 italic text-slate-600" data-testid="ver-live">
                 <td className={td}>Số giờ hiện tại</td>
                 <td className={td}>chưa chốt — tạm tính</td>
@@ -843,7 +844,7 @@ const VersionModal: React.FC<{ month: string; role: MgmtRole; src: MmSource; pro
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => {
+                <PagedRows rows={shown} render={(r) => {
                   const d = last ? roundMm(r.live - r.vs[r.vs.length - 1]) : 0;
                   return (
                     <tr key={r.p.id} className={erp.tr}>
@@ -859,7 +860,7 @@ const VersionModal: React.FC<{ month: string; role: MgmtRole; src: MmSource; pro
                       {last && <td className={`${num} border-r-0 ${d ? 'text-amber-700 font-semibold' : 'text-slate-300'}`}>{d ? (d > 0 ? `+${mmText(d)}` : `−${mmText(-d)}`) : '0'}</td>}
                     </tr>
                   );
-                })}
+                }} />
                 {!shown.length && (
                   <tr>
                     <td colSpan={vers.length + 3} className={`${erp.td} border-x-0 text-center text-slate-400 py-5`}>
@@ -1257,14 +1258,14 @@ const RateTab: React.FC<{ role: MgmtRole; year: number; setYear: (y: number) => 
             </tr>
           </thead>
           <tbody>
-            {yearLogs.slice(0, 30).map((l, i) => (
+            <PagedRows rows={yearLogs} render={(l, i) => (
               <tr key={i} className={erp.tr}>
                 <td className={`${td} border-l-0 text-slate-600`}>{dmyhm(l.at)}</td>
                 <td className={td}>{l.by}</td>
                 <td className={`${td} font-semibold`}>{l.action}</td>
                 <td className={`${erp.td} border-r-0 text-slate-700`}>{l.detail}</td>
               </tr>
-            ))}
+            )} />
             {!yearLogs.length && (
               <tr>
                 <td colSpan={4} className={`${erp.td} border-x-0 text-center text-slate-400 py-6`}>

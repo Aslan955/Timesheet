@@ -14,6 +14,7 @@ import {
 } from './ticketStore';
 import { MailBody, Modal, NewTicketForm, PriorityTag, SlaCell, StatusTag, TicketDetail, TicketTable, Toast, UserSwitch, pageFor, useDetail, useFlash } from './ticketUi';
 
+import { PagedRows } from '../erp/Paging';
 const byDue = (a: Ticket, b: Ticket) => a.dueResolve - b.dueResolve;
 const byNew = (a: Ticket, b: Ticket) => b.createdAt - a.createdAt;
 const weekStart = () => {
@@ -883,7 +884,7 @@ const CatConfig: React.FC<{ flash: (m: string) => void }> = ({ flash }) => {
             </tr>
           </thead>
           <tbody>
-            {rows.map((c) => (
+            <PagedRows rows={rows} render={(c) => (
               <tr key={c.id} className={erp.tr}>
                 <td className={`${erp.td} border-l-0`}>{deptById(c.deptId)?.code}</td>
                 <td className={erp.td}>{c.group}</td>
@@ -909,7 +910,7 @@ const CatConfig: React.FC<{ flash: (m: string) => void }> = ({ flash }) => {
                   </button>
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </Panel>
@@ -1014,7 +1015,7 @@ const SlaConfig: React.FC<{ flash: (m: string) => void }> = ({ flash }) => {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
+            <PagedRows rows={rows} render={(r, i) => (
               <tr key={r.priority} className={erp.tr}>
                 <td className={`${erp.td} border-l-0`}>
                   <PriorityTag p={r.priority} />
@@ -1025,7 +1026,7 @@ const SlaConfig: React.FC<{ flash: (m: string) => void }> = ({ flash }) => {
                   </td>
                 ))}
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
         {err && <p className="text-[12px] text-rose-600 px-3 py-2">{err}</p>}

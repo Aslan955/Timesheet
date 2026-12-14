@@ -18,6 +18,7 @@ import {
   type Ticket, type TkFile, type TkMail, type TkPriority,
 } from './ticketStore';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Nhãn
 // ==========================================================================
@@ -174,7 +175,7 @@ export const TicketTable: React.FC<{
             </tr>
           </thead>
           <tbody>
-            {colF.rows.map((t) => {
+            <PagedRows rows={colF.rows} render={(t) => {
               const hidden = !canSeeContent(t, user);
               return (
                 <tr key={t.id} className={`${erp.tr} cursor-pointer`} onClick={() => onOpen(t.id)} data-testid="tk-row">
@@ -211,7 +212,7 @@ export const TicketTable: React.FC<{
                   )}
                 </tr>
               );
-            })}
+            }} />
             {!colF.rows.length && (
               <tr>
                 <td colSpan={cols.length + (extra ? 1 : 0)} className="text-center text-slate-500 py-8">

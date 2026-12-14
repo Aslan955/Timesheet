@@ -13,6 +13,7 @@ import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { Receivable, VatRate, revenueOf, taxOf, todayIso, totalOf, useReceivables, vatLabel } from '../business/ReceivableContext';
 import { Btn, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const BY = 'Kế toán công nợ';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
 const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '');
@@ -64,14 +65,23 @@ const parseDate = (v: unknown): string | null => {
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   return null;
 };
-/** Số: số Excel / "1,234,567.5" / "1.234.567" ⇒ number; rỗng ⇒ undefined; sai ⇒ NaN. */
+/**
+ * Số: ô số Excel ⇒ giữ nguyên (kể cả số lẻ 483.75); ô chữ ⇒ nhận cả 2 kiểu viết:
+ *  - kiểu Mỹ "1,234,567.50" / "3,195.65" / "483.75";
+ *  - kiểu Việt Nam "1.234.567,50" / "4.333,33" / "483,75" (dấu phẩy là phần thập phân);
+ *  - có cả "." và "," ⇒ dấu đứng sau cùng là dấu thập phân; chỉ có nhóm 3 chữ số ("1,234,567" / "1.234.567") ⇒ dấu phân cách hàng nghìn.
+ * Bỏ khoảng trắng và đơn vị tiền ở cuối (VND, VNĐ, đ, USD…). Rỗng ⇒ undefined; sai ⇒ NaN.
+ */
 const parseNumber = (v: unknown): number | undefined => {
   if (v == null || v === '') return undefined;
   if (typeof v === 'number') return v;
-  let t = String(v).trim().replace(/\s/g, '').replace(/(VND|VNĐ|đ)$/i, '');
+  let t = String(v).trim().replace(/\s/g, '').replace(/(VNĐ|đ|[A-Za-z]{3})$/i, '');
   if (!t) return undefined;
-  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); // kiểu Việt Nam 1.234.567,5
-  else t = t.replace(/,/g, '');
+  const dot = t.lastIndexOf('.');
+  const comma = t.lastIndexOf(',');
+  if (dot >= 0 && comma >= 0) t = comma > dot ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if (comma >= 0) t = /^-?\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, '') : (t.match(/,/g) || []).length === 1 ? t.replace(',', '.') : 'x';
+  else if (dot >= 0 && /^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); // "1.234.567" / "300.000" kiểu Việt Nam
   const n = Number(t);
   return Number.isFinite(n) ? n : NaN;
 };
@@ -106,7 +116,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
       ['HƯỚNG DẪN IMPORT DỮ LIỆU CŨ — CÔNG NỢ PHẢI THU'],
       [''],
       ['1. Mỗi dòng là 1 hóa đơn phải thu. Thứ tự cột tuỳ ý — hệ thống đọc theo TÊN cột ở dòng tiêu đề (dòng có "Mã dự án" và "Số hóa đơn").'],
-      ['2. Bắt buộc: Mã dự án (có trong Danh sách dự án), Nội dung, Ngày hóa đơn, Số hóa đơn (không trùng), Số tiền nguyên tệ (> 0), Hạn thanh toán theo quy định (không trước ngày hóa đơn).'],
+      ['2. Bắt buộc: Nội dung, Ngày hóa đơn, Số hóa đơn (không trùng), Số tiền nguyên tệ (> 0), Hạn thanh toán theo quy định (không trước ngày hóa đơn). Mã dự án không bắt buộc — có nhập thì phải có trong Danh sách dự án; để trống ⇒ công nợ không gắn dự án, không đồng bộ sang Báo cáo hiệu quả dự án.'],
       ['3. Loại tiền: mã trong danh mục (VND, USD, EUR, JPY, SGD… hoặc loại đã thêm bằng nút +); trống ⇒ VND. Tỷ giá: VND = 1; ngoại tệ trống ⇒ lấy tỷ giá tham khảo của danh mục.'],
       ['4. Thuế: Không chịu thuế / 0% / 8% / 10%; trống ⇒ coi như Không chịu thuế (Tổng cộng = Doanh thu).'],
       ['5. Đã TT (VNĐ, gồm thuế): số đã thu đến nay, không vượt Tổng cộng. Thu đủ ⇒ bắt buộc Ngày thanh toán thực tế (để tính số ngày chậm). Thu một phần không có ngày ⇒ ghi nhận ngày import.'],
@@ -150,7 +160,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
       }
       if (!found) throw new Error('Không thấy dòng tiêu đề có "Mã dự án" và "Số hóa đơn". Hãy dùng file mẫu.');
       const { aoa, hr, map } = found;
-      const missing = (['code', 'content', 'invoiceDate', 'invoiceNo', 'amountFx', 'due'] as Key[]).filter((k) => map[k] === undefined);
+      const missing = (['content', 'invoiceDate', 'invoiceNo', 'amountFx', 'due'] as Key[]).filter((k) => map[k] === undefined);
       if (missing.length) {
         const label: Record<string, string> = { code: 'Mã dự án', content: 'Nội dung', invoiceDate: 'Ngày hóa đơn', invoiceNo: 'Số hóa đơn', amountFx: 'Số tiền nguyên tệ', due: 'Hạn thanh toán theo quy định' };
         throw new Error(`File thiếu cột bắt buộc: ${missing.map((k) => label[k]).join(', ')}.`);
@@ -169,7 +179,8 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
         const errors: string[] = [];
         const warnings: string[] = [];
         const p = projects.find((x) => x.masterCode === code);
-        if (!code) errors.push('Thiếu Mã dự án');
+        // Mã dự án không bắt buộc (D-22 g): trống ⇒ công nợ không gắn dự án, không đồng bộ sang Báo cáo hiệu quả dự án
+        if (!code) warnings.push('Không có Mã dự án — công nợ không gắn dự án, không đồng bộ sang Báo cáo hiệu quả dự án');
         else if (!p) errors.push(`Mã dự án ${code} không có trong Danh sách dự án`);
         const div = str(r, 'division');
         if (p && div && norm(div) !== norm(p.division)) warnings.push(`Khối trong file (${div}) khác khối của dự án — lấy ${p.division}`);
@@ -188,7 +199,10 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
         }
         const cur = currencies.find((c) => c.code === currency);
         if (!cur) errors.push(`Loại tiền ${currency} chưa có trong danh mục (thêm bằng nút + ở màn Tạo công nợ)`);
-        const amountFx = parseNumber(get(r, 'amountFx'));
+        const amountFxRaw = parseNumber(get(r, 'amountFx'));
+        // Số tiền nguyên tệ: ngoại tệ lấy 2 chữ số thập phân, VND lấy tới đồng
+        const amountFx = amountFxRaw === undefined || Number.isNaN(amountFxRaw) ? amountFxRaw : currency === 'VND' ? Math.round(amountFxRaw) : Math.round(amountFxRaw * 100) / 100;
+        if (amountFx !== undefined && !Number.isNaN(amountFx) && amountFx !== amountFxRaw) warnings.push(`Số tiền nguyên tệ ${amountFxRaw} được làm tròn thành ${amountFx} (${currency === 'VND' ? 'VND tới đồng' : '2 chữ số thập phân'})`);
         if (amountFx === undefined || Number.isNaN(amountFx) || amountFx <= 0) errors.push('Số tiền nguyên tệ phải là số lớn hơn 0');
         let rate = parseNumber(get(r, 'rate'));
         if (currency === 'VND') {
@@ -211,7 +225,9 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
         else if (invoiceDate && due < invoiceDate) errors.push('Hạn thanh toán trước ngày hóa đơn');
         const base = { amountFx: amountFx || 0, rate: rate || 0, vat: (vat || 'KCT') as VatRate };
         const total = totalOf(base);
-        const paid = parseNumber(get(r, 'paid'));
+        // Đã TT là tiền VNĐ ⇒ làm tròn tới đồng; lệch Tổng cộng ±1 đồng do làm tròn (số nguyên tệ / tỷ giá có lẻ) ⇒ coi như thu đủ
+        const paidRaw = parseNumber(get(r, 'paid'));
+        const paid = paidRaw === undefined || Number.isNaN(paidRaw) ? paidRaw : Math.abs(Math.round(paidRaw) - total) <= 1 && total ? total : Math.round(paidRaw);
         const paidDate = parseDate(get(r, 'paidDate'));
         if (paid !== undefined && (Number.isNaN(paid) || paid < 0)) errors.push('Đã TT phải là số ≥ 0');
         else if (paid && total && paid > total) errors.push(`Đã TT (${fmt(paid)}) lớn hơn Tổng cộng (${fmt(total)})`);
@@ -224,15 +240,15 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
         if (paid && !full && paidDate) warnings.push('Chưa thu đủ — Ngày thanh toán thực tế dùng làm ngày của số Đã TT');
         if (!paid && paidDate) warnings.push('Có Ngày thanh toán thực tế nhưng Đã TT = 0 — bỏ qua ngày này');
         const row: ImportRow = { line: i + 1, errors, warnings, code, invoiceNo };
-        if (!errors.length && p) {
+        if (!errors.length) {
           const at = new Date().toISOString();
           const payDate = paidDate || today;
           row.rec = {
             id: `CN-I${Date.now()}-${i}`,
             imported: true,
-            division: p.division,
-            projectCode: p.masterCode,
-            projectName: p.name,
+            division: p?.division || '',
+            projectCode: p?.masterCode || '',
+            projectName: p?.name || '',
             content,
             invoiceDate: invoiceDate!,
             invoiceNo,
@@ -353,7 +369,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((r) => {
+                    <PagedRows rows={rows} render={(r) => {
                       const x = r.rec;
                       return (
                         <tr key={r.line} className={`${erp.tr} ${!x ? '!bg-rose-50/70' : r.warnings.length ? '!bg-amber-50/50' : ''}`}>
@@ -377,8 +393,8 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
                           <td className={`${erp.td} font-mono whitespace-nowrap`}>{r.invoiceNo}</td>
                           <td className={`${erp.td} text-center`}>{x ? dmy(x.invoiceDate) : ''}</td>
                           <td className={`${erp.td} text-center`}>{x?.currency || ''}</td>
-                          <td className={`${erp.td} ${erp.num}`}>{x ? x.amountFx.toLocaleString('en-US', { maximumFractionDigits: 2 }) : ''}</td>
-                          <td className={`${erp.td} ${erp.num}`}>{x ? fmt(x.rate) : ''}</td>
+                          <td className={`${erp.td} ${erp.num}`}>{x ? (x.currency === 'VND' ? Math.round(x.amountFx).toLocaleString('en-US') : x.amountFx.toLocaleString('en-US', { maximumFractionDigits: 2 })) : ''}</td>
+                          <td className={`${erp.td} ${erp.num}`}>{x ? x.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) : ''}</td>
                           <td className={`${erp.td} ${erp.num}`}>{x ? fmt(revenueOf(x)) : ''}</td>
                           <td className={`${erp.td} text-center whitespace-nowrap`}>{x ? `${vatLabel(x.vat)}${taxOf(x) ? ` · ${fmt(taxOf(x))}` : ''}` : ''}</td>
                           <td className={`${erp.td} ${erp.num} font-semibold`}>{x ? fmt(totalOf(x)) : ''}</td>
@@ -386,7 +402,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
                           <td className={`${erp.td} border-r-0 text-center whitespace-nowrap`}>{x ? dmy(x.dueDate) : ''}</td>
                         </tr>
                       );
-                    })}
+                    }} />
                   </tbody>
                 </table>
               </div>

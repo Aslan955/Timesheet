@@ -28,6 +28,7 @@ import { RcHcnsFields } from '../recruitment/RcHcnsForm';
 import type { RcCandidate, RcRequest } from '../../recruitment/rc/rcData';
 import { conditionText, templatesFor, timingText } from '../../onboarding/onbMailTemplates';
 
+import { PagedRows } from '../erp/Paging';
 type Nav = (menuTitle: string) => void;
 type Toast = (m: string) => void;
 type Role = 'hcns' | 'it' | 'marcom';
@@ -325,7 +326,7 @@ const HcnsList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toas
                   </td>
                 </tr>
               )}
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const pending = r.status === 'Chờ HCNS duyệt';
                 const missing = missingForApprove(r);
                 const on = selected.includes(r.id);
@@ -395,7 +396,7 @@ const HcnsList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toas
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -461,7 +462,7 @@ const ItList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toast:
                 </tr>
               </thead>
               <tbody>
-                {cancels.map((r) => {
+                <PagedRows rows={cancels} render={(r) => {
                   const c = r.itCancel!;
                   return (
                     <tr key={r.id} className={erp.tr} data-testid={`it-cancel-row-${r.id}`}>
@@ -491,7 +492,7 @@ const ItList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toast:
                       </td>
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           </div>
@@ -543,7 +544,7 @@ const ItList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toast:
                   </td>
                 </tr>
               )}
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const t = taskOf(r, 'itAccount');
                 const req = t.itReq;
                 return (
@@ -579,7 +580,7 @@ const ItList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; toast:
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -630,7 +631,7 @@ const MarcomList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; to
                   </td>
                 </tr>
               )}
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const t = taskOf(r, 'marcom');
                 return (
                   <tr key={r.id} className={erp.tr}>
@@ -662,7 +663,7 @@ const MarcomList: React.FC<{ rows: OnbRecord[]; onOpen: (id: string) => void; to
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -888,7 +889,7 @@ const DetailView: React.FC<{ id: string; onBack: () => void; toast: Toast; onNav
                 </tr>
               </thead>
               <tbody>
-                {[...r.history].reverse().map((h, i) => (
+                <PagedRows rows={[...r.history].reverse()} render={(h, i) => (
                   <tr key={i} className={erp.tr}>
                     <td className={`${erp.td} whitespace-nowrap`}>{dmyhm(h.at)}</td>
                     <td className={erp.td}>{h.by}</td>
@@ -901,7 +902,7 @@ const DetailView: React.FC<{ id: string; onBack: () => void; toast: Toast; onNav
                       {h.changes && h.changes.length > 0 && <ChangeList changes={h.changes} />}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           )}
@@ -918,7 +919,7 @@ const DetailView: React.FC<{ id: string; onBack: () => void; toast: Toast; onNav
                 </tr>
               </thead>
               <tbody>
-                {[...r.mails].reverse().map((m, i) => (
+                <PagedRows rows={[...r.mails].reverse()} render={(m, i) => (
                   <tr key={i} className={erp.tr}>
                     <td className={`${erp.td} whitespace-nowrap`}>{dmyhm(m.at)}</td>
                     <td className={erp.td}>
@@ -949,7 +950,7 @@ const DetailView: React.FC<{ id: string; onBack: () => void; toast: Toast; onNav
                     <td className={erp.td}>{m.cc.join(', ') || <span className="text-slate-400">—</span>}</td>
                     <td className={erp.td}>{m.attachments.join(', ') || <span className="text-slate-400">—</span>}</td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           )}
@@ -1262,7 +1263,7 @@ const BulkAcceptModal: React.FC<{ open: boolean; records: OnbRecord[]; onClose: 
             </tr>
           </thead>
           <tbody>
-            {records.map((r) => {
+            <PagedRows rows={records} render={(r) => {
               const m = missingForApprove(r);
               return (
                 <tr key={r.id} className={erp.tr}>
@@ -1289,7 +1290,7 @@ const BulkAcceptModal: React.FC<{ open: boolean; records: OnbRecord[]; onClose: 
                   </td>
                 </tr>
               );
-            })}
+            }} />
           </tbody>
         </table>
         {blocked.length > 0 && (

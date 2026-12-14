@@ -215,6 +215,7 @@ export const NAVIGATION: NavItem[] = [
     children: [
       { title: 'Overview', icon: BarChart3 },
       { title: 'Employees', icon: Users },
+      { title: 'Quá trình làm việc', icon: Briefcase },
       { title: 'Đánh giá định kỳ', icon: Award },
       { title: 'Báo cáo nghỉ phép nhân sự', icon: PieChart },
       { title: 'Contracts', icon: FileText },
@@ -287,6 +288,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Phép cá nhân', icon: Wallet },
       { title: 'Báo cáo nghỉ phép nhân sự', icon: PieChart },
       { title: 'Onsite', icon: Home },
+      { title: 'Đơn OT & Onsite của tôi', icon: ClipboardList },
     ]
   },
   {

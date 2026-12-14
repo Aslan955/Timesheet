@@ -17,6 +17,7 @@ import { REPORTS_SEED, Report, ReportStatus, ReportType, projectDetail } from '.
 import { Btn, ErpPage, ErpTitleBar, FieldTable, Panel, Tag, erp } from '../erp/Erp';
 import { HealthBadge, RoleSelect } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Trạng thái trong phiên
 // ==========================================================================
@@ -334,7 +335,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
               <Panel title={`CR đang mở · ${crs.length}`} icon={GitPullRequest} noPad>
                 <table className={erp.table}>
                   <tbody>
-                    {crs.map((c) => (
+                    <PagedRows rows={crs} render={(c) => (
                       <tr key={c.code} className={erp.tr}>
                         <td className={`${erp.td} border-l-0 border-t-0 ${erp.code} w-16 whitespace-nowrap`}>{c.code}</td>
                         <td className={`${erp.td} border-t-0`}>
@@ -348,7 +349,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
                           <span className="block text-slate-400 mt-0.5">{dmy(c.createdAt)}</span>
                         </td>
                       </tr>
-                    ))}
+                    )} />
                     {!crs.length && (
                       <tr>
                         <td className="px-3 py-4 text-center text-slate-400 italic">Không có CR mở.</td>
@@ -360,7 +361,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
               <Panel title={`WP blocked · ${p.blocked.length}`} icon={AlertTriangle} noPad>
                 <table className={erp.table}>
                   <tbody>
-                    {p.blocked.map((b) => (
+                    <PagedRows rows={p.blocked} render={(b) => (
                       <tr key={b.wp} className={erp.tr}>
                         <td className={`${erp.td} border-l-0 border-t-0 ${erp.code} w-24 whitespace-nowrap`}>{b.wp}</td>
                         <td className={`${erp.td} border-t-0`}>
@@ -371,7 +372,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
                         </td>
                         <td className={`${erp.td} border-t-0 border-r-0 ${erp.num} ${b.hours > 16 ? 'text-rose-700 font-bold' : b.hours > 8 ? 'text-amber-700' : ''}`}>{(b.hours / 8).toFixed(1)} ngày</td>
                       </tr>
-                    ))}
+                    )} />
                     {!p.blocked.length && (
                       <tr>
                         <td className="px-3 py-4 text-center text-slate-400 italic">Không có WP blocked.</td>
@@ -543,7 +544,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const p = proj(r.projectId);
                 return (
                   <tr key={r.id} className={`${erp.tr} cursor-pointer`} onClick={() => setOpenId(r.id)}>
@@ -572,7 +573,7 @@ export const PmoReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={8} className="px-3 py-8 text-center text-slate-400 italic">

@@ -49,7 +49,7 @@ export const ProjectsListView: React.FC<{ onOpen: (id: string) => void }> = ({ o
   const [tab, setTab] = useState(0);
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [del, setDel] = useState<QProject | null>(null);

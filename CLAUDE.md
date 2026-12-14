@@ -39,3 +39,14 @@ File chính: src/...
 ```
 
 Bỏ các nhóm không có nội dung. Viết tiếng Việt có dấu, câu ngắn, người khác đọc là biết đẩy lên cái gì.
+
+## Bảng danh sách: phân trang (anh Nam chốt 11/12/2026)
+
+- Mọi bảng danh sách đều phân trang: chọn **10 / 20 / 50 / 100** dòng mỗi trang, **mặc định 10**.
+- Dùng bộ phân trang chung `src/components/erp/Paging.tsx`, không tự viết thanh phân trang riêng:
+  - trong `<tbody>`: `<PagedRows rows={rows} render={(r, i) => <tr …/>} />` thay cho `rows.map(…)`;
+  - tự đặt thanh: `const pg = usePaging(rows)` → `pg.rows.map(…)` + `<TablePager {...pg} />`.
+- Thanh phân trang nằm cuối bảng (dưới dòng tổng): "Hiển thị a–b / n dòng" · « ‹ 1 2 … › » · "Số dòng/trang". Bảng ≤ 10 dòng thì ẩn thanh.
+- STT đánh liên tục qua các trang; dòng tổng tính trên toàn bộ dữ liệu đã lọc, không chỉ trang đang xem.
+- Đổi bộ lọc / tìm kiếm ⇒ về trang 1; thêm / xoá 1 dòng ⇒ giữ trang đang xem.
+- Không phân trang: bảng nhập liệu trong form (thêm / sửa dòng trực tiếp), bảng ma trận / theo tháng / theo ngày / theo khối, danh mục cấu hình cố định ít dòng, ma trận phân quyền, ô "Top N" / "5 mới nhất" ở trang tổng quan, bảng nhóm dạng cây, bản in.

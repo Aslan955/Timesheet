@@ -29,6 +29,7 @@ import { DIVISIONS, useBusinessProjects } from '../business/BusinessProjectConte
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, erp } from './erp/Erp';
 import { MonthPickerButton } from './erp/MonthPicker';
 
+import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
 const CURRENT_USER = 'namnv';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Mục tiêu kinh doanh'];
 
@@ -1027,10 +1028,10 @@ const CustomerSelect: React.FC<{ value: string; onChange: (v: string) => void; o
   );
 };
 
-const PAGE_SIZE = 10;
-/** Phân trang 10 dòng / trang (FR-011, FR-017). `jumpEndOnGrow`: số dòng tăng (thêm dòng / import) ⇒ nhảy trang cuối. */
+/** Phân trang theo quy tắc chung: 10 / 20 / 50 / 100 dòng mỗi trang, mặc định 10 (FR-011, FR-017). `jumpEndOnGrow`: số dòng tăng (thêm dòng / import) ⇒ nhảy trang cuối. */
 const usePager = (len: number, jumpEndOnGrow = false) => {
-  const pages = Math.max(1, Math.ceil(len / PAGE_SIZE));
+  const [size, setSizeS] = useState(DEFAULT_PAGE_SIZE);
+  const pages = Math.max(1, Math.ceil(len / size));
   const [page, setPage] = useState(0);
   const [lastLen, setLastLen] = useState(len);
   if (lastLen !== len) {
@@ -1038,25 +1039,11 @@ const usePager = (len: number, jumpEndOnGrow = false) => {
     if (jumpEndOnGrow && len > lastLen) setPage(pages - 1);
   }
   const cur = Math.min(page, pages - 1);
-  return { pages, cur, start: cur * PAGE_SIZE, setPage };
+  return { pages, cur, size, start: cur * size, setPage, setSize: (n: number) => (setSizeS(n), setPage(0)) };
 };
-const Pager: React.FC<{ len: number; pages: number; cur: number; setPage: (n: number) => void }> = ({ len, pages, cur, setPage }) =>
-  pages > 1 ? (
-    <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200 text-[12px] text-slate-600">
-      <span>
-        {cur * PAGE_SIZE + 1}–{Math.min(len, (cur + 1) * PAGE_SIZE)} / {len} dòng
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur === 0} onClick={() => setPage(cur - 1)}>
-        ‹ Trước
-      </Btn>
-      <span>
-        Trang {cur + 1}/{pages}
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>
-        Sau ›
-      </Btn>
-    </div>
-  ) : null;
+const Pager: React.FC<{ len: number; pages: number; cur: number; size: number; setPage: (n: number) => void; setSize: (n: number) => void; testid?: string }> = ({ len, pages, cur, size, setPage, setSize, testid }) => (
+  <TablePager total={len} page={cur + 1} pages={pages} size={size} start={cur * size} setPage={(p) => setPage(p - 1)} setSize={setSize} testid={testid} className="border-t border-slate-200" />
+);
 
 /**
  * `editable`: cho sửa nội dung các ô. `actions`: hiện cột Xoá (mờ kèm lý do `lockReason` khi không sửa được).
@@ -1079,7 +1066,7 @@ const RowsTable: React.FC<{
   const extra = sourceOf ? 1 : 0;
   const t = totals(rows);
   const pg = usePager(rows.length, editable);
-  const shown = rows.slice(pg.start, pg.start + PAGE_SIZE);
+  const shown = rows.slice(pg.start, pg.start + pg.size);
   const set = (id: string, patch: Partial<TargetRow>) =>
     onChange?.(
       rows.map((x) => {
@@ -1235,7 +1222,7 @@ const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => {
         </tr>
       </thead>
       <tbody>
-        {[...p.history].reverse().slice(pg.start, pg.start + PAGE_SIZE).map((h, i) => (
+        {[...p.history].reverse().slice(pg.start, pg.start + pg.size).map((h, i) => (
           <tr key={i} className={erp.tr}>
             <td className={`${erp.td} whitespace-nowrap border-l-0`}>{dt(h.at)}</td>
             <td className={erp.td}>{h.by}</td>
@@ -1890,7 +1877,7 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
                 </td>
               </tr>
             )}
-            {list.map((x) => (
+            <PagedRows rows={list} render={(x) => (
               <tr key={x.p.id} className={erp.tr}>
                 <td className={`${erp.td} font-semibold border-l-0`}>{x.p.division}</td>
                 <td className={`${erp.td} text-center`}>{periodText(x.v.period)}</td>
@@ -1905,7 +1892,7 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
                   </span>
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </Panel>
@@ -1973,7 +1960,7 @@ const BodTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
                   </td>
                 </tr>
               )}
-              {list.map((x) => {
+              <PagedRows rows={list} render={(x) => {
                 const xr = rowsInRange(x.rows, from, to);
                 const t = totals(xr);
                 const at = lastUpdate(x);
@@ -1995,7 +1982,7 @@ const BodTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </Panel>

@@ -20,6 +20,7 @@ import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/E
 import { ProjectSelect, RoleSelect } from './PmoBits';
 import { allocCells } from './PmoAllocationPage';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // STORE theo người + tuần
 // ==========================================================================
@@ -296,7 +297,7 @@ export const PmoTimesheetPage: React.FC<{ onNavigate?: (item: string) => void }>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            <PagedRows rows={rows} render={(r) => {
               const p = projectOf(r.projectId);
               const wps = p ? projectDetail(p).wps : [];
               const wp = wps.find((w) => w.code === r.wp);
@@ -379,7 +380,7 @@ export const PmoTimesheetPage: React.FC<{ onNavigate?: (item: string) => void }>
                   </td>
                 </tr>
               );
-            })}
+            }} />
             {!rows.length && (
               <tr>
                 <td colSpan={11} className="px-3 py-6 text-center text-slate-400 italic">
@@ -467,7 +468,7 @@ export const PmoTimesheetPage: React.FC<{ onNavigate?: (item: string) => void }>
             </tr>
           </thead>
           <tbody>
-            {report.map((r) => (
+            <PagedRows rows={report} render={(r) => (
               <tr key={r.m.person.code} className={erp.tr}>
                 <td className={`${erp.td} border-l-0 whitespace-nowrap`}>
                   <b className="text-slate-800">{r.m.person.name}</b> <span className="text-[11px] text-slate-500 font-mono">{r.m.person.code}</span>
@@ -503,7 +504,7 @@ export const PmoTimesheetPage: React.FC<{ onNavigate?: (item: string) => void }>
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
             {!report.length && (
               <tr>
                 <td colSpan={9} className="px-3 py-8 text-center text-slate-400 italic">

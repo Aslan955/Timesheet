@@ -47,6 +47,7 @@ import { useFinancePlans } from '../finance/FinancePlanContext';
 import { OVERHEAD_DETAIL } from '../finance/overheadDetail';
 import { ProjectLaborCostPage } from './ProjectLaborCostPage';
 
+import { PagedRows } from './erp/Paging';
 const YEAR = 2026;
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
@@ -968,7 +969,7 @@ const ImportDetailView: React.FC<{
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
-                {MOCK_IMPORT_DETAILS.map((row, idx) => (
+                <PagedRows rows={MOCK_IMPORT_DETAILS} render={(row, idx) => (
                   <tr key={row.id} className="hover:bg-blue-50/50 transition-colors">
                     <td className="px-3 py-2.5 border-r border-slate-200 text-center font-medium">{idx + 1}</td>
                     <td className="px-3 py-2.5 border-r border-slate-200 font-bold text-slate-700">{row.date}</td>
@@ -984,7 +985,7 @@ const ImportDetailView: React.FC<{
                     </td>
                     <td className="px-3 py-2.5">{row.user}</td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>
@@ -1073,7 +1074,7 @@ const OverheadDetailView: React.FC<{
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
-                {items.map((row, idx) => (
+                <PagedRows rows={items} render={(row, idx) => (
                   <tr key={idx} className="hover:bg-blue-50/50 transition-colors">
                     <td className="px-3 py-2.5 border-r border-slate-200 text-center font-medium">{idx + 1}</td>
                     <td className="px-3 py-2.5 border-r border-slate-200">{row.desc}</td>
@@ -1085,7 +1086,7 @@ const OverheadDetailView: React.FC<{
                     </td>
                     <td className="px-3 py-2.5">{row.user || 'admin'}</td>
                   </tr>
-                ))}
+                )} />
                 {items.length === 0 && (
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">Không có khoản chi phí phù hợp.</td></tr>
                 )}

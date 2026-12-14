@@ -16,6 +16,7 @@ import { crm, useCrm, useMe } from '../../crm/crmStore';
 import { ReminderItem, occurrencesIn, toItem, useReminders } from '../../crm/crmHooks';
 import { CrmTitle, DivTag, DueText, KindDot, Modal, ReminderTag, TierTag, useToast } from './crmUi';
 
+import { PagedRows } from '../erp/Paging';
 type Tab = 'today' | 'upcoming' | 'overview' | 'alerts';
 
 export const CrmRemindersPage: React.FC<{ onOpenCustomer?: (id: string) => void }> = ({ onOpenCustomer }) => {
@@ -82,7 +83,7 @@ export const ReminderTable: React.FC<{ items: ReminderItem[]; toast: (m: string)
             </tr>
           </thead>
           <tbody>
-            {items.map((x) => {
+            <PagedRows rows={items} render={(x) => {
               const c = customerOf(x.customerId);
               return (
                 <tr key={x.id} className={`${erp.tr} ${x.days < 0 && x.status === 'Chưa xử lý' ? '!bg-rose-50/60' : ''}`} data-testid={`rm-${x.id}`}>
@@ -143,7 +144,7 @@ export const ReminderTable: React.FC<{ items: ReminderItem[]; toast: (m: string)
                   </td>
                 </tr>
               );
-            })}
+            }} />
             {!items.length && (
               <tr>
                 <td colSpan={compact ? 5 : 8} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
@@ -491,7 +492,7 @@ const AlertsTab: React.FC<{ lateCommit: { c: Customer; x: Customer['commitments'
             </tr>
           </thead>
           <tbody>
-            {lateCommit.map(({ c, x }) => (
+            <PagedRows rows={lateCommit} render={({ c, x }) => (
               <tr key={x.id} className={erp.tr}>
                 <td className={`${erp.td} border-l-0`}>{link(c)}</td>
                 <td className={erp.td}>{x.content}</td>
@@ -500,7 +501,7 @@ const AlertsTab: React.FC<{ lateCommit: { c: Customer; x: Customer['commitments'
                 </td>
                 <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{userName(x.ownerId)}</td>
               </tr>
-            ))}
+            )} />
             {!lateCommit.length && (
               <tr>
                 <td colSpan={4} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>

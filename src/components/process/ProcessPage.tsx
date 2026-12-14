@@ -12,6 +12,7 @@ import {
 } from './processStore';
 import { ProcessEditor } from './ProcessEditor';
 
+import { PagedRows } from '../erp/Paging';
 const CRUMBS = ['Quy trình', 'Danh sách quy trình'];
 type Mode = { kind: 'list' } | { kind: 'edit'; id: string | null; copyOf?: string };
 
@@ -187,7 +188,7 @@ const ProcessList: React.FC<{ onOpen: (id: string | null, copyOf?: string) => vo
                   </td>
                 </tr>
               )}
-              {rows.map((p, i) => (
+              <PagedRows rows={rows} render={(p, i) => (
                 <tr key={p.id} className={`${erp.tr} cursor-pointer ${!p.active ? 'text-slate-500' : ''}`} onClick={() => onOpen(p.id)}>
                   <td className={`${erp.td} border-l-0 text-center text-slate-500`}>{i + 1}</td>
                   <td className={erp.td}>
@@ -248,7 +249,7 @@ const ProcessList: React.FC<{ onOpen: (id: string | null, copyOf?: string) => vo
                     </button>
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>

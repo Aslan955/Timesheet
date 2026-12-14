@@ -21,6 +21,7 @@ import {
   bannerSizeIssue, birthdayThisYear, isAllowedBanner, isVideoType, fillTemplate, fmtDate, fmtDateTime, fmtDayMonth, fromKey, inWelcomeBatch, isBirthdayToday, isPastTimeToday, startOfDay, toKey,
 } from '../../marcom/marcomData';
 
+import { PagedRows } from '../erp/Paging';
 /** Tài khoản gửi mail của hệ thống (MarcomEmailComponent.SenderAddress) — đồng bộ code iMIS 05/11. */
 const SENDER = 'Tài khoản gửi mail của hệ thống iMIS <snd.agent@synodus.com>';
 const SENDER_EN = 'iMIS system mail account <snd.agent@synodus.com>';
@@ -585,7 +586,7 @@ const MailEditor: React.FC<{ kind: MailKind; toast: (m: string) => void }> = ({ 
                       </td>
                     </tr>
                   )}
-                  {nextRecipients.map((e) => (
+                  <PagedRows rows={nextRecipients} render={(e) => (
                     <tr key={e.id} className={erp.tr}>
                       <td className={erp.td}>
                         <span className="flex items-center gap-2">
@@ -597,7 +598,7 @@ const MailEditor: React.FC<{ kind: MailKind; toast: (m: string) => void }> = ({ 
                       <td className={erp.td}>{fillTemplate(draft.subject, e)}</td>
                       <td className={erp.td}>{photoNote(e)}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             )}
@@ -1426,7 +1427,7 @@ const MailLogs: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                 </td>
               </tr>
             )}
-            {rows.map((l) => (
+            <PagedRows rows={rows} render={(l) => (
               <tr key={l.id} className={erp.tr}>
                 <td className={`${erp.td} whitespace-nowrap`}>{fmtDateTime(l.sentAt)}</td>
                 <td className={erp.td}>
@@ -1458,7 +1459,7 @@ const MailLogs: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </div>

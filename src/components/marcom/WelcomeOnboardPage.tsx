@@ -24,6 +24,7 @@ import {
   NOTE_NO_EMAIL, WELCOME_JOB_LIVE, fmtDate, fmtDateTime, fmtDayMonth, fmtTime, fromKey, inWelcomeBatch, isWithdrawnNewHire, isPastTimeToday, startOfDay, toKey, welcomeBatchMembers,
 } from '../../marcom/marcomData';
 
+import { PagedRows } from '../erp/Paging';
 const PHASE: Record<BatchPhase, { text: string; en: string; cls: string }> = {
   upcoming: { text: 'Chưa tới kỳ', en: 'Upcoming', cls: TAG.slate },
   collecting: { text: 'Đang cập nhật', en: 'Collecting', cls: TAG.blue },
@@ -237,7 +238,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {rows.map((e) => {
+              <PagedRows rows={rows} render={(e) => {
                 const d = fromKey(e.onboardDate);
                 const changed = changes.find((c) => c.employeeId === e.id);
                 return (
@@ -268,7 +269,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -303,7 +304,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {cancelled.map((e) => (
+              <PagedRows rows={cancelled} render={(e) => (
                 <tr key={e.id} className={erp.tr}>
                   <td className={erp.td}>
                     <span className="font-semibold text-slate-500 line-through decoration-slate-300">{e.name}</span>
@@ -318,7 +319,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                   </td>
                   <td className={`${erp.td} text-slate-600`}>{note(e.cancelReason) ?? '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -340,7 +341,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {nextBatch.map((e) => (
+              <PagedRows rows={nextBatch} render={(e) => (
                 <tr key={e.id} className={erp.tr}>
                   <td className={`${erp.td} font-semibold`}>{e.name}</td>
                   <td className={`${erp.td} text-center`}>
@@ -350,7 +351,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                     <Tag cls={TAG.violet}>{tr(`Onboard sau T3 ${fmtDayMonth(tue)}`, `Onboard after Tue ${fmtDayMonth(tue)}`)}</Tag>
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -382,7 +383,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {changes.map((c) => {
+              <PagedRows rows={changes} render={(c) => {
                 const fromTue = batchTuesdayOf(c.from);
                 const toTue = c.to ? batchTuesdayOf(c.to) : null;
                 return (
@@ -410,7 +411,7 @@ export const WelcomeOnboardPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </Panel>

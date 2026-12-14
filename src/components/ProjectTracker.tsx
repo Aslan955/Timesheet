@@ -21,6 +21,7 @@ import { Target, Pencil, X, Save, BarChart3 } from 'lucide-react';
 import { BizProject, DIVISIONS, signedDate, signedValue, useBusinessProjects } from '../business/BusinessProjectContext';
 import { Btn, Panel, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const pct = (r: number) => `${(r * 100).toFixed(1)}%`;
 const SIGNED = '#1f5fa8';
@@ -186,11 +187,11 @@ export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; di
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              <PagedRows rows={rows} render={(r) => (
                 <tr key={r.key} className={erp.tr}>
                   <RowCells r={r} />
                 </tr>
-              ))}
+              )} />
             </tbody>
             {!division && (
               <tfoot>

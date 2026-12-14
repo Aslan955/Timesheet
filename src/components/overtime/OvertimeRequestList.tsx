@@ -44,6 +44,7 @@ import {
 } from '../../overtime/overtime';
 import { execOrgOf, hodViewOnly, orgName } from '../../overtime/overtime';
 
+import { PagedRows } from '../erp/Paging';
 /** D-19: tiền hiện thống nhất, không số lẻ, kèm ₫. */
 const vnd = (n: number) => `${money(n)} ₫`;
 
@@ -688,7 +689,7 @@ export const ListTab: React.FC<{ toast: Toast; ask: (c: ConfirmState) => void; i
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => {
+              <PagedRows rows={rows} render={(r, i) => {
                 const step = stepFor(viewer, r);
                 return (
                   <tr key={r.id} className={erp.tr} data-testid={`ot-row-${r.id}`}>
@@ -743,18 +744,13 @@ export const ListTab: React.FC<{ toast: Toast; ask: (c: ConfirmState) => void; i
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr><td colSpan={17} className={`${erp.td} text-center text-slate-400 py-6`}>No data to display</td></tr>
               )}
             </tbody>
           </table>
-        </div>
-        <div className="flex items-center justify-between px-3 py-2 border-t border-slate-200 text-[12px] text-slate-500">
-          <span>Page 1 of 1 ({rows.length} items)</span>
-          <span className="flex items-center gap-1.5">Page size:<select className={erp.input} defaultValue="10">{[10, 20, 50, 100].map((n) => <option key={n}>{n}</option>)}</select></span>
-        </div>
-      </div>
+        </div>      </div>
       {popup && <OtPopup key={popup.mode === 'create' ? 'new' : popup.id + popup.mode} state={popup} onClose={() => setPopup(null)} toast={toast} ask={ask} />}
     </>
   );

@@ -47,6 +47,7 @@ import {
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Segmented, erp } from './erp/Erp';
 import { MgmtImportTab } from './FinMgmtImport';
 
+import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'CP tài chính'];
 const ALL = 'Toàn công ty';
 const vnd = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -344,7 +345,7 @@ const FlowTable: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {lines.map((l) => {
+              <PagedRows rows={lines} render={(l) => {
                 const t = totalOf(l);
                 const bg = lineBg(l);
                 return (
@@ -382,7 +383,7 @@ const FlowTable: React.FC<{
                     <td className={`${num} ${bg} font-semibold border-l-2 !border-l-[#9fb3cc] border-r-0`}>{t === null ? '' : <Num n={t} />}</td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -641,31 +642,17 @@ const OverviewTab: React.FC<{ data: FinData; onNavigate?: (item: string) => void
 // ==========================================================================
 // Tab 3 — Lãi suất (CFO): mốc hiệu lực theo tháng / năm + nhật ký
 // ==========================================================================
-const PAGE_SIZE = 10;
-/** Phân trang 10 dòng / trang; số dòng tăng (thêm mốc / ghi nhật ký) ⇒ giữ trang, vượt số trang ⇒ về trang cuối. */
+/** Phân trang theo quy tắc chung: 10 / 20 / 50 / 100 dòng mỗi trang, mặc định 10; số dòng tăng ⇒ giữ trang, vượt số trang ⇒ về trang cuối. */
 const usePager = (len: number) => {
-  const pages = Math.max(1, Math.ceil(len / PAGE_SIZE));
+  const [size, setSizeS] = useState(DEFAULT_PAGE_SIZE);
+  const pages = Math.max(1, Math.ceil(len / size));
   const [page, setPage] = useState(0);
   const cur = Math.min(page, pages - 1);
-  return { pages, cur, start: cur * PAGE_SIZE, setPage };
+  return { pages, cur, size, start: cur * size, setPage, setSize: (n: number) => (setSizeS(n), setPage(0)) };
 };
-const Pager: React.FC<{ len: number; pages: number; cur: number; setPage: (n: number) => void; testid: string }> = ({ len, pages, cur, setPage, testid }) =>
-  len ? (
-    <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200 text-[12px] text-slate-600" data-testid={testid}>
-      <span>
-        {cur * PAGE_SIZE + 1}–{Math.min(len, (cur + 1) * PAGE_SIZE)} / {len} dòng
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur === 0} onClick={() => setPage(cur - 1)}>
-        ‹ Trước
-      </Btn>
-      <span>
-        Trang {cur + 1}/{pages}
-      </span>
-      <Btn className="h-7 !px-2" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>
-        Sau ›
-      </Btn>
-    </div>
-  ) : null;
+const Pager: React.FC<{ len: number; pages: number; cur: number; size: number; setPage: (n: number) => void; setSize: (n: number) => void; testid?: string }> = ({ len, pages, cur, size, setPage, setSize, testid }) => (
+  <TablePager total={len} page={cur + 1} pages={pages} size={size} start={cur * size} setPage={(p) => setPage(p - 1)} setSize={setSize} testid={testid} className="border-t border-slate-200" />
+);
 
 const RateTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role, flash }) => {
   const st = useFinCost();
@@ -741,7 +728,7 @@ const RateTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role, flash }) => 
             </tr>
           </thead>
           <tbody>
-            {sorted.slice(rp.start, rp.start + PAGE_SIZE).map((r, k) => {
+            {sorted.slice(rp.start, rp.start + rp.size).map((r, k) => {
               const next = sorted[rp.start + k + 1];
               const active = r.from <= today() && (!next || next.from > today());
               return (
@@ -792,7 +779,7 @@ const RateTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role, flash }) => 
       <Panel collapsible title="Nhật ký thay đổi lãi suất" icon={History} noPad>
         <table className={erp.table}>
           <tbody>
-            {st.logs.slice(lp.start, lp.start + PAGE_SIZE).map((l, i) => (
+            {st.logs.slice(lp.start, lp.start + lp.size).map((l, i) => (
               <tr key={i}>
                 <td className={`${td} border-l-0 text-slate-500 w-[150px]`}>{dmyhm(l.at)}</td>
                 <td className={`${td} w-[80px]`}>{l.by}</td>

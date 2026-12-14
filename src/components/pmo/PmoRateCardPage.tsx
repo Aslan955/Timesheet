@@ -16,6 +16,7 @@ import { KHOI, Khoi, TODAY, addDays, dmy, fmtVnd } from '../../pmo/pmo';
 import { LEVELS, Level, OVERHEAD, RATE_CARD, RateRow } from '../../pmo/pmoData';
 import { Btn, ErpPage, ErpTitleBar, Panel, Segmented, erp } from '../erp/Erp';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Lưu trong phiên
 // ==========================================================================
@@ -286,7 +287,7 @@ export const PmoRateCardPage: React.FC<{ onNavigate?: (item: string) => void }> 
                   </tr>
                 </thead>
                 <tbody>
-                  {imp.rows.map((r, i) => {
+                  <PagedRows rows={imp.rows} render={(r, i) => {
                     const d = (r.rate / r.cur - 1) * 100;
                     const warn = d > 10;
                     return (
@@ -300,7 +301,7 @@ export const PmoRateCardPage: React.FC<{ onNavigate?: (item: string) => void }> 
                         <td className={`${erp.td} border-r-0 text-[11.5px] ${warn ? 'text-amber-700' : 'text-emerald-700'}`}>{warn ? 'Tăng > 10% — xác nhận với HR' : 'Hợp lệ'}</td>
                       </tr>
                     );
-                  })}
+                  }} />
                 </tbody>
               </table>
             </div>

@@ -47,6 +47,7 @@ import {
 import * as XLSX from 'xlsx';
 import { useLanguage } from '../i18n/LanguageContext';
 
+import { PagedRows } from './erp/Paging';
 export type EvaluationDeadlineStatus = 'OVERDUE' | 'DUE_TODAY' | 'UPCOMING' | 'NOT_DUE' | 'CLOSED';
 export type EvaluationProgressStatus = 'IN_PROGRESS' | 'NOT_STARTED' | 'COMPLETED' | 'CANCELLED';
 export type EvaluationStage = 'NOT_SENT' | 'WAITING_SELF_REVIEW' | 'WAITING_MANAGER_REVIEW' | 'COMPLETED';
@@ -2507,7 +2508,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredList.map((item) => (
+                    <PagedRows rows={filteredList} render={(item) => (
                       <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
                         
                         {/* 1. Nhân viên */}
@@ -2646,7 +2647,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                         </td>
 
                       </tr>
-                    ))
+                    )} />
                   )}
                 </tbody>
               </table>
@@ -3086,7 +3087,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      monthlyReportList.map((item, idx) => {
+                      <PagedRows rows={monthlyReportList} render={(item, idx) => {
                         const crit = getCriteriaData(item);
                         return (
                           <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
@@ -3152,7 +3153,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                             </td>
                           </tr>
                         );
-                      })
+                      }} />
                     )}
                   </tbody>
                 </table>
@@ -4549,7 +4550,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      viewingLogItem.statusLogs.map((log, idx) => (
+                      <PagedRows rows={viewingLogItem.statusLogs} render={(log, idx) => (
                         <tr key={log.id || idx} className="hover:bg-slate-50/80 transition-colors">
                           <td className="py-3 px-3 text-center font-mono font-bold text-slate-400">
                             {idx + 1}
@@ -4581,7 +4582,7 @@ export const PeriodicEvaluationPage: React.FC = () => {
                             {log.channel || 'IMIS Portal'}
                           </td>
                         </tr>
-                      ))
+                      )} />
                     )}
                   </tbody>
                 </table>

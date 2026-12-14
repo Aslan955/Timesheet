@@ -29,6 +29,7 @@ import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { AllocEntry, BizProject, CashInEntry, CostEntry, LEDGER_LABEL, LedgerEntry, LedgerKind, VhcSheet, allocateVhc, monthCostOf, entryAmounts, entryTotal, isCostLike, isReceivableCash, matchProject, ownsCode, useBusinessProjects } from '../business/BusinessProjectContext';
 import { Btn, FolderTabs, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const norm = (s: unknown) =>
   String(s ?? '')
     .normalize('NFD')
@@ -680,7 +681,7 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
                         </tr>
                       </thead>
                       <tbody>
-                        {[...byProject.values()].map(({ p, lines, a, b, c }) => (
+                        <PagedRows rows={[...byProject.values()]} render={({ p, lines, a, b, c }) => (
                           <tr key={p.id} className={erp.tr}>
                             <td className={`${erp.td} border-l-0`}>
                               <span className={`${erp.code} font-semibold`}>{p.masterCode}</span> <span className="text-slate-700">{p.name}</span>
@@ -694,7 +695,7 @@ export const LedgerImportModal: React.FC<{ onClose: () => void; onDone: (summary
                               </>
                             )}
                           </tr>
-                        ))}
+                        )} />
                         {unassigned.lines > 0 && (
                           <tr className="text-slate-500 italic">
                             <td className={`${erp.td} border-l-0`}>Không gắn / chưa khớp dự án</td>
@@ -920,7 +921,7 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ e, p }, i) => (
+            <PagedRows rows={rows} render={({ e, p }, i) => (
               <tr key={e.id} className={erp.tr}>
                 <td className={`${erp.td} text-center text-slate-500 border-l-0`}>{i + 1}</td>
                 {'amount' in e ? (
@@ -978,7 +979,7 @@ const LedgerList: React.FC<{ kind: LedgerKind; projects: BizProject[]; by: strin
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
             {!rows.length && (
               <tr>
                 <td colSpan={4 + cols.length} className="px-3 py-8 text-center text-slate-400 italic">
@@ -1157,7 +1158,7 @@ const VhcPreview: React.FC<{ v: NonNullable<Parsed['vhc']> }> = ({ v }) => {
             </tr>
           </thead>
           <tbody>
-            {v.alloc.map((a) => (
+            <PagedRows rows={v.alloc} render={(a) => (
               <tr key={a.projectCode} className={erp.tr}>
                 <td className={`${erp.td} border-l-0`}>
                   <span className={`${erp.code} font-semibold`}>{a.projectCode}</span> <span className="text-slate-700">{a.projectName}</span>
@@ -1166,7 +1167,7 @@ const VhcPreview: React.FC<{ v: NonNullable<Parsed['vhc']> }> = ({ v }) => {
                 <td className={`${erp.td} ${erp.num}`}>{(a.ratio * 100).toFixed(2)}%</td>
                 <td className={`${erp.td} ${erp.num} border-r-0 font-semibold`}>{fmt(a.value)}</td>
               </tr>
-            ))}
+            )} />
             {!v.alloc.length && (
               <tr>
                 <td colSpan={4} className={`${erp.td} border-x-0 text-center text-slate-400 py-4`}>
@@ -1205,14 +1206,14 @@ const VhcPreview: React.FC<{ v: NonNullable<Parsed['vhc']> }> = ({ v }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {v.lines.map((l, i) => (
+                  <PagedRows rows={v.lines} render={(l, i) => (
                     <tr key={i} className={erp.tr}>
                       <td className={`${erp.td} border-l-0`}>{l.description || '—'}</td>
                       <td className={`${erp.td} ${erp.num}`}>{fmt(l.amount)}</td>
                       <td className={erp.td}>{l.partner || '—'}</td>
                       <td className={`${erp.td} border-r-0`}>{l.employee || '—'}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>

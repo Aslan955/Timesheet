@@ -91,6 +91,7 @@ import { Btn, ErpPage, ErpTitleBar, FieldTable, FolderTabs, Panel, Tag, erp } fr
 import { HealthBadge, PhaseStrip, Spark, TypeTag } from './PmoBits';
 import { FinanceTab, QualityTab, ResourceTab, RiskCrTab } from './PmoProjectTabsB';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Trạng thái phiên (giữ khi đổi màn)
 // ==========================================================================
@@ -254,7 +255,7 @@ const Checklist: React.FC<{ rows: CheckRow[]; onChange: (rows: CheckRow[]) => vo
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => {
+          <PagedRows rows={rows} render={(r, i) => {
             const needReason = !r.required && !r.done;
             return (
               <tr key={r.code} className={erp.tr}>
@@ -304,7 +305,7 @@ const Checklist: React.FC<{ rows: CheckRow[]; onChange: (rows: CheckRow[]) => vo
                 </td>
               </tr>
             );
-          })}
+          }} />
         </tbody>
       </table>
     </div>
@@ -685,7 +686,7 @@ const ImportWizard: React.FC<{ p: PmoProject; locked: boolean; nextVer: number; 
                 </tr>
               </thead>
               <tbody>
-                {preview.map((r) => (
+                <PagedRows rows={preview} render={(r) => (
                   <tr key={r.row} className={r.errs.length ? 'bg-rose-50/60' : erp.tr}>
                     <td className={`${erp.td} border-l-0 text-center text-slate-500`}>{r.row}</td>
                     <td className={`${erp.td} ${erp.code}`}>{r.code}</td>
@@ -705,7 +706,7 @@ const ImportWizard: React.FC<{ p: PmoProject; locked: boolean; nextVer: number; 
                       )}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>
@@ -864,7 +865,7 @@ const BaselineCompare: React.FC<{ p: PmoProject }> = ({ p }) => {
             </tr>
           </thead>
           <tbody>
-            {rels.map((r) => {
+            <PagedRows rows={rels} render={(r) => {
               const x = snap(r, a);
               const y = snap(r, b);
               const ds = y.sp - x.sp;
@@ -880,7 +881,7 @@ const BaselineCompare: React.FC<{ p: PmoProject }> = ({ p }) => {
                   <td className={`${erp.td} border-r-0 ${erp.num} font-semibold ${dd > 7 ? 'text-rose-700' : dd > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{dd > 0 ? `+${dd}` : dd || '—'}</td>
                 </tr>
               );
-            })}
+            }} />
             <tr className={erp.totalRow}>
               <td className={`${erp.td} border-l-0 text-center`}>Tổng</td>
               <td className={`${erp.td} ${erp.num}`}>{tot(a)}</td>
@@ -987,7 +988,7 @@ const PlanTab: React.FC<{ p: PmoProject }> = ({ p }) => {
               </tr>
             </thead>
             <tbody>
-              {features.map((f) => {
+              <PagedRows rows={features} render={(f) => {
                 const isOpen = open.has(f.code);
                 const sp = f.wps.reduce((s, w) => s + (w.sp || 0), 0);
                 const miss = f.wps.filter((w) => wpMissing(w).length).length;
@@ -1102,7 +1103,7 @@ const PlanTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                       })}
                   </React.Fragment>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -1155,7 +1156,7 @@ const PlanTab: React.FC<{ p: PmoProject }> = ({ p }) => {
               </tr>
             </thead>
             <tbody>
-              {loads.map(({ r, load }) => {
+              <PagedRows rows={loads} render={({ r, load }) => {
                 const over = r.spPlanned > r.capacity;
                 return (
                   <tr key={r.code} className={erp.tr}>
@@ -1180,7 +1181,7 @@ const PlanTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -1278,7 +1279,7 @@ const ExecTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                 </tr>
               </thead>
               <tbody>
-                {sp.wps.map((w) => {
+                <PagedRows rows={sp.wps} render={(w) => {
                   const bl = w.status === 'Blocked' || blockedCodes.has(w.wp);
                   return (
                     <tr key={w.wp} className={erp.tr}>
@@ -1293,7 +1294,7 @@ const ExecTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                       <td className={`${erp.td} border-r-0 text-center ${w.reopen ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>{w.reopen || '—'}</td>
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           </div>
@@ -1325,7 +1326,7 @@ const ExecTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                 </tr>
               </thead>
               <tbody>
-                {p.blocked.map((b, i) => {
+                <PagedRows rows={p.blocked} render={(b, i) => {
                   const k = key(i);
                   const dd = blockedDays(b.hours);
                   const res = resolved[k];
@@ -1380,7 +1381,7 @@ const ExecTab: React.FC<{ p: PmoProject }> = ({ p }) => {
                       </td>
                     </tr>
                   );
-                })}
+                }} />
                 {!p.blocked.length && (
                   <tr>
                     <td colSpan={7} className="px-3 py-5 text-center text-slate-400 italic">
@@ -1475,17 +1476,17 @@ const HistoryTab: React.FC<{ p: PmoProject; submitted: GateSubmit | null }> = ({
               </tr>
             </thead>
             <tbody>
-              {d.baselines
+              <PagedRows rows={d.baselines
                 .slice()
                 .reverse()
-                .map((b) => (
+                } render={(b) => (
                   <tr key={b.version} className={erp.tr}>
                     <td className={`${erp.td} border-l-0 text-center font-bold`}>v{b.version}</td>
                     <td className={`${erp.td} text-center tabular-nums`}>{dmy(b.at)}</td>
                     <td className={erp.td}>{b.reason}</td>
                     <td className={`${erp.td} border-r-0 whitespace-nowrap`}>{b.by}</td>
                   </tr>
-                ))}
+                )} />
               {!d.baselines.length && (
                 <tr>
                   <td colSpan={4} className="px-3 py-4 text-center text-slate-400 italic">
@@ -1535,7 +1536,7 @@ const HistoryTab: React.FC<{ p: PmoProject; submitted: GateSubmit | null }> = ({
               </tr>
             </thead>
             <tbody>
-              {rows.map((a) => (
+              <PagedRows rows={rows} render={(a) => (
                 <tr key={a.id} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 tabular-nums whitespace-nowrap`}>
                     {dmy(a.at.slice(0, 10))} {a.at.slice(11)}
@@ -1549,7 +1550,7 @@ const HistoryTab: React.FC<{ p: PmoProject; submitted: GateSubmit | null }> = ({
                   <td className={`${erp.td} font-semibold text-slate-800`}>{a.after}</td>
                   <td className={`${erp.td} border-r-0 text-center text-[11px] text-slate-400 tabular-nums`}>{a.ip}</td>
                 </tr>
-              ))}
+              )} />
               {!rows.length && (
                 <tr>
                   <td colSpan={7} className="px-3 py-5 text-center text-slate-400 italic">

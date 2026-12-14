@@ -15,6 +15,7 @@ import {
   ArrowUp
 } from 'lucide-react';
 
+import { PagedRows } from './erp/Paging';
 type HRStatus = 'OPEN' | 'REVIEW' | 'APPROVED' | 'BLOCK';
 
 interface HREmployeeData {
@@ -372,7 +373,7 @@ export const HRTimesheetPage: React.FC = () => {
                  </tr>
                </thead>
                <tbody className="divide-y divide-slate-200 text-[13px] text-slate-700 bg-white">
-                 {filteredData.map((item, idx) => {
+                 <PagedRows rows={filteredData} render={(item, idx) => {
                    const isSelected = selectedIds.includes(item.id);
                    
                    const isRed = item.status === 'OPEN' || item.status === 'BLOCK';
@@ -457,7 +458,7 @@ export const HRTimesheetPage: React.FC = () => {
                        </td>
                      </tr>
                    );
-                 })}
+                 }} />
                  
                  {filteredData.length === 0 && (
                    <tr>

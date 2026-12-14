@@ -18,6 +18,7 @@ import { crm, useCrm, useMe } from '../../crm/crmStore';
 import { occurrencesIn, toItem } from '../../crm/crmHooks';
 import { CrmTitle, DivTag, KindDot, Modal, ReminderTag, TAG, TierTag, useToast } from './crmUi';
 
+import { PagedRows } from '../erp/Paging';
 type Tab = 'year' | 'library' | 'external';
 const WD = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const sel = 'h-8 border border-slate-300 rounded-[3px] px-2 text-[12.5px] bg-white outline-none focus:border-[#1f5fa8] cursor-pointer';
@@ -468,7 +469,7 @@ const ExternalView: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
             </tr>
           </thead>
           <tbody>
-            {list.map((x) => (
+            <PagedRows rows={list} render={(x) => (
               <tr key={x.id} className={`${erp.tr} ${x.date < t ? 'text-slate-500' : ''}`}>
                 <td className={`${erp.td} border-l-0 whitespace-nowrap tabular-nums font-semibold`}>{dmy(x.date)}</td>
                 <td className={`${erp.td} font-semibold`}>
@@ -497,7 +498,7 @@ const ExternalView: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
             {!list.length && (
               <tr>
                 <td colSpan={7} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>

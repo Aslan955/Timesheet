@@ -12,6 +12,7 @@ import { usePmo } from '../../pmo/PmoContext';
 import { ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
 import { HealthBadge, KpiCard, PhaseStrip, ProjectSelect, RoleSelect, TypeTag } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 const Stat: React.FC<{ label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'good' | 'bad' | 'neutral' }> = ({ label, value, sub, tone = 'neutral' }) => (
   <div className="px-3 py-2 border-r border-slate-200 last:border-r-0 min-w-0">
     <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
@@ -182,7 +183,7 @@ export const PmoCockpitPage: React.FC<{ onNavigate?: (item: string) => void }> =
             </tr>
           </thead>
           <tbody>
-            {todo.map((r, i) => (
+            <PagedRows rows={todo} render={(r, i) => (
               <tr key={i} className={erp.tr}>
                 <td className={`${erp.td} border-l-0`}>
                   <Tag cls={r.bad ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'}>{r.kind}</Tag>
@@ -198,7 +199,7 @@ export const PmoCockpitPage: React.FC<{ onNavigate?: (item: string) => void }> =
                   )}
                 </td>
               </tr>
-            ))}
+            )} />
             {!todo.length && (
               <tr>
                 <td colSpan={5} className="px-3 py-5 text-center text-slate-400 italic">
@@ -250,7 +251,7 @@ export const PmoCockpitPage: React.FC<{ onNavigate?: (item: string) => void }> =
                   </tr>
                 </thead>
                 <tbody>
-                  {p.sprint.wps.map((w) => (
+                  <PagedRows rows={p.sprint.wps} render={(w) => (
                     <tr key={w.wp} className={erp.tr}>
                       <td className={`${erp.td} border-l-0 ${erp.code}`}>{w.wp}</td>
                       <td className={erp.td}>{w.name}</td>
@@ -261,7 +262,7 @@ export const PmoCockpitPage: React.FC<{ onNavigate?: (item: string) => void }> =
                       </td>
                       <td className={`${erp.td} border-r-0 text-center ${w.reopen ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>{w.reopen || '—'}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </>

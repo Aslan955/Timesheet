@@ -4,6 +4,7 @@ import { Eye, FileSpreadsheet, Pencil, Plus, Trash2 } from 'lucide-react';
 import { erp } from '../erp/Erp';
 import { STATUS_COLOR } from '../../projects/projectData';
 
+import { PagedRows } from '../erp/Paging';
 /** StatusComponent.razor — pill chữ hoa, màu theo MapStatusColor. */
 export const StatusPill: React.FC<{ name: string }> = ({ name }) => {
   const c = STATUS_COLOR[name] || '#64748b';
@@ -79,7 +80,7 @@ export const MiniGrid: React.FC<{
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          <PagedRows rows={rows} render={(r, i) => (
             <tr key={i} className={erp.tr}>
               {r.map((c, j) => (
                 <td key={j} className={erp.td}>
@@ -96,7 +97,7 @@ export const MiniGrid: React.FC<{
                 </td>
               )}
             </tr>
-          ))}
+          )} />
           {!rows.length && (
             <tr>
               <td colSpan={cols.length + (actions ? 1 : 0)} className="text-center text-slate-400 py-6 border border-slate-200">

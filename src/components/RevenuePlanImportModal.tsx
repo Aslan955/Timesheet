@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { ProjectPlan, MONTHS12, zero12, sum12 } from '../finance/FinancePlanContext';
 
+import { PagedRows } from './erp/Paging';
 type MetricKey = 'plannedRevenue' | 'revenue' | 'expense' | 'workloadMonthly';
 const KD_OF: Record<MetricKey, keyof ProjectPlan> = {
   plannedRevenue: 'plannedRevenueKd',
@@ -409,7 +410,7 @@ export const RevenuePlanImportModal: React.FC<{
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {parsed.projects.map((p) => {
+                        <PagedRows rows={parsed.projects} render={(p) => {
                           const isNew = !existing.has(p.projectCode.toLowerCase());
                           return (
                             <tr key={p.projectCode}>
@@ -425,7 +426,7 @@ export const RevenuePlanImportModal: React.FC<{
                               </td>
                             </tr>
                           );
-                        })}
+                        }} />
                       </tbody>
                     </table>
                   </div>

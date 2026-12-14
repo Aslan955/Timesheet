@@ -12,6 +12,7 @@ import { Check, ExternalLink, Filter, Pencil, Plus, Settings2, Trash2, X } from 
 import { BizProject } from '../business/BusinessProjectContext';
 import { Btn, Panel, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 export interface ConfigItem {
   id: string;
   item: string;
@@ -142,7 +143,7 @@ export const ConfigurationTab: React.FC<{ project: BizProject }> = ({ project: p
             )}
           </thead>
           <tbody>
-            {shown.map((r, i) => {
+            <PagedRows rows={shown} render={(r, i) => {
               const editing = editId === r.id && draft;
               return (
                 <tr key={r.id} className={editing ? 'bg-[#f5f9ff]' : erp.tr}>
@@ -220,7 +221,7 @@ export const ConfigurationTab: React.FC<{ project: BizProject }> = ({ project: p
                   )}
                 </tr>
               );
-            })}
+            }} />
             {!shown.length && (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-slate-400 italic">

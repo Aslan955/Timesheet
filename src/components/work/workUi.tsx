@@ -18,6 +18,7 @@ import {
 } from '../../work/workStore';
 import * as workStoreRef from '../../work/workStore';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Thông báo nhanh (toast) + hộp thoại chuyển trạng thái — store nhỏ dùng chung
 // ==========================================================================
@@ -1049,7 +1050,7 @@ const IssueDetail: React.FC<{ issue: Issue }> = ({ issue: i }) => {
               {tab === 'history' && (
                 <table className={erp.table} data-testid="d-history">
                   <tbody>
-                    {[...i.history].reverse().map((h, k) => (
+                    <PagedRows rows={[...i.history].reverse()} render={(h, k) => (
                       <tr key={k} className={erp.tr}>
                         <td className={`${erp.td} whitespace-nowrap text-slate-500 w-36`}>{dt(h.at)}</td>
                         <td className={`${erp.td} whitespace-nowrap w-36`}>{h.by}</td>
@@ -1060,7 +1061,7 @@ const IssueDetail: React.FC<{ issue: Issue }> = ({ issue: i }) => {
                           {h.to}
                         </td>
                       </tr>
-                    ))}
+                    )} />
                   </tbody>
                 </table>
               )}
@@ -1121,7 +1122,7 @@ const IssueDetail: React.FC<{ issue: Issue }> = ({ issue: i }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      {[...i.worklogs].sort((a, b) => b.date.localeCompare(a.date)).map((w) => (
+                      <PagedRows rows={[...i.worklogs].sort((a, b) => b.date.localeCompare(a.date))} render={(w) => (
                         <tr key={w.id} className={erp.tr}>
                           <td className={`${erp.td} whitespace-nowrap`}>{dmy(w.date)}</td>
                           <td className={erp.td}>{w.by}</td>
@@ -1146,7 +1147,7 @@ const IssueDetail: React.FC<{ issue: Issue }> = ({ issue: i }) => {
                             )}
                           </td>
                         </tr>
-                      ))}
+                      )} />
                       {!i.worklogs.length && (
                         <tr>
                           <td colSpan={7} className={`${erp.td} text-center text-slate-400 py-3`}>

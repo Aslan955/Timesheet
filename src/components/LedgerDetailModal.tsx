@@ -17,6 +17,7 @@ import { X, Search, FileSpreadsheet, AlertTriangle, Landmark, Receipt, TrendingU
 import { BizProject, LedgerKind, VhcSheet, isProdCode, projectCodes, useBusinessProjects } from '../business/BusinessProjectContext';
 import { erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 export interface LedgerDrill {
   kind: LedgerKind;
   part?: 'sx' | 'kd' | 'chung' | 'alloc' | 'mgmt' | 'fin'; // chỉ Chi: xem riêng Chi SX / Chi KD / Chi phí chung / Chi phí phân bổ (vận hành) / Chi phí quản lý / CP tài chính
@@ -307,7 +308,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                   </tr>
                 </thead>
                 <tbody>
-                  {cash.map((e) => (
+                  <PagedRows rows={cash} render={(e) => (
                     <tr key={e.id} className={erp.tr}>
                       <td className={`${td} font-mono whitespace-nowrap`}>{dmy(e.date)}</td>
                       <td className={`${td} text-slate-700`}>{e.description}</td>
@@ -318,7 +319,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                       {kind === 'cashIn' && <td className={`${td} whitespace-nowrap`}>{e.unitCode}</td>}
                       {kind === 'cashIn' && <td className={`${td} whitespace-nowrap`}>{e.unitName}</td>}
                     </tr>
-                  ))}
+                  )} />
                   {!cash.length && <EmptyRow cols={kind === 'cashIn' ? 8 : 6} />}
                 </tbody>
                 {cash.length > 0 && (
@@ -352,7 +353,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                   </tr>
                 </thead>
                 <tbody>
-                  {cost.map((e) => (
+                  <PagedRows rows={cost} render={(e) => (
                     <tr key={e.id} className={erp.tr}>
                       <td className={`${td} font-mono text-blue-600`}>{e.projectCode}</td>
                       <td className={`${td} font-mono`}>{fmtMonth(e.month)}</td>
@@ -361,7 +362,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                       ))}
                       <td className={`${td} text-slate-600`}>{e.note || <span className="text-slate-300">—</span>}</td>
                     </tr>
-                  ))}
+                  )} />
                   {!cost.length && <EmptyRow cols={showMgmt ? 4 : 7} />}
                 </tbody>
                 {cost.length > 0 && (
@@ -444,7 +445,7 @@ const VhcView: React.FC<{
                   </tr>
                 )),
               )}
-              {loose.map((e) => (
+              <PagedRows rows={loose} render={(e) => (
                 <tr key={e.id} className={erp.tr}>
                   <td className={`${td} font-mono`}>{fmtMonth(e.month)}</td>
                   <td className={td}>{e.division || '—'}</td>
@@ -455,7 +456,7 @@ const VhcView: React.FC<{
                   </td>
                   <td className={`${td} text-right font-mono font-bold text-rose-700`}>{fmt(e.value)}</td>
                 </tr>
-              ))}
+              )} />
               {!groups.length && !loose.length && <EmptyRow cols={8} />}
             </tbody>
             {(groups.length > 0 || loose.length > 0) && (
@@ -490,7 +491,7 @@ const VhcView: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {lines.map((l) => (
+              <PagedRows rows={lines} render={(l) => (
                 <tr key={l.key} className={erp.tr}>
                   <td className={`${td} font-mono whitespace-nowrap`}>{fmtMonth(l.month)}</td>
                   <td className={td}>{l.division}</td>
@@ -500,7 +501,7 @@ const VhcView: React.FC<{
                   <td className={`${td} text-slate-600 whitespace-nowrap`}>{l.employee || <span className="text-slate-300">—</span>}</td>
                   <td className={`${td} text-right font-mono font-bold text-rose-700 whitespace-nowrap`}>{fmt(l.alloc)}</td>
                 </tr>
-              ))}
+              )} />
               {!lines.length && <EmptyRow cols={7} />}
             </tbody>
             {lines.length > 0 && (

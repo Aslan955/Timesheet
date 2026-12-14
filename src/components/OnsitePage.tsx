@@ -21,6 +21,7 @@ import { execHodOf, execOrgOf, hodApproves, hodViewsOnly, isHodRole } from '../o
 import { useOnsite } from '../onsite/OnsiteContext';
 import { Badge, ConfirmModal, FormData, HistoryModal, IconBtn, OnsiteFormModal, RejectModal, RoleSwitcher, Toast, closingLabel } from './onsite/OnsiteUi';
 
+import { PagedRows } from './erp/Paging';
 export type Scope = 'all' | 'mine' | 'pending';
 
 /** Đếm "Y/c của tôi" / "Cần phê duyệt" cho thẻ Onsite (TotalRequestsService.BuildOnsiteCounts). */
@@ -418,7 +419,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
                 </thead>
                 <tbody>
                   {rows.length === 0 && <tr><td colSpan={10} className="text-center text-gray-400 py-8">Không có dữ liệu</td></tr>}
-                  {rows.map((r, i) => {
+                  <PagedRows rows={rows} render={(r, i) => {
                     const p = proj(r.projectId), e = emp(r.employeeId);
                     const owner = ownerBranch(r), lock = closed(r);
                     return (
@@ -482,7 +483,7 @@ export const OnsiteRequestPanel: React.FC<{ embedded?: boolean; initialScope?: S
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                 </tbody>
               </table>
             </div>

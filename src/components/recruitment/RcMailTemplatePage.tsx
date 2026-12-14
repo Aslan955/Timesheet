@@ -11,6 +11,7 @@ import { MailTemplate, norm } from '../../recruitment/rc/rcData';
 import { ToneTag } from './rcUi';
 import { FormField } from '../onboarding/onbUi';
 
+import { PagedRows } from '../erp/Paging';
 export const RcMailTemplatePage: React.FC = () => {
   const rc = useRc();
   const { toast, toastNode } = useToast();
@@ -83,7 +84,7 @@ export const RcMailTemplatePage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {rows.map((t) => (
+              <PagedRows rows={rows} render={(t) => (
                 <tr key={t.code} className={erp.tr}>
                   <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{t.code}</td>
                   <td className={erp.td}>{t.name}</td>
@@ -104,7 +105,7 @@ export const RcMailTemplatePage: React.FC = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>

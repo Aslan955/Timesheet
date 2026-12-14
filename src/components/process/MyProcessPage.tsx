@@ -19,6 +19,7 @@ import { FieldInput, FieldView, autoCodeOf, fieldError, formulaValue, hiddenByDe
 import { RUN_SOURCES, renderTitle } from './processStore';
 import { ProcIcon } from './ProcIcon';
 
+import { PagedRows } from '../erp/Paging';
 const CRUMBS = ['Quy trình', 'Quy trình của tôi'];
 type Mode = { kind: 'list' } | { kind: 'pick' } | { kind: 'form'; id: string } | { kind: 'detail'; id: string };
 type TabKey = 'todo' | 'mine' | 'done' | 'related' | 'draft';
@@ -267,7 +268,7 @@ const RequestList: React.FC<{ setMode: (m: Mode) => void; flash: (m: string) => 
                   </td>
                 </tr>
               )}
-              {rows.map((r, i) => {
+              <PagedRows rows={rows} render={(r, i) => {
                 const run = currentRun(r);
                 const od = isOverdue(r);
                 const canQuick = run?.assignee === user && r.quickSteps.includes(run.stepId) && !run.def.fields.some((f) => f.required);
@@ -336,7 +337,7 @@ const RequestList: React.FC<{ setMode: (m: Mode) => void; flash: (m: string) => 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>

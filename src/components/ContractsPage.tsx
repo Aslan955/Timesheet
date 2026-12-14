@@ -28,6 +28,7 @@ import { downloadBytes, mergeDocx, soThanhChu, zip } from './contracts/docx';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { PRINT_CSS, PrintDialog, type PrintItem, type PrintJob } from './contracts/PrintDialog';
 
+import { PagedRows } from './erp/Paging';
 // ==========================================================================
 // Danh mục
 // ==========================================================================
@@ -1083,7 +1084,7 @@ const ContractList: React.FC<{ s: Store; setMode: (m: Mode) => void; flash: (m: 
   const [adv, setAdv] = useState<Adv>(ADV0);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'signDate', dir: -1 });
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(25);
+  const [size, setSize] = useState(10);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [visible, setVisible] = useState<string[]>(loadCols);
   const [panel, setPanel] = useState<'' | 'import' | 'renew' | 'delete'>('');
@@ -1513,7 +1514,7 @@ const ContractList: React.FC<{ s: Store; setMode: (m: Mode) => void; flash: (m: 
                   <span className="ml-auto flex items-center gap-1.5">
                     Số dòng/trang
                     <select value={size} onChange={(e) => setSize(Number(e.target.value))} className={`${erp.input} h-6 w-16 px-1`}>
-                      {[10, 25, 50, 100].map((n) => (
+                      {[10, 20, 50, 100].map((n) => (
                         <option key={n}>{n}</option>
                       ))}
                     </select>
@@ -1617,7 +1618,7 @@ const NoContractTable: React.FC<{ workers: Worker[]; onAdd: (id: string) => void
           </tr>
         </thead>
         <tbody>
-          {workers.map((w, i) => (
+          <PagedRows rows={workers} render={(w, i) => (
             <tr key={w.id} className={erp.tr}>
               <td className={`${erp.td} border-l-0 text-center text-slate-500`}>{i + 1}</td>
               <td className={`${erp.td} ${erp.code} font-semibold`}>{w.code}</td>
@@ -1631,7 +1632,7 @@ const NoContractTable: React.FC<{ workers: Worker[]; onAdd: (id: string) => void
                 </button>
               </td>
             </tr>
-          ))}
+          )} />
           {!workers.length && (
             <tr>
               <td colSpan={7} className="px-3 py-10 text-center text-[12.5px] text-slate-400">
@@ -2614,7 +2615,7 @@ const ContractDetail: React.FC<{
               {d.files.length ? (
                 <table className={erp.table}>
                   <tbody>
-                    {d.files.map((f, i) => (
+                    <PagedRows rows={d.files} render={(f, i) => (
                       <tr key={f.id} className={erp.tr}>
                         <td className={`${erp.td} border-l-0 w-10 text-center text-slate-500`}>{i + 1}</td>
                         <td className={erp.td}>
@@ -2632,7 +2633,7 @@ const ContractDetail: React.FC<{
                           </td>
                         )}
                       </tr>
-                    ))}
+                    )} />
                   </tbody>
                 </table>
               ) : (
@@ -2659,7 +2660,7 @@ const ContractDetail: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {others.map((x, i) => (
+              <PagedRows rows={others} render={(x, i) => (
                 <tr key={x.id} onClick={() => x.id !== d.id && setMode({ kind: 'detail', id: x.id })} className={`${x.id === d.id ? 'bg-[#dbe8f8] font-semibold' : `${erp.tr} cursor-pointer`}`}>
                   <td className={`${erp.td} border-l-0 text-center text-slate-500`}>{i + 1}</td>
                   <td className={`${erp.td} ${erp.code}`}>{x.no}</td>
@@ -2674,7 +2675,7 @@ const ContractDetail: React.FC<{
                     <StateTag st={stateOf(x, s.contracts, SOON_DAYS, w?.working)} />
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -2693,17 +2694,17 @@ const ContractDetail: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {(d.prints || [])
+              <PagedRows rows={(d.prints || [])
                 .map((p, i) => ({ p, n: i + 1 }))
                 .reverse()
-                .map(({ p, n }) => (
+                } render={({ p, n }) => (
                   <tr key={n} className={erp.tr}>
                     <td className={`${erp.td} border-l-0 text-center font-semibold`}>{n}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>{fmtAt(p.at)}</td>
                     <td className={erp.td}>{p.by}</td>
                     <td className={`${erp.td} border-r-0`}>{p.docs.join(' · ')}</td>
                   </tr>
-                ))}
+                )} />
               {!(d.prints || []).length && (
                 <tr>
                   <td colSpan={4} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -2729,7 +2730,7 @@ const ContractDetail: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {[...d.history].reverse().map((h, i) => (
+              <PagedRows rows={[...d.history].reverse()} render={(h, i) => (
                 <tr key={i} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{fmtAt(h.at)}</td>
                   <td className={erp.td}>{h.by}</td>
@@ -2746,7 +2747,7 @@ const ContractDetail: React.FC<{
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
               {!d.history.length && (
                 <tr>
                   <td colSpan={4} className="px-3 py-8 text-center text-slate-400">
@@ -2862,7 +2863,7 @@ const RenewPanel: React.FC<{ s: Store; rows: Row[]; onClose: () => void; onDone:
             </tr>
           </thead>
           <tbody>
-            {plan.map((p, i) => {
+            <PagedRows rows={plan} render={(p, i) => {
               const k = cfgOf(p.r.w.id, p.last);
               const setK = (patch: Partial<{ type: CType; term: string; from: string }>) =>
                 setCfg((o) => {
@@ -2918,7 +2919,7 @@ const RenewPanel: React.FC<{ s: Store; rows: Row[]; onClose: () => void; onDone:
                   )}
                 </tr>
               );
-            })}
+            }} />
           </tbody>
         </table>
       </div>
@@ -3190,7 +3191,7 @@ const ImportPanel: React.FC<{ s: Store; onClose: () => void; flash: (m: string) 
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => (
+                <PagedRows rows={shown} render={(r) => (
                   <tr key={r.line} className={erp.tr}>
                     <td className={`${erp.td} border-l-0 text-center text-slate-500`}>{r.line}</td>
                     <td className={erp.td}>
@@ -3204,7 +3205,7 @@ const ImportPanel: React.FC<{ s: Store; onClose: () => void; flash: (m: string) 
                     <td className={`${erp.td} ${erp.num}`}>{r.c ? money(salaryOf(r.c)) : ''}</td>
                     <td className={`${erp.td} border-r-0 ${r.err ? 'text-rose-600' : 'text-slate-500'}`}>{r.err || (r.kind === 'Cập nhật' ? r.c?.history[r.c.history.length - 1]?.changes?.join(' · ') : r.kind === 'Không đổi' ? 'Dữ liệu trùng với hợp đồng hiện có' : '')}</td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>
@@ -3406,7 +3407,7 @@ const SignerSetup: React.FC<{ s: Store; onBack: () => void; flash: (m: string) =
               </tr>
             </thead>
             <tbody>
-              {list.map((x, i) => {
+              <PagedRows rows={list} render={(x, i) => {
                 const used = s.contracts.filter((c) => (x.signerId ? c.signerId === x.signerId : c.signer === x.signer) && (!x.unit || c.unit === x.unit) && x.types.includes(c.type)).length;
                 return (
                   <tr key={x.id} className={form?.id === x.id ? 'bg-[#dbe8f8]' : erp.tr}>
@@ -3457,7 +3458,7 @@ const SignerSetup: React.FC<{ s: Store; onBack: () => void; flash: (m: string) =
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!list.length && (
                 <tr>
                   <td colSpan={10} className="px-3 py-10 text-center text-slate-400">
@@ -3493,7 +3494,7 @@ const AppendixHistory: React.FC<{ items: ContractAppendix[]; nextOf: (i: number)
           </tr>
         </thead>
         <tbody>
-          {items.map((a, i) => (
+          <PagedRows rows={items} render={(a, i) => (
             <tr key={a.id} className={erp.tr}>
               <td className={`${td} border-l-0 text-slate-500`}>{items.length - i}</td>
               <td className={`${td} font-semibold`}>
@@ -3523,7 +3524,7 @@ const AppendixHistory: React.FC<{ items: ContractAppendix[]; nextOf: (i: number)
                 {a.updatedAt && <span className="block text-[11px] text-amber-700">Sửa: {a.updatedBy} · {dmy(a.updatedAt.slice(0, 10))}</span>}
               </td>
             </tr>
-          ))}
+          )} />
         </tbody>
       </table>
     </div>

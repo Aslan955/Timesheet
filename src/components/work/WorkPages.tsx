@@ -11,6 +11,7 @@ import {
 } from '../../work/workStore';
 import { Avatar, IssueKey, IssueRow, PriorityIcon, StatusLozenge, TypeIcon, WorkToolbar, flash } from './workUi';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Bảng issue theo bộ lọc (dùng ở Tìm kiếm và tab Danh sách issue của project)
 // ==========================================================================
@@ -199,7 +200,7 @@ export const IssueTable: React.FC<{ fixed?: Criteria; hideProject?: boolean }> =
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, 300).map((i) => {
+              <PagedRows rows={rows} render={(i) => {
                 const p = projectOf(s, i.projectId);
                 return (
                   <tr key={i.id} className={`${erp.tr} cursor-pointer`} onClick={() => openIssue(i.id)}>
@@ -229,7 +230,7 @@ export const IssueTable: React.FC<{ fixed?: Criteria; hideProject?: boolean }> =
                     <td className={`${erp.td} whitespace-nowrap text-slate-500`}>{dt(i.updatedAt)}</td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={12} className={`${erp.td} text-center text-slate-400 py-6`}>
@@ -355,7 +356,7 @@ export const MyWorkPage: React.FC<{ onNavigate?: (p: string) => void }> = ({ onN
                   </tr>
                 </thead>
                 <tbody>
-                  {ts.map((r) => (
+                  <PagedRows rows={ts} render={(r) => (
                     <tr key={r.projectId} className={erp.tr}>
                       <td className={`${erp.td} text-[12px]`} title={r.issues.join(', ')}>
                         <b className="font-mono">{r.projectKey}</b>
@@ -368,7 +369,7 @@ export const MyWorkPage: React.FC<{ onNavigate?: (p: string) => void }> = ({ onN
                       ))}
                       <td className={`${erp.td} ${erp.num} font-bold`}>{r.total}</td>
                     </tr>
-                  ))}
+                  )} />
                   {ts.length > 0 && (
                     <tr className={erp.totalRow}>
                       <td className={erp.td}>Tổng ngày</td>
@@ -556,7 +557,7 @@ export const WorkComparePage: React.FC<{ onNavigate?: (p: string) => void }> = (
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              <PagedRows rows={rows} render={(r) => (
                 <tr key={r.code} className={erp.tr}>
                   <td className={`${erp.td} font-mono text-slate-500`}>{r.code}</td>
                   <td className={`${erp.td} whitespace-nowrap`}>{r.group}</td>
@@ -578,7 +579,7 @@ export const WorkComparePage: React.FC<{ onNavigate?: (p: string) => void }> = (
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>

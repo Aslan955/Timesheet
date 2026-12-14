@@ -32,7 +32,7 @@ export const DxGrid: React.FC<{
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [virtual, setVirtual] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
 

@@ -21,6 +21,7 @@ import { HRTimesheetPage } from './HRTimesheetPage';
 import { ProjectTimesheetPage } from './ProjectTimesheetPage';
 import { Calendar, Users, ShieldCheck, Briefcase } from 'lucide-react';
 
+import { PagedRows } from './erp/Paging';
 export const TimesheetV2Page: React.FC = () => {
   const [timeLeft, setTimeLeft] = useState(24 * 3600 - 1);
   React.useEffect(() => {
@@ -430,7 +431,7 @@ export const TimesheetV2Page: React.FC = () => {
                  </tr>
                </thead>
                <tbody className="divide-y divide-slate-200 text-[13px] text-slate-700 bg-white">
-                 {filteredTimesheets.slice(0, 15).map((item, idx) => {
+                 <PagedRows rows={filteredTimesheets} render={(item, idx) => {
                    const isSelected = selectedIds.includes(item.id);
                    const isRed = [0, 1, 4, 5, 6, 7, 11].includes(idx);
                    const textColor = isRed ? 'text-rose-600 font-medium' : 'text-slate-700';
@@ -519,7 +520,7 @@ export const TimesheetV2Page: React.FC = () => {
                        </td>
                      </tr>
                    );
-                 })}
+                 }} />
                  
                  {filteredTimesheets.length === 0 && (
                    <tr>

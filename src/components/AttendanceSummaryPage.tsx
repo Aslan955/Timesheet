@@ -23,6 +23,7 @@ import {
   addMonths, buildReport, closeMonth, fmtDateTime, fmtMonth, reopenMonth, setPayrollLocked, useClosing,
 } from '../business/attendanceClosingStore';
 
+import { PagedRows } from './erp/Paging';
 interface EmployeeSummary {
   id: string; // STT
   employeeId: string;
@@ -636,7 +637,7 @@ export const AttendanceSummaryPage: React.FC = () => {
             {/* Table Body */}
             <tbody className="divide-y divide-slate-200/70 text-[11.5px] text-slate-700 font-bold bg-white">
               {filteredData.length > 0 ? (
-                filteredData.map((row, idx) => {
+                <PagedRows rows={filteredData} render={(row, idx) => {
                   const isSelected = selectedIds.includes(row.id);
                   const monthLabel = selectedMonth && selectedMonth.includes('-') 
                     ? `Tháng ${selectedMonth.split('-')[1]}/${selectedMonth.split('-')[0]}`
@@ -788,7 +789,7 @@ export const AttendanceSummaryPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })
+                }} />
               ) : (
                 <tr>
                   <td colSpan={11} className="py-8 text-center text-slate-450">

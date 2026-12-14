@@ -12,6 +12,7 @@ import { KHOIS, KHOI_DIRECTOR, KHOI_NAME, Khoi, latestVersion, periodLabel, rows
 import { BLOCK_TAG } from './PayrollListPage';
 import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const dmy = (iso?: string) => {
   if (!iso) return '—';
@@ -176,7 +177,7 @@ export const PayrollApprovalPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((r, i) => (
+                  <PagedRows rows={shown} render={(r, i) => (
                     <tr key={r.code} className={erp.tr}>
                       <td className={`${erp.td} text-center text-slate-500 border-l-0`}>{i + 1}</td>
                       <td className={`${erp.td} ${erp.code}`}>{r.code}</td>
@@ -187,7 +188,7 @@ export const PayrollApprovalPage: React.FC = () => {
                       <td className={`${erp.td} ${erp.num}`}>{money(r.net)}</td>
                       <td className={`${erp.td} ${erp.num} border-r-0`}>{money(r.cost)}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
                 <tfoot>
                   <tr className={erp.totalRow}>

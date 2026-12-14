@@ -12,6 +12,7 @@ import { ToneTag } from './rcUi';
 import { FormField } from '../onboarding/onbUi';
 import { eventDate, isInterviewKind, isLatestInvite, isPastInterview } from './rcMailRules';
 
+import { PagedRows } from '../erp/Paging';
 const CANCEL_REASONS = ['Ứng viên từ chối', 'Công ty huỷ', 'Khác'];
 
 export const RcMailHistory: React.FC<{ candidateId: string; onDone?: (msg: string) => void }> = ({ candidateId, onDone }) => {
@@ -62,7 +63,7 @@ export const RcMailHistory: React.FC<{ candidateId: string; onDone?: (msg: strin
               </td>
             </tr>
           )}
-          {rows.map((m) => {
+          <PagedRows rows={rows} render={(m) => {
             const invite = isInterviewKind(m.kind) && m.ok && !!m.eventId;
             const past = invite && isPastInterview(m);
             const canCancel = invite && !m.cancelled && !past && isLatestInvite(m, rc.mailLogs);
@@ -131,7 +132,7 @@ export const RcMailHistory: React.FC<{ candidateId: string; onDone?: (msg: strin
                 )}
               </React.Fragment>
             );
-          })}
+          }} />
         </tbody>
       </table>
 

@@ -160,6 +160,15 @@ export const dueChangesOf = (r: Pick<Receivable, 'history'>) =>
   r.history.filter((h) => h.action === 'Điều chỉnh lịch thanh toán' || (h.action === 'Sửa thông tin' && h.detail.includes('Hạn thanh toán:'))).length;
 /** Giờ chốt số liệu hàng ngày (giờ Việt Nam). */
 export const SNAPSHOT_HOUR = 23;
+/**
+ * Ngày bắt đầu chốt số liệu: Ngày chốt (tab Biểu đồ) / So sánh ngày (tab So sánh) chỉ chọn từ ngày này.
+ * Giả lập = 90 ngày trước hôm nay; hệ thống thật = ngày tác vụ chốt 23:00 bắt đầu chạy (các ngày trước đó không có số liệu).
+ */
+export const snapshotStart = () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 90);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 /** Thời điểm chốt số liệu của ngày (YYYY-MM-DD) — 23:00 giờ Việt Nam. */
 export const snapshotCutoff = (day: string) => Date.parse(`${day}T${String(SNAPSHOT_HOUR).padStart(2, '0')}:00:00+07:00`);
 const isoOfDmy = (v: string) => {

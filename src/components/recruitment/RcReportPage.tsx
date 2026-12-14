@@ -164,7 +164,7 @@ export const RcReportPage: React.FC<{ onNavigate?: (menuTitle: string) => void }
   const [filter, setFilter] = useState<ReportFilter>(() => defaultFilter(today));
   const [monthOpen, setMonthOpen] = useState(true);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
+  const [size, setSize] = useState(10);
 
   const locked = perm === 'Read' ? OWN_BLOCK : null;
   const set = (patch: Partial<ReportFilter>) => { setFilter((f) => ({ ...f, ...patch })); setPage(1); };

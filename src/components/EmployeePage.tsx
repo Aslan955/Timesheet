@@ -18,12 +18,14 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  AlertTriangle, Briefcase, Calendar, Check, ChevronDown, Camera, Download, FileSignature, FileSpreadsheet, FileText, GraduationCap, Hash, History, IdCard,
+  AlertTriangle, PhoneCall, Briefcase, Calendar, Check, ChevronDown, Camera, Download, FileSignature, FileSpreadsheet, FileText, GraduationCap, Hash, History, IdCard,
   LayoutList, Lock, NotebookPen, Paperclip, Pencil, Plus, Save, Search, Table2, Trash2, Upload, User, UserPlus, X,
 } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Tag, erp } from './erp/Erp';
 import { DIVISIONS } from '../business/BusinessProjectContext';
 
+import { PagedRows } from './erp/Paging';
+import { EmployeeWorkTab } from './WorkHistoryPage';
 // ==========================================================================
 // Dữ liệu
 // ==========================================================================
@@ -144,6 +146,12 @@ export interface Employee {
   permanentAddress: string;
   /** Số người phụ thuộc (giảm trừ gia cảnh). */
   dependents: string;
+  // Người liên hệ khẩn cấp
+  emergencyName: string;
+  /** Cha / Mẹ / Anh / Chị / Em / Khác */
+  emergencyRelation: string;
+  emergencyAddress: string;
+  emergencyPhone: string;
   // Học vấn
   education: string;
   school: string;
@@ -219,6 +227,10 @@ const mk = (
     currentAddress: '',
     permanentAddress: '',
     dependents: '0',
+    emergencyName: '',
+    emergencyRelation: '',
+    emergencyAddress: '',
+    emergencyPhone: '',
     education: 'Cử nhân',
     school: '',
     major: '',
@@ -300,6 +312,10 @@ const SEED: Employee[] = [
     manager: 'NGUYỄN QUANG HUY',
     birthDate: '1995-07-16',
     phone: '0912345678',
+    emergencyName: 'HOÀNG VĂN MINH',
+    emergencyRelation: 'Cha',
+    emergencyAddress: 'Phường Lam Hạ, TP Phủ Lý, Hà Nam',
+    emergencyPhone: '0912000556',
     personalEmail: 'khoi.hoang95@example.com',
     currentAddress: 'Ngõ 12 Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội',
     permanentAddress: 'Số 25, tổ dân phố 3, phường Lam Hạ, TP Phủ Lý, Hà Nam',
@@ -326,7 +342,7 @@ const SEED: Employee[] = [
     updatedBy: 'hr.lan',
   }),
   mk('V00412', 'TRẦN THỊ MAI ANH', 'anhttm', 'G1', 'Delivery', 'BA', 'Lead', '2023-08-01', 'Đang làm việc', {
-    gender: 'Nữ', birthDate: '1992-03-09', maritalStatus: 'Đã kết hôn', dependents: '2', phone: '0987000412', school: 'Học viện Công nghệ Bưu chính Viễn thông', major: 'Công nghệ thông tin', gradYear: '2014', experience: '12', bankName: 'Vietcombank', bankAccount: '0011000000412', idNo: '001192000412', taxCode: '8100000412',
+    gender: 'Nữ', birthDate: '1992-03-09', maritalStatus: 'Đã kết hôn', dependents: '2', phone: '0987000412', emergencyName: 'LÊ QUANG HẢI', emergencyRelation: 'Khác', emergencyAddress: 'Cầu Giấy, Hà Nội', emergencyPhone: '0987000413', school: 'Học viện Công nghệ Bưu chính Viễn thông', major: 'Công nghệ thông tin', gradYear: '2014', experience: '12', bankName: 'Vietcombank', bankAccount: '0011000000412', idNo: '001192000412', taxCode: '8100000412',
   }),
   mk('V00478', 'LÊ VĂN ĐỨC', 'duclv', 'G1', 'Sản xuất', 'Developer', 'Middle', '2024-02-19', 'Đang làm việc', {
     birthDate: '1997-11-02', techStack: 'Java, Spring Boot, Oracle', school: 'Đại học Bách khoa Hà Nội', major: 'Khoa học máy tính', gradYear: '2019', experience: '5', bankName: 'Techcombank', bankAccount: '19030000478',
@@ -469,7 +485,11 @@ interface FieldDef {
   /** Chỉ HR xem đủ; vai trò khác thấy số đã che. */
   sensitive?: boolean;
   placeholder?: string;
+  /** Nhãn ngắn hiện trên màn chi tiết (nhãn đầy đủ dùng cho Import / Xuất Excel / lịch sử). */
+  short?: string;
 }
+/** Mối quan hệ của người liên hệ khẩn cấp. */
+export const EMERGENCY_RELATIONS = ['Cha', 'Mẹ', 'Anh', 'Chị', 'Em', 'Khác'];
 const HEAD_FIELDS: FieldDef[] = [
   { key: 'code', label: 'Mã NV', required: true },
   { key: 'fullName', label: 'Họ và tên', required: true, readonly: true },
@@ -515,6 +535,15 @@ const SECTIONS: SectionDef[] = [
       { key: 'vehicle', label: 'Thông tin xe', placeholder: 'Biển số, loại xe' },
       { key: 'permanentAddress', label: 'Địa chỉ thường trú' },
       { key: 'dependents', label: 'Số người phụ thuộc', type: 'number', min: 0, max: 20, unit: 'người', placeholder: '0' },
+    ],
+  },
+  {
+    title: 'Người liên hệ khẩn cấp',
+    fields: [
+      { key: 'emergencyName', label: 'Họ và tên người liên hệ', short: 'Họ và tên', placeholder: 'vd: NGUYỄN VĂN A' },
+      { key: 'emergencyRelation', label: 'Mối quan hệ', type: 'select', options: EMERGENCY_RELATIONS },
+      { key: 'emergencyAddress', label: 'Địa chỉ người liên hệ', short: 'Địa chỉ' },
+      { key: 'emergencyPhone', label: 'SĐT người liên hệ', short: 'Số điện thoại', placeholder: 'vd: 0912 xxx xxx' },
     ],
   },
   {
@@ -570,6 +599,13 @@ const validate = (e: Employee, all: Employee[]): Record<string, string> => {
   if (e.companyEmail && !/^\S+@\S+\.\S+$/.test(e.companyEmail)) err.companyEmail = 'Email không hợp lệ';
   if (e.personalEmail && !/^\S+@\S+\.\S+$/.test(e.personalEmail)) err.personalEmail = 'Email không hợp lệ';
   if (e.phone && !/^0\d{9}$/.test(e.phone.replace(/\s/g, ''))) err.phone = 'Gồm 10 số, bắt đầu bằng 0';
+  if (e.emergencyPhone && !/^0\d{9}$/.test(e.emergencyPhone.replace(/\s/g, ''))) err.emergencyPhone = 'Gồm 10 số, bắt đầu bằng 0';
+  // Đã nhập người liên hệ khẩn cấp ⇒ cần đủ Họ tên, Mối quan hệ, SĐT để liên lạc được
+  if (e.emergencyName || e.emergencyRelation || e.emergencyAddress || e.emergencyPhone) {
+    if (!e.emergencyName.trim()) err.emergencyName = 'Nhập họ tên người liên hệ';
+    if (!e.emergencyRelation) err.emergencyRelation = 'Chọn mối quan hệ';
+    if (!e.emergencyPhone.trim()) err.emergencyPhone = 'Nhập số điện thoại';
+  }
   if (e.idNo && !/^\d{12}$/.test(e.idNo)) err.idNo = 'CCCD gồm 12 số';
   if (e.taxCode && !/^\d{10}(\d{3})?$/.test(e.taxCode)) err.taxCode = 'MST gồm 10 hoặc 13 số';
   if (e.userName && all.some((x) => x.id !== e.id && x.userName === e.userName)) err.userName = 'UserName đã gán cho nhân viên khác';
@@ -703,7 +739,7 @@ const fieldNode = (
     if (f.key === 'code') return <span className="font-mono font-bold text-[#1f5fa8] text-[16px]">{String(v)}</span>;
     if (f.key === 'fullName') return <span className="font-bold text-slate-900 uppercase text-[14px]">{String(v)}</span>;
     if (f.key === 'companyEmail' || f.key === 'personalEmail') return <span className="text-[#1f5fa8]">{String(v)}</span>;
-    if (f.sensitive || f.key === 'phone') return <span className="tabular-nums">{String(v)}</span>;
+    if (f.sensitive || f.key === 'phone' || f.key === 'emergencyPhone') return <span className="tabular-nums">{String(v)}</span>;
     if (f.type === 'date') return <span className="tabular-nums">{dmy(String(v))}</span>;
     if (f.type === 'number') return <span className="tabular-nums">{showValue(f, v)}</span>;
     return String(v);
@@ -728,7 +764,7 @@ const fieldNode = (
     input = (
       <select value={String(v ?? '')} onChange={(e) => onChange(f.key, e.target.value)} className={`${erp.inputFull} ${!v ? 'text-slate-400' : ''} ${err}`}>
         <option value="" disabled={f.required}>
-          — Chọn {f.label.toLowerCase()} —
+          — Chọn {(f.short || f.label).toLowerCase()} —
         </option>
         {opts.map((o) => (
           <option key={o} value={o} className="text-slate-800">
@@ -774,7 +810,7 @@ const fieldNode = (
 };
 const label = (f: FieldDef, editing: boolean) => (
   <>
-    {f.label}
+    {f.short || f.label}
     {editing && f.required && <span className="text-rose-600 ml-0.5">*</span>}
   </>
 );
@@ -1009,7 +1045,7 @@ const EmployeeList: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {rows.map((e, i) => {
+              <PagedRows rows={rows} render={(e, i) => {
                 const c = currentContract(e);
                 return (
                   <tr key={e.id} onClick={() => onOpen(e.id)} className={`${erp.tr} cursor-pointer`}>
@@ -1030,7 +1066,7 @@ const EmployeeList: React.FC<{
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={LIST_HEAD.length} className="px-3 py-10 text-center text-[12.5px] text-slate-400">
@@ -1059,6 +1095,7 @@ const EN_LABEL: Partial<Record<FieldKey, string>> = {
   idDate: 'Issue Date', idPlace: 'Place Of Issue', taxCode: 'Tax Code', permanentAddress: 'Permanent Address', currentAddress: 'Current Address', dependents: 'Number of Dependents',
   socialInsNo: 'Social Insurance Number', education: 'Education Level', school: 'University', major: 'Major', gradYear: 'Year of Graduation',
   experience: 'Work Experience', bankAccount: 'BankAccount', bankName: 'BankName',
+  emergencyName: 'Emergency Contact Name', emergencyRelation: 'Emergency Contact Relationship', emergencyAddress: 'Emergency Contact Address', emergencyPhone: 'Emergency Contact Phone',
 };
 export const norm = (s: unknown) =>
   String(s ?? '')
@@ -1405,6 +1442,7 @@ const downloadTemplate = () => {
     vehicle: '', permanentAddress: 'Nam Định', dependents: 0, education: 'Kỹ sư', gradYear: 2022, school: 'Đại học Bách khoa Hà Nội', experience: 2,
     major: 'Công nghệ thông tin', idNo: '036200000630', idDate: '10/05/2021', idPlace: 'Cục CS QLHC về TTXH', taxCode: '8000000630',
     socialInsNo: '', bankAccount: '1900000630', bankName: 'Techcombank', note: '',
+    emergencyName: 'NGUYỄN VĂN HÙNG', emergencyRelation: 'Cha', emergencyAddress: 'Nam Định', emergencyPhone: '0912000631',
   };
   const ws = XLSX.utils.aoa_to_sheet([cols.map((f) => (IMPORT_REQUIRED.includes(f.key) ? `${f.label} *` : f.label)), cols.map((f) => sample[f.key] ?? '')]);
   ws['!cols'] = cols.map((f) => ({ wch: Math.max(12, f.label.length + 4) }));
@@ -1599,7 +1637,7 @@ const ImportPanel: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => (
+                <PagedRows rows={shown} render={(r) => (
                   <tr key={r.line} className={`${r.mode === 'error' ? 'bg-rose-50/50' : erp.tr} align-top`}>
                     <td className={`${erp.td} text-center text-slate-500 border-l-0 w-14`}>{r.line}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>
@@ -1639,7 +1677,7 @@ const ImportPanel: React.FC<{
                       {r.mode === 'new' && !r.warns.length && <span className="text-slate-400">—</span>}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>
@@ -1660,7 +1698,7 @@ const Avatar: React.FC<{ emp: Employee }> = ({ emp }) =>
 // ==========================================================================
 // Hồ sơ nhân viên
 // ==========================================================================
-type Tab = 'info' | 'history';
+type Tab = 'info' | 'work' | 'history';
 
 const EmployeeDetail: React.FC<{
   initial: Employee;
@@ -1753,7 +1791,7 @@ const EmployeeDetail: React.FC<{
       .filter((_, i) => side === undefined || i % 2 === side)
       .map((f) => ({ label: label(f, editing && (editable ? editable(f) : true)), value: node(f, editing && (editable ? editable(f) : true)) }));
   const cur = currentContract(e);
-  const SECTION_ICON: Record<string, React.ElementType> = { 'Công việc': Briefcase, 'Thông tin cá nhân': User, 'Học vấn & kinh nghiệm': GraduationCap, 'Giấy tờ, thuế & ngân hàng': IdCard };
+  const SECTION_ICON: Record<string, React.ElementType> = { 'Công việc': Briefcase, 'Thông tin cá nhân': User, 'Học vấn & kinh nghiệm': GraduationCap, 'Giấy tờ, thuế & ngân hàng': IdCard, 'Người liên hệ khẩn cấp': PhoneCall };
 
   return (
     <div className="space-y-3">
@@ -1893,6 +1931,7 @@ const EmployeeDetail: React.FC<{
         <FolderTabs
           tabs={[
             { key: 'info', label: 'Thông tin nhân sự', icon: LayoutList },
+            { key: 'work', label: 'Quá trình làm việc', icon: Briefcase },
             { key: 'history', label: `Lịch sử (${e.history.length})`, icon: History },
           ]}
           value={tab}
@@ -2015,6 +2054,8 @@ const EmployeeDetail: React.FC<{
       )}
 
 
+      {tab === 'work' && <EmployeeWorkTab emp={e} />}
+
       {tab === 'history' && (
         <Panel title="Lịch sử thay đổi" icon={History} noPad>
           <table className={erp.table}>
@@ -2028,7 +2069,7 @@ const EmployeeDetail: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {[...e.history].reverse().map((h, i) => (
+              <PagedRows rows={[...e.history].reverse()} render={(h, i) => (
                 <tr key={i} className={`${erp.tr} align-top`}>
                   <td className={`${erp.td} text-center text-slate-500 border-l-0 w-12`}>{i + 1}</td>
                   <td className={`${erp.td} whitespace-nowrap w-40`}>{dmyhm(h.at)}</td>
@@ -2046,7 +2087,7 @@ const EmployeeDetail: React.FC<{
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>

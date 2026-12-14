@@ -50,6 +50,7 @@ import {
 } from '../business/bizReport';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, Tone, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 // Categorical slot 1 / 2 (đã chạy validate_palette: PASS)
 const SERIES = { plan: '#2a78d6', actual: '#eb6834' };
 // Chỉ tiêu "Tổng quan": DT = slot 1, CP = slot 2, LN = slot 3 (3 slot đầu validate all-pairs)
@@ -981,7 +982,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
               </tr>
             </thead>
             <tbody>
-              {shown.map((x) => (
+              <PagedRows rows={shown} render={(x) => (
                 <tr key={x.project.id} onClick={() => onOpenProject(x.project.id)} className={`${erp.tr} cursor-pointer group`}>
                   <td className={`${erp.td} sticky left-0 z-10 bg-white group-hover:bg-[#eaf2fc] border-l-0`}>
                     <p className={`${erp.code} font-semibold`}>{x.project.masterCode}</p>
@@ -1023,7 +1024,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
                     );
                   })}
                 </tr>
-              ))}
+              )} />
               {!shown.length && (
                 <tr>
                   <td colSpan={18} className={`${erp.td} text-center text-slate-400 py-6`}>
@@ -1257,7 +1258,7 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const done = r.actual !== null;
                 const d = done ? r.actual! - r.plan : 0;
                 const dr = done ? ratio(r.actual!, r.plan) : null;
@@ -1284,7 +1285,7 @@ const ProjectTab: React.FC<{ projects: BizProject[]; cutoff: string; projectId: 
                     <td className={`${erp.td} ${erp.num} font-semibold border-r-0 ${cr !== null ? tone(r.cumActual!, r.cumPlan) : ''}`}>{pct(cr, 1)}</td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
             <tfoot>
               <tr className={erp.totalRow}>

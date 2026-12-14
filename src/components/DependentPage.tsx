@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
+import { PagedRows } from './erp/Paging';
 // Define the Dependent interface matching exactly all user requested fields
 export interface Dependent {
   id: string;
@@ -661,7 +662,7 @@ export const DependentPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {filteredEmployees.map((emp) => {
+                        <PagedRows rows={filteredEmployees} render={(emp) => {
                           const depCount = getDependentCountForEmployee(emp.staffId);
                           return (
                             <tr 
@@ -715,7 +716,7 @@ export const DependentPage: React.FC = () => {
                               </td>
                             </tr>
                           );
-                        })}
+                        }} />
                       </tbody>
                     </table>
                   )}
@@ -913,7 +914,7 @@ export const DependentPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {filteredDependentsForSelected.map((dep) => (
+                        <PagedRows rows={filteredDependentsForSelected} render={(dep) => (
                           <tr key={dep.id} className="hover:bg-slate-50/70 transition-colors group">
                             <td className="px-5 py-4 font-bold text-slate-800">
                               {dep.dependentName}
@@ -970,7 +971,7 @@ export const DependentPage: React.FC = () => {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                        )} />
                       </tbody>
                     </table>
                   )}
@@ -1490,7 +1491,7 @@ export const DependentPage: React.FC = () => {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-slate-700 font-semibold">
-                          {importParsedData.map((item, index) => (
+                          <PagedRows rows={importParsedData} render={(item, index) => (
                             <tr key={index} className="hover:bg-slate-50/50 font-medium">
                               <td className="px-4 py-2 font-bold text-slate-800">{item.dependentName}</td>
                               <td className="px-4 py-2">
@@ -1512,7 +1513,7 @@ export const DependentPage: React.FC = () => {
                                 </div>
                               </td>
                             </tr>
-                          ))}
+                          )} />
                         </tbody>
                       </table>
                     </div>

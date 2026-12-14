@@ -16,6 +16,7 @@ import { ALERTS_SEED, ALERT_RULES, Alert, AlertStatus } from '../../pmo/pmoData'
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 import { RoleSelect } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Trạng thái trong phiên
 // ==========================================================================
@@ -235,7 +236,7 @@ export const PmoAlertPage: React.FC<{ onNavigate?: (item: string) => void }> = (
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((a) => {
+                  <PagedRows rows={rows} render={(a) => {
                     const p = proj(a.projectId);
                     const r = rule(a.rule);
                     return (
@@ -288,7 +289,7 @@ export const PmoAlertPage: React.FC<{ onNavigate?: (item: string) => void }> = (
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                   {!rows.length && (
                     <tr>
                       <td colSpan={10} className="px-3 py-8 text-center text-slate-400 italic">

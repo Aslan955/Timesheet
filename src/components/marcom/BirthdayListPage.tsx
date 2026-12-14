@@ -20,6 +20,7 @@ import {
   isPastTimeToday, downloadPhoto,
 } from '../../marcom/marcomData';
 
+import { PagedRows } from '../erp/Paging';
 export const BirthdayListPage: React.FC = () => {
   const { employees: allEmployees, photoForYear, logs, config, refresh } = useMarcom();
   const { toast, toastNode } = useToast();
@@ -272,7 +273,7 @@ export const BirthdayListPage: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {rows.map((e) => {
+              <PagedRows rows={rows} render={(e) => {
                 const b = birthdayInYear(e, year);
                 const isToday = b.getTime() === today.getTime();
                 return (
@@ -307,7 +308,7 @@ export const BirthdayListPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>

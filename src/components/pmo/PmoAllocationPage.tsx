@@ -18,6 +18,7 @@ import { usePmo } from '../../pmo/PmoContext';
 import { Btn, ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
 import { RoleSelect } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Allocation dùng chung trong phiên (PMO-09/10/11/14)
 // ==========================================================================
@@ -255,7 +256,7 @@ export const PmoAllocationPage: React.FC<{ onNavigate?: (item: string) => void }
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              <PagedRows rows={rows} render={(r) => {
                 const isOpen = open === r.person.code;
                 const avg = r.totals.reduce((a, b) => a + b, 0) / r.totals.length;
                 return (
@@ -377,7 +378,7 @@ export const PmoAllocationPage: React.FC<{ onNavigate?: (item: string) => void }
                     )}
                   </React.Fragment>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={COLS} className="px-3 py-8 text-center text-slate-400 italic">

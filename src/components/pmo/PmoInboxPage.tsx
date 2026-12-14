@@ -11,6 +11,7 @@ import { Btn, ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
 import { RoleSelect } from './PmoBits';
 import { PmoGateSummary } from './PmoGateSummary';
 
+import { PagedRows } from '../erp/Paging';
 const KIND_CLS: Record<InboxKind, string> = {
   Gate: 'bg-violet-50 text-violet-700 border-violet-200',
   CR: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -141,7 +142,7 @@ export const PmoInboxPage: React.FC<{ onNavigate?: (item: string) => void }> = (
               </tr>
             </thead>
             <tbody>
-              {rows.map((x) => {
+              <PagedRows rows={rows} render={(x) => {
                 const p = proj(x.projectId);
                 const wd = workDays(x.submittedAt, TODAY);
                 const over = x.status === 'Chờ duyệt' && wd > x.slaDays;
@@ -237,7 +238,7 @@ export const PmoInboxPage: React.FC<{ onNavigate?: (item: string) => void }> = (
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={8} className="px-3 py-8 text-center text-slate-400 italic">

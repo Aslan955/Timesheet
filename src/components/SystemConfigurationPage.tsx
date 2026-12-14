@@ -14,6 +14,7 @@ import {
   MOCK_LEAVE_TYPES 
 } from '../constants';
 
+import { PagedRows } from './erp/Paging';
 export const SystemConfigurationPage: React.FC = () => {
   return (
     <div className="bg-transparent min-h-full p-6">
@@ -148,7 +149,7 @@ export const SystemConfigurationPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {MOCK_LEAVE_TYPES.map(type => (
+                  <PagedRows rows={MOCK_LEAVE_TYPES} render={type => (
                     <tr key={type.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4 font-bold text-gray-900">{type.name}</td>
                       <td className="px-6 py-4 text-center">
@@ -168,7 +169,7 @@ export const SystemConfigurationPage: React.FC = () => {
                          <button className="text-blue-600 font-bold hover:underline">Chỉnh sửa</button>
                       </td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>

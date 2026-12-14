@@ -34,6 +34,7 @@ import { OvertimeRequestPanel } from './OvertimePage';
 import { overtimeRequestCounts } from './overtime/OvertimeRequestList';
 import { useOvertime } from '../overtime/OvertimeContext';
 
+import { PagedRows } from './erp/Paging';
 // Request type definitions
 interface RequestType {
   id: string;
@@ -1414,7 +1415,7 @@ export const RequestManagementPage: React.FC<{ initialType?: string }> = ({ init
                 )}
               </thead>
               <tbody className="divide-y divide-gray-50 text-gray-700 font-bold">
-                {filteredInstances.map((inst, index) => {
+                <PagedRows rows={filteredInstances} render={(inst, index) => {
                   const isChecked = selectedIds.includes(inst.id);
                   const isPending = inst.status === 'Pending';
 
@@ -1587,7 +1588,7 @@ export const RequestManagementPage: React.FC<{ initialType?: string }> = ({ init
                       )}
                     </tr>
                   );
-                })}
+                }} />
               </tbody>
             </table>
           )}

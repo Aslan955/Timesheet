@@ -40,6 +40,8 @@ import { OvertimeStaffingPage } from './components/OvertimeStaffingPage';
 import { OvertimeProvider } from './overtime/OvertimeContext';
 import { PayrollProvider } from './payroll/PayrollContext';
 import { OnsiteProvider } from './onsite/OnsiteContext';
+import { MyRequestsPage } from './components/MyRequestsPage';
+import { WorkHistoryPage } from './components/WorkHistoryPage';
 import { ProjectLaborCostPage } from './components/ProjectLaborCostPage';
 import { FinancePlanProvider } from './finance/FinancePlanContext';
 import { BusinessProjectPage } from './components/BusinessProjectPage';
@@ -269,6 +271,8 @@ export default function App() {
         return <OvertimeStaffingPage />;
       case 'Onsite':
         return <OnsitePage />;
+      case 'Đơn OT & Onsite của tôi':
+        return <MyRequestsPage />;
       case 'Báo cáo Onsite':
         return <OnsiteReportPage />;
       case 'Phép cá nhân':
@@ -293,6 +297,8 @@ export default function App() {
         return <PeriodicEvaluationPage />;
       case 'Employees':
         return <EmployeePage />;
+      case 'Quá trình làm việc':
+        return <WorkHistoryPage />;
       case 'Contracts':
         return <ContractsPage />;
       case 'Quy trình của tôi':

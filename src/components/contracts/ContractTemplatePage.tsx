@@ -18,6 +18,7 @@ import { downloadBytes, inspectDocx, mergeDocx } from './docx';
 import { ExactPreview } from './PrintDialog';
 import { ACTIVE_TAG, ErrText, INACTIVE_TAG, INPUT, LINK, ME, errCls, fileSize, fmtAt, lb, nowIso, uid, useFlash } from './ui';
 
+import { PagedRows } from '../erp/Paging';
 const CRUMBS = ['Human Resources', 'Template hợp đồng'];
 type Mode = { kind: 'list' } | { kind: 'detail'; id: string; edit?: boolean } | { kind: 'new' };
 
@@ -205,7 +206,7 @@ const TemplateList: React.FC<{ setMode: (m: Mode) => void }> = ({ setMode }) => 
               </tr>
             </thead>
             <tbody>
-              {rows.map((t, i) => {
+              <PagedRows rows={rows} render={(t, i) => {
                 const unk = unknownOf(t);
                 return (
                   <tr key={t.id} className={`${erp.tr} cursor-pointer`} onClick={() => setMode({ kind: 'detail', id: t.id })}>
@@ -244,7 +245,7 @@ const TemplateList: React.FC<{ setMode: (m: Mode) => void }> = ({ setMode }) => 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={12} className="px-3 py-10 text-center text-slate-400">
@@ -793,13 +794,13 @@ const TemplateDetail: React.FC<{ mode: Exclude<Mode, { kind: 'list' }>; setMode:
               </tr>
             </thead>
             <tbody>
-              {[...f.history].reverse().map((h, i) => (
+              <PagedRows rows={[...f.history].reverse()} render={(h, i) => (
                 <tr key={i} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{fmtAt(h.at)}</td>
                   <td className={erp.td}>{h.by}</td>
                   <td className={`${erp.td} border-r-0`}>{h.action}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -1102,7 +1103,7 @@ const FieldDictionary: React.FC<{ used: Set<string>; flash: (m: string) => void 
             </tr>
           </thead>
           <tbody>
-            {rows.map((f, i) => (
+            <PagedRows rows={rows} render={(f, i) => (
               <React.Fragment key={f.key}>
               {(i === 0 || rows[i - 1].group !== f.group) && (
                 <tr>
@@ -1126,7 +1127,7 @@ const FieldDictionary: React.FC<{ used: Set<string>; flash: (m: string) => void 
                 <td className={`${erp.td} border-r-0 text-center text-slate-600`}>{usage.get(f.key) || ''}</td>
               </tr>
               </React.Fragment>
-            ))}
+            )} />
           </tbody>
         </table>
       </div>

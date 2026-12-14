@@ -11,7 +11,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRightLeft, ArrowUpRight, Equal, Filter, Layers, ListTree, Scale } from 'lucide-react';
 import { Panel, erp } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
-import { Receivable, creditOf, dueChangesOf, isForecastOverdue, remainingOf, snapshotCutoff, todayIso, useReceivables } from '../business/ReceivableContext';
+import { Receivable, creditOf, dueChangesOf, isForecastOverdue, remainingOf, snapshotCutoff, snapshotStart, todayIso, useReceivables } from '../business/ReceivableContext';
 import {
   CHART_COLORS as C,
   DIV_ORDER,
@@ -31,6 +31,7 @@ import {
   useTip,
 } from './ReceivableCharts';
 
+import { PagedRows } from './erp/Paging';
 const dmy = (d: string) => d.split('-').reverse().join('/');
 const THEN = '#9ca3af';
 const NOW = C.ok;
@@ -39,7 +40,7 @@ type Metric = { key: string; label: string; pick: (r: Receivable, day: string) =
 const METRICS: Metric[] = [
   { key: 'total', label: 'Tổng số dư phải thu', pick: () => true, hint: 'Còn phải thu, gồm thuế' },
   { key: 'over', label: 'Quá hạn theo hạn gốc', pick: (r, d) => isOver(r, d), hint: 'Hạn TT (mới nhất) đã qua so với ngày đó' },
-  { key: 'week', label: 'Đến hạn trong vòng 7 ngày', pick: (r, d) => r.dueDate >= d && r.dueDate <= addDaysIso(d, 7), hint: 'Hạn TT từ ngày đó đến 7 ngày sau' },
+  { key: 'week', label: 'Đến hạn trong vòng 7 ngày', pick: (r, d) => r.dueDate >= d && r.dueDate <= addDaysIso(d, 6), hint: 'Hạn TT từ ngày đó đến 6 ngày sau' },
   { key: 'today', label: 'Đến hạn hôm nay', pick: (r, d) => r.dueDate === d, hint: 'Hạn TT đúng ngày đó' },
   { key: 'resched', label: 'Khoản đổi hạn thu từ 3 lần trở lên', pick: (r) => dueChangesOf(r) >= 3, hint: 'Hạn TT đã đổi ≥ 3 lần tính đến lúc đó' },
   { key: 'forecast', label: 'Dự thu đến hạn chưa xuất hóa đơn', pick: (r, d) => isForecastOverdue(r, d), hint: 'Dự thu, chưa có số HĐ, đã qua hạn TT' },
@@ -87,7 +88,9 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
   const [div, setDivS] = useState('');
   const [proj, setProj] = useState('');
   const [day, setDayS] = useState(yesterday);
-  const setDay = (v: string) => setDayS(!v || v >= today ? yesterday : v);
+  // Chỉ chọn từ ngày bắt đầu chốt số liệu đến hôm qua
+  const start = snapshotStart();
+  const setDay = (v: string) => setDayS(!v || v >= today ? yesterday : v < start ? start : v);
   const setDiv = (v: string) => (setDivS(v), setProj(''));
 
   const thenAll = useMemo(() => snapshotAt(day), [snapshotAt, day]);
@@ -206,11 +209,12 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
             testId="rec-cmp-proj"
           />
         </span>
-        <span className="flex items-center gap-1.5" title="Ngày đã qua — số liệu chốt lúc 23:00 ngày đó, không thay đổi">
+        <span className="flex items-center gap-1.5" title={`Ngày đã qua — số liệu chốt lúc 23:00 ngày đó, không thay đổi. Số liệu chốt có từ ${dmy(start)}`}>
           So sánh ngày
           <input
             type="date"
             value={day}
+            min={start}
             max={yesterday}
             onChange={(e) => setDay(e.target.value)}
             className={`${erp.input} h-7 w-[136px] border-amber-400 bg-amber-50 text-amber-900`}
@@ -244,7 +248,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ m, a, b }) => (
+            <PagedRows rows={rows} render={({ m, a, b }) => (
               <tr key={m.key} className={erp.tr}>
                 <td className={erp.td}>
                   <div className="font-semibold text-slate-700">{m.label}</div>
@@ -262,7 +266,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
                   <Delta d={b.v - a.v} base={a.v} dn={b.n - a.n} />
                 </td>
               </tr>
-            ))}
+            )} />
           </tbody>
         </table>
       </Panel>
@@ -412,7 +416,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
                 </tr>
               </thead>
               <tbody>
-                {recon.detail.map(({ r, a, b, notes }) => (
+                <PagedRows rows={recon.detail} render={({ r, a, b, notes }) => (
                   <tr key={r.id} className={erp.tr}>
                     <td className={erp.td}>{r.division || NO_DIV}</td>
                     <td className={`${erp.td} ${erp.code}`}>{r.projectCode || <span className="text-slate-300">—</span>}</td>
@@ -428,7 +432,7 @@ export const ReceivableCompare: React.FC<{ items: Receivable[] }> = ({ items: al
                     </td>
                     <td className={`${erp.td} text-[11.5px] text-slate-600`}>{notes.join(' · ')}</td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>

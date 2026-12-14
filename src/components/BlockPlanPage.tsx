@@ -20,6 +20,7 @@ import { GRID_METRICS, GridMetric, cashFromRevenue, cellChanged, fillFromPakd, f
 import { BlockPlanImportModal } from './BlockPlanImportModal';
 import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Lập kế hoạch khối'];
 const YEARS = ['2025', '2026', '2027'];
 type Role = 'GĐK' | 'CFO';
@@ -499,14 +500,14 @@ export const BlockPlanPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {[...doc.history].reverse().map((h, i) => (
+              <PagedRows rows={[...doc.history].reverse()} render={(h, i) => (
                 <tr key={i} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 tabular-nums`}>{dt(h.at)}</td>
                   <td className={erp.td}>{h.by}</td>
                   <td className={`${erp.td} font-semibold`}>{h.action}</td>
                   <td className={`${erp.td} border-r-0 text-slate-600`}>{h.note || '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </Panel>
@@ -587,7 +588,7 @@ export const BlockPlanPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p, pi) => {
+                <PagedRows rows={rows} render={(p, pi) => {
                   const ok = editableMonths.get(p.id) || new Set<string>();
                   const span = `${fmtMonth(p.startDate.slice(0, 7))} → ${fmtMonth(p.endDate.slice(0, 7))}`;
                   return GRID_METRICS.map((met, mi) => {
@@ -654,7 +655,7 @@ export const BlockPlanPage: React.FC = () => {
                       </tr>
                     );
                   });
-                })}
+                }} />
                 {/* Tổng khối */}
                 {GRID_METRICS.map((met, mi) => (
                   <tr key={`total-${met.key}`} className={erp.totalRow}>

@@ -17,6 +17,7 @@ import { OVERHEAD, PAST_WEEKS, projectDetail, rateOf, weekLabel, weekNo } from '
 import { Btn, ErpPage, ErpTitleBar, Panel, Segmented, erp } from '../erp/Erp';
 import { RoleSelect, TypeTag } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 type Period = 'week' | 'month' | 'quarter';
 const PERIOD_WEEKS: Record<Period, number> = { week: 1, month: 4, quarter: 12 };
 const PERIOD_LABEL: Record<Period, string> = { week: 'Tuần', month: 'Tháng', quarter: 'Quý' };
@@ -404,7 +405,7 @@ export const PmoPnlPage: React.FC<{ onNavigate?: (item: string) => void }> = ({ 
               </tr>
             </thead>
             <tbody>
-              {sorted.map((r) => (
+              <PagedRows rows={sorted} render={(r) => (
                 <tr key={r.p.id} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap`}>
                     <button type="button" onClick={() => open(r.p)} className={`${erp.code} hover:underline cursor-pointer`} title="Mở Project Cockpit">
@@ -440,7 +441,7 @@ export const PmoPnlPage: React.FC<{ onNavigate?: (item: string) => void }> = ({ 
                     <span className="text-[10.5px] text-slate-400 ml-1">({r.eac > r.p.budget ? '+' : ''}{(pct(r.eac, r.p.budget) - 100).toFixed(0)}%)</span>
                   </td>
                 </tr>
-              ))}
+              )} />
               {!rows.length && (
                 <tr>
                   <td colSpan={12} className="px-3 py-8 text-center text-slate-400 italic">

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
+import { PagedRows } from './erp/Paging';
 export type ProjectTimesheetStatus = 'APPROVED' | 'PENDING' | 'MISMATCH' | 'REJECTED' | 'LOCKED';
 
 export interface DailyLogDetail {
@@ -895,7 +896,7 @@ export const ProjectTimesheetPage: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredData.map((item, idx) => {
+                  <PagedRows rows={filteredData} render={(item, idx) => {
                     const isSelected = selectedIds.includes(item.id);
                     const progress = item.plannedHours > 0 ? Math.round((item.actualHours / item.plannedHours) * 100) : 0;
                     const hasMismatch = item.actualHours !== item.attendanceHours;
@@ -1051,7 +1052,7 @@ export const ProjectTimesheetPage: React.FC = () => {
                         </td>
                       </tr>
                     );
-                  })
+                  }} />
                 )}
               </tbody>
             </table>
@@ -1161,7 +1162,7 @@ export const ProjectTimesheetPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {viewingMember.dailyLogs.map((log, index) => (
+                      <PagedRows rows={viewingMember.dailyLogs} render={(log, index) => (
                         <tr key={index} className={log.status === 'MISMATCH' ? 'bg-purple-50/50' : log.status === 'WEEKEND' ? 'bg-slate-50/40 text-slate-400' : ''}>
                           <td className="py-2.5 px-3">
                             <span className="font-bold text-slate-800">{log.dayOfWeek}</span>
@@ -1196,7 +1197,7 @@ export const ProjectTimesheetPage: React.FC = () => {
                             )}
                           </td>
                         </tr>
-                      ))}
+                      )} />
                     </tbody>
                   </table>
                 </div>

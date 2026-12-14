@@ -15,6 +15,7 @@ import { KHOI, PMO_PROJECTS, TODAY, dmy } from '../../pmo/pmo';
 import { SYS_ROLES, SysRole, USER_ROLES, UserRole } from '../../pmo/pmoData';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Lưu trong phiên
 // ==========================================================================
@@ -301,7 +302,7 @@ export const PmoUserRolePage: React.FC<{ onNavigate?: (item: string) => void }> 
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((r) => {
+                  <PagedRows rows={shown} render={(r) => {
                     const multi = (countByUser.get(r.user) || 0) > 1;
                     const editing = editId === r.id && draft;
                     const confirming = confirmId === r.id;
@@ -421,7 +422,7 @@ export const PmoUserRolePage: React.FC<{ onNavigate?: (item: string) => void }> 
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                   {!shown.length && (
                     <tr>
                       <td colSpan={8} className="px-3 py-8 text-center text-slate-400 italic">

@@ -1,15 +1,16 @@
 /**
- * Công nợ phải thu › tab Biểu đồ — 10 biểu đồ, MỖI biểu đồ có bộ lọc riêng: Khối (mặc định Toàn công ty) → Dự án → Ngày chốt.
+ * Công nợ phải thu › tab Biểu đồ — 9 biểu đồ, MỖI biểu đồ có bộ lọc riêng: Khối (mặc định Toàn công ty) → Dự án → Ngày chốt.
  *  - Ngày chốt: mặc định hôm nay (số liệu hiện tại); chọn ngày quá khứ ⇒ số liệu chốt lúc 23:00 ngày đó, mọi mốc "hôm nay" tính theo ngày chốt.
  *  - Dữ liệu đầu vào là các công nợ người xem được thấy (theo Phân quyền / "Xem với tư cách").
  * Biểu đồ vẽ bằng HTML/CSS/SVG (không thêm thư viện); mỗi biểu đồ có chế độ xem dạng bảng.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClockOff, BarChart3, FileClock, FolderKanban, Filter, History, Users, CalendarCheck, CalendarClock, CalendarRange, Hourglass, PieChart } from 'lucide-react';
+import { AlarmClockOff, BarChart3, FileClock, FolderKanban, Filter, History, Users, CalendarCheck, CalendarClock, Hourglass, PieChart } from 'lucide-react';
 import { Panel, Segmented, erp } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
-import { Receivable, actualPayDate, creditOf, daysBetween, dueChangesOf, isForecastOverdue, remainingOf, todayIso, totalOf, useReceivables } from '../business/ReceivableContext';
+import { Receivable, daysBetween, dueChangesOf, isForecastOverdue, remainingOf, snapshotStart, todayIso, totalOf, useReceivables } from '../business/ReceivableContext';
 
+import { PagedRows } from './erp/Paging';
 // Màu theo vai trò (bảng màu phân loại đã kiểm tra độ phân biệt cho người mù màu): xanh = chưa quá hạn / đến hạn, cam = quá hạn, xanh ngọc = đã thu
 const C = { top: '#1f4e79', ok: '#257de0', over: '#f47230', paid: '#00b894', week: '#1f4e79', today: '#0f766e', overDiv: '#9f2a40', missing: '#9ca3af' };
 
@@ -32,12 +33,6 @@ const niceMax = (v: number) => {
 const pct = (v: number, max: number) => `${max > 0 ? Math.max(0, (v / max) * 100) : 0}%`;
 /** Độ dài thanh ngang: chừa ~120px bên phải cho nhãn số tiền để nhãn không tràn khung. */
 const barW = (v: number, max: number) => `calc((100% - 120px) * ${max > 0 ? Math.max(0, v / max) : 0})`;
-const addMonths = (ym: string, k: number) => {
-  const [y, m] = ym.split('-').map(Number);
-  const t = y * 12 + (m - 1) + k;
-  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
-};
-const my = (ym: string) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
 
 // ---------- Kích đúp vào biểu đồ ⇒ mở tab Thông số chính lọc đúng các khoản đó ----------
 /** Tiêu chí chuyển sang tab Thông số chính: nhãn hiển thị, danh sách công nợ, phạm vi Khối / Dự án của biểu đồ. */
@@ -94,15 +89,18 @@ const DataTable: React.FC<{ head: string[]; rows: (string | number)[][]; total?:
       </tr>
     </thead>
     <tbody>
-      {rows.map((r, i) => (
-        <tr key={i} className={erp.tr}>
-          {r.map((c, j) => (
-            <td key={j} className={`${erp.td} ${j ? erp.num : ''}`}>
-              {typeof c === 'number' ? fmt(c) : c}
-            </td>
-          ))}
-        </tr>
-      ))}
+      <PagedRows
+        rows={rows}
+        render={(r, i) => (
+          <tr key={i} className={erp.tr}>
+            {r.map((c, j) => (
+              <td key={j} className={`${erp.td} ${j ? erp.num : ''}`}>
+                {typeof c === 'number' ? fmt(c) : c}
+              </td>
+            ))}
+          </tr>
+        )}
+      />
       {total && (
         <tr className={erp.totalRow}>
           {total.map((c, j) => (
@@ -425,7 +423,9 @@ const useChartFilter = (all: Receivable[], id: string) => {
   const [div, setDivS] = useState('');
   const [proj, setProj] = useState('');
   const [day, setDayS] = useState(today);
-  const setDay = (v: string) => setDayS(!v || v > today ? today : v);
+  // Chỉ chọn từ ngày bắt đầu chốt số liệu đến hôm nay
+  const start = snapshotStart();
+  const setDay = (v: string) => setDayS(!v || v > today ? today : v < start ? start : v);
   const past = day < today;
   /** Toàn bộ công nợ được xem, ở thời điểm chốt. */
   const { snapshotAt } = useReceivables();
@@ -482,11 +482,15 @@ const useChartFilter = (all: Receivable[], id: string) => {
           testId={`${id}-f-proj`}
         />
       </span>
-      <span className="flex items-center gap-1.5" title="Chọn một ngày trong quá khứ để xem số liệu chốt lúc 23:00 ngày đó; hôm nay = số liệu hiện tại">
+      <span
+        className="flex items-center gap-1.5"
+        title={`Chọn một ngày trong quá khứ để xem số liệu chốt lúc 23:00 ngày đó; hôm nay = số liệu hiện tại. Số liệu chốt có từ ${start.split('-').reverse().join('/')}`}
+      >
         Ngày chốt
         <input
           type="date"
           value={day}
+          min={start}
           max={today}
           onChange={(e) => setDay(e.target.value)}
           className={`${erp.input} h-7 text-[12px] w-[132px] ${past ? 'border-amber-400 bg-amber-50 text-amber-900' : ''}`}
@@ -602,7 +606,7 @@ const OverDivChart: React.FC<ChartProps> = ({ all }) => {
   );
 };
 
-// 3. Đến hạn trong 7 ngày tới: từng ngày từ ngày mai đến hôm nay + 7 (hôm nay xem ở biểu đồ bên cạnh)
+// 3. Đến hạn trong 7 ngày tới: từng ngày từ hôm nay đến hôm nay + 6 (cùng cách tính ô "Đến hạn trong vòng 7 ngày")
 const Next7Chart: React.FC<ChartProps> = ({ all }) => {
   const f = useChartFilter(all, 'rec-chart-next7');
   const pick = usePick(f, 'Đến hạn trong 7 ngày tới');
@@ -610,7 +614,7 @@ const Next7Chart: React.FC<ChartProps> = ({ all }) => {
   const bars: VBar[] = useMemo(() => {
     const open = openOf(f.items);
     return Array.from({ length: 7 }, (_, i) => {
-      const d = addDaysIso(today, i + 1);
+      const d = addDaysIso(today, i);
       const xs = open.filter((r) => r.dueDate === d);
       const dow = DOW[new Date(`${d}T00:00:00Z`).getUTCDay()];
       return { key: d, label: `${d.slice(8, 10)}/${d.slice(5, 7)}`, tipTitle: `${dow}, ${d.split('-').reverse().join('/')}`, value: sumRem(xs), n: xs.length, ids: idsOf(xs) };
@@ -626,7 +630,7 @@ const Next7Chart: React.FC<ChartProps> = ({ all }) => {
       note={`Từ ${bars[0].label} đến ${bars[6].label} · ${f.scopeText}`}
       testId="rec-chart-next7"
       empty="Không có công nợ đến hạn trong 7 ngày tới"
-      hint={whereHint(f.base, (r) => r.dueDate > today && r.dueDate <= addDaysIso(today, 7))}
+      hint={whereHint(f.base, (r) => r.dueDate >= today && r.dueDate <= addDaysIso(today, 6))}
       filter={f.node}
       onPick={pick}
     />
@@ -913,135 +917,6 @@ const AgingChart: React.FC<ChartProps> = ({ all }) => {
   );
 };
 
-// 7. Thu đủ (theo Ngày TT thực tế) và đã thu (theo ngày từng lần thu) theo tháng — 11 tháng trước → tháng của ngày chốt
-const MonthlyChart: React.FC<ChartProps> = ({ all }) => {
-  const f = useChartFilter(all, 'rec-chart-month');
-  const pick = usePick(f, 'Thu đủ theo Ngày TT thực tế');
-  const today = f.asOf;
-  const [view, setView] = useState<View>('chart');
-  const tip = useTip(true);
-  const months = useMemo(() => {
-    const cur = today.slice(0, 7);
-    return Array.from({ length: 12 }, (_, i) => {
-      const ym = addMonths(cur, i - 11);
-      // Cột xanh dương: công nợ đã thu đủ có Ngày TT thực tế (ngày của lần thu làm hết nợ) rơi vào tháng
-      const done = f.items.filter((r) => actualPayDate(r).slice(0, 7) === ym);
-      return {
-        ym,
-        cur: ym === cur,
-        due: done.reduce((s0, r) => s0 + totalOf(r), 0),
-        nDue: done.length,
-        nLate: done.filter((r) => r.dueDate && actualPayDate(r) > r.dueDate).length,
-        ids: idsOf(done),
-        paid: f.items.reduce((s0, r) => s0 + r.payments.filter((p) => p.date.slice(0, 7) === ym).reduce((t, p) => t + creditOf(p), 0), 0),
-      };
-    });
-  }, [f.items, today]);
-  const mMax = niceMax(Math.max(0, ...months.flatMap((m) => [m.due, m.paid])));
-  const ticks = [0, 1, 2, 3, 4, 5].map((i) => (mMax * i) / 5);
-  return (
-    <Panel title="Thu đủ theo Ngày TT thực tế và đã thu theo tháng" icon={CalendarRange} actions={<ViewSwitch value={view} onChange={setView} />}>
-      {f.node}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <Legend
-          items={[
-            { color: C.ok, label: 'Thu đủ trong tháng (tổng cộng gồm thuế, theo Ngày TT thực tế)' },
-            { color: C.paid, label: 'Đã thu (theo ngày thu)' },
-          ]}
-        />
-        <span className="text-[11.5px] text-slate-500">
-          {my(months[0].ym)} – {my(months[months.length - 1].ym)} · {f.scopeText}
-        </span>
-      </div>
-      {view === 'table' ? (
-        <DataTable
-          head={['Tháng', 'Số khoản thu đủ', 'Trong đó thu đủ trễ hạn', 'Tổng cộng các khoản thu đủ', 'Đã thu (theo ngày thu)']}
-          rows={months.map((m) => [`${my(m.ym)}${m.cur ? ' (tháng chốt)' : ''}`, String(m.nDue), String(m.nLate), m.due, m.paid])}
-          total={[
-            'Tổng',
-            String(months.reduce((s0, m) => s0 + m.nDue, 0)),
-            String(months.reduce((s0, m) => s0 + m.nLate, 0)),
-            months.reduce((s0, m) => s0 + m.due, 0),
-            months.reduce((s0, m) => s0 + m.paid, 0),
-          ]}
-        />
-      ) : (
-        <div
-          ref={tip.ref}
-          className="relative select-none"
-          onMouseLeave={tip.hide}
-          onDoubleClick={() => (
-            tip.hide(),
-            pick?.(
-              `${my(months[0].ym)} – ${my(months[11].ym)}`,
-              months.flatMap((m) => m.ids),
-            )
-          )}
-        >
-          <div className="grid grid-cols-[56px_minmax(0,1fr)] pt-3">
-            <div className="relative h-[220px]">
-              {ticks.map((t) => (
-                <span key={t} className="absolute right-2 translate-y-1/2 text-[10.5px] text-slate-400 tabular-nums" style={{ bottom: pct(t, mMax) }}>
-                  {t ? short(t) : '0'}
-                </span>
-              ))}
-            </div>
-            <div className="relative h-[220px] border-b border-slate-300">
-              {ticks.slice(1).map((t) => (
-                <span key={t} className="absolute inset-x-0 border-t border-slate-100" style={{ bottom: pct(t, mMax) }} />
-              ))}
-              <div className="absolute inset-0 grid grid-cols-12">
-                {months.map((m) => (
-                  <div
-                    key={m.ym}
-                    className={`relative flex items-end justify-center gap-[2px] h-full ${m.cur ? 'bg-[#eef4fb]' : 'hover:bg-slate-50'} ${m.nDue ? 'cursor-pointer' : ''}`}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      tip.hide();
-                      pick?.(`tháng ${my(m.ym)}`, m.ids);
-                    }}
-                    onMouseMove={(e) =>
-                      tip.show(
-                        e,
-                        <>
-                          <div className="font-semibold text-slate-800 mb-1">
-                            Tháng {my(m.ym)}
-                            {m.cur ? ' (tháng chốt)' : ''}
-                          </div>
-                          <TipRow color={C.ok} label={`Thu đủ (${m.nDue} khoản)`} value={fmt(m.due)} />
-                          <TipRow label="– trong đó thu đủ trễ so với Hạn TT" value={`${m.nLate} khoản`} />
-                          <TipRow color={C.paid} label="Đã thu (theo ngày thu)" value={fmt(m.paid)} />
-                        </>,
-                      )
-                    }
-                    data-testid="rec-chart-month"
-                  >
-                    <span className="w-[14px] max-w-[30%] rounded-t-[4px]" style={{ height: pct(m.due, mMax), background: C.ok }} />
-                    <span className="w-[14px] max-w-[30%] rounded-t-[4px]" style={{ height: pct(m.paid, mMax), background: C.paid }} />
-                  </div>
-                ))}
-              </div>
-            </div>
-            <span />
-            <div className="grid grid-cols-12 pt-1">
-              {months.map((m) => (
-                <span key={m.ym} className={`text-center text-[11px] tabular-nums ${m.cur ? 'font-bold text-[#1f5fa8]' : 'text-slate-500'}`}>
-                  {m.ym.slice(5, 7)}/{m.ym.slice(2, 4)}
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <BarChart3 size={12} /> Ngày TT thực tế = ngày của lần thu làm hết nợ (chỉ khoản đã thu đủ). Đã thu = mọi lần thu (kể cả thu một phần) theo ngày thu. Ô nền xanh nhạt là
-            tháng của ngày chốt.
-          </div>
-          {tip.node}
-        </div>
-      )}
-    </Panel>
-  );
-};
-
 /** Tab Biểu đồ: all = công nợ người xem được thấy; mỗi biểu đồ tự lọc theo Khối / Dự án / Năm của nó. */
 export const ReceivableCharts: React.FC<{ items: Receivable[]; custOf: CustOf; onPick?: (p: ChartPick) => void }> = ({ items, custOf, onPick }) => (
   <PickCtx.Provider value={onPick || null}>
@@ -1060,10 +935,7 @@ export const ReceivableCharts: React.FC<{ items: Receivable[]; custOf: CustOf; o
         <ForecastDueChart all={items} />
         <TopProjectChart all={items} custOf={custOf} />
       </div>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <AgingChart all={items} />
-        <MonthlyChart all={items} />
-      </div>
+      <AgingChart all={items} />
     </div>
   </PickCtx.Provider>
 );

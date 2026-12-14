@@ -13,6 +13,7 @@ import { PayRow, latestVersion, usePayroll } from '../payroll/PayrollContext';
 import { monthMembers } from './ActualCostTab';
 import { Btn, Panel, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 type JiraStatus = '-' | 'Active' | 'Inactive' | 'Not found';
 export interface Allocation {
   id: string;
@@ -170,7 +171,7 @@ export const ResourcesTab: React.FC<{ project: BizProject }> = ({ project: p }) 
             </tr>
           </thead>
           <tbody>
-            {rows.map((a, i) => {
+            <PagedRows rows={rows} render={(a, i) => {
               const ed = editId === a.id && draft;
               if (ed)
                 return (
@@ -264,7 +265,7 @@ export const ResourcesTab: React.FC<{ project: BizProject }> = ({ project: p }) 
                   </td>
                 </tr>
               );
-            })}
+            }} />
             {!rows.length && (
               <tr>
                 <td colSpan={heads.length} className="px-3 py-8 text-center text-slate-400 italic">

@@ -11,6 +11,7 @@ import { Btn, erp } from './erp/Erp';
 import { Modal } from '../marcom/MarcomUi';
 import { COST_GROUPS, CostGroup, PakdCost, PakdPhase, costTotal, isSxGroup, my, newCost, newPhase } from '../business/pakd';
 
+import { PagedRows } from './erp/Paging';
 type Kind = 'phases' | 'costs';
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const norm = (s: unknown) =>
@@ -314,7 +315,7 @@ export const PakdImportBar: React.FC<{
                       </tr>
                     </thead>
                     <tbody>
-                      {res.rows.map((p, i) => (
+                      <PagedRows rows={res.rows} render={(p, i) => (
                         <tr key={p.id} className={erp.tr}>
                           <td className={`${erp.td} text-center text-slate-500`}>{i + 1}</td>
                           <td className={erp.td}>{p.name}</td>
@@ -325,7 +326,7 @@ export const PakdImportBar: React.FC<{
                           <td className={`${erp.td} ${erp.num} font-semibold`}>{money(p.sx + p.kd)}</td>
                           <td className={erp.td}>{p.output}</td>
                         </tr>
-                      ))}
+                      )} />
                     </tbody>
                   </table>
                 ) : (
@@ -340,7 +341,7 @@ export const PakdImportBar: React.FC<{
                       </tr>
                     </thead>
                     <tbody>
-                      {res.rows.map((c) => {
+                      <PagedRows rows={res.rows} render={(c) => {
                         const ms = Object.keys(c.amounts).sort();
                         const hit = costs.some((x) => x.group === c.group && norm(x.item) === norm(c.item));
                         return (
@@ -356,7 +357,7 @@ export const PakdImportBar: React.FC<{
                             <td className={erp.td}>{c.output}</td>
                           </tr>
                         );
-                      })}
+                      }} />
                     </tbody>
                     <tfoot>
                       <tr className={erp.totalRow}>

@@ -42,6 +42,7 @@ import {
 import { useBizTargets } from './BizTargetPage';
 import { ErpPage, ErpTitleBar, KpiBox, Panel, Segmented, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 // --------------------------------------------------------------------------
 // Màu & định dạng
 // --------------------------------------------------------------------------
@@ -918,7 +919,7 @@ export const OverviewPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {cashRows.map(({ d, f }) => (
+                <PagedRows rows={cashRows} render={({ d, f }) => (
                   <tr
                     key={d}
                     onClick={() => setCashDiv(cashDiv === d ? '' : d)}
@@ -930,7 +931,7 @@ export const OverviewPage: React.FC = () => {
                     <td className={`${erp.td} ${erp.num}`}>{tr(f.cost)}</td>
                     <td className={`${erp.td} ${erp.num} font-semibold ${netCls(f.net)}`}>{tr(f.net)}</td>
                   </tr>
-                ))}
+                )} />
                 <tr className={`${erp.totalRow} cursor-pointer`} onClick={() => setCashDiv('')} title="Xem tất cả các khối">
                   <td className={erp.td}>TỔNG</td>
                   <td className={`${erp.td} ${erp.num}`}>{tr(cashTotal.cashIn)}</td>
@@ -1043,7 +1044,7 @@ export const OverviewPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {shownIssues.map((it, i) => {
+                <PagedRows rows={shownIssues} render={(it, i) => {
                   const st = statusOf(it);
                   return (
                     <tr key={it.id} className={`${erp.tr} ${st === 'Đã xử lý' ? 'opacity-60' : ''}`}>
@@ -1078,7 +1079,7 @@ export const OverviewPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                }} />
                 {!shownIssues.length && (
                   <tr>
                     <td colSpan={9} className="px-3 py-6 text-center text-slate-400 italic">

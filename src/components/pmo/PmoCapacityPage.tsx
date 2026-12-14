@@ -16,6 +16,7 @@ import { ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
 import { HealthBadge, RoleSelect } from './PmoBits';
 import { allocCells, allocSum } from './PmoAllocationPage';
 
+import { PagedRows } from '../erp/Paging';
 const SEL = `${erp.input} h-7 text-[12px]`;
 const projectOf = (id: string) => PMO_PROJECTS.find((p) => p.id === id);
 /** Ngày làm việc trong tuần (trừ holiday). */
@@ -330,7 +331,7 @@ export const PmoCapacityPage: React.FC<{ onNavigate?: (item: string) => void }> 
               </tr>
             </thead>
             <tbody>
-              {releases.map(({ p, r, cap, remain, load, beyond }) => (
+              <PagedRows rows={releases} render={({ p, r, cap, remain, load, beyond }) => (
                 <tr key={`${p.id}-${r.code}`} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 whitespace-nowrap`}>
                     <button type="button" className="text-left text-[#1f5fa8] hover:underline cursor-pointer" onClick={() => (setFocusId(p.id), onNavigate?.('Project Cockpit'))} title="Mở Project Cockpit">
@@ -372,7 +373,7 @@ export const PmoCapacityPage: React.FC<{ onNavigate?: (item: string) => void }> 
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
               {!releases.length && (
                 <tr>
                   <td colSpan={11} className="px-3 py-8 text-center text-slate-400 italic">

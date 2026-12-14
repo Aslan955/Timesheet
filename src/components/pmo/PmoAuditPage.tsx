@@ -7,10 +7,11 @@
  * "Xuất CSV" theo bộ lọc hiện tại. Log bất biến: không có thao tác sửa/xoá nào trên màn này.
  */
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Filter, History, Lock, ScrollText, X } from 'lucide-react';
+import { Download, Filter, History, Lock, ScrollText, X } from 'lucide-react';
 import { dmy } from '../../pmo/pmo';
 import { AUDIT_LOG, AuditEntry } from '../../pmo/pmoData';
 import { Btn, ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
+import { TablePager, usePaging } from '../erp/Paging';
 
 const ENTITIES: AuditEntry['entity'][] = ['Hợp đồng', 'Phân bổ giá trị', 'Nghiệm thu/ECV', 'Gate', 'CR', 'Rate card', 'Allocation', 'Điều chuyển', 'Timesheet', 'Cấu hình'];
 const ENTITY_CLS: Record<AuditEntry['entity'], string> = {
@@ -25,7 +26,6 @@ const ENTITY_CLS: Record<AuditEntry['entity'], string> = {
   Timesheet: 'bg-amber-50 text-amber-700 border-amber-200',
   'Cấu hình': 'bg-zinc-100 text-zinc-700 border-zinc-300',
 };
-const PAGE = 25;
 const SEL = `${erp.input} h-7 text-[12px]`;
 const atText = (at: string) => `${dmy(at.slice(0, 10))} ${at.slice(11)}`;
 
@@ -44,7 +44,6 @@ export const PmoAuditPage: React.FC<{ onNavigate?: (item: string) => void }> = (
   const [to, setTo] = useState('');
   const [q, setQ] = useState('');
   const [focusId, setFocusId] = useState('');
-  const [page, setPage] = useState(0);
 
   const actors = useMemo(() => [...new Set(AUDIT_LOG.map((a) => a.actor))].sort((a, b) => a.localeCompare(b, 'vi')), []);
   const rows = useMemo(() => {
@@ -61,13 +60,13 @@ export const PmoAuditPage: React.FC<{ onNavigate?: (item: string) => void }> = (
         (!s || `${a.entityId} ${a.action} ${a.before} ${a.after} ${a.actor} ${a.ip}`.toLowerCase().includes(s)),
     );
   }, [actor, entity, action, from, to, q, focusId]);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const pg = Math.min(page, pages - 1);
-  const shown = rows.slice(pg * PAGE, pg * PAGE + PAGE);
+  // Phân trang theo quy tắc chung: 10 / 20 / 50 / 100 dòng mỗi trang, mặc định 10
+  const pg = usePaging(rows);
+  const shown = pg.rows;
   const anyFilter = actor || entity || action || from || to || q;
   const reset = (fn: () => void) => {
     fn();
-    setPage(0);
+    pg.setPage(1);
   };
   const focusEntry = focusId ? AUDIT_LOG.find((a) => a.entityId === focusId) : undefined;
 
@@ -234,22 +233,7 @@ export const PmoAuditPage: React.FC<{ onNavigate?: (item: string) => void }> = (
           </table>
         </div>
 
-        {rows.length > PAGE && (
-          <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200 text-[12px] text-slate-600">
-            <span className="tabular-nums">
-              {pg * PAGE + 1}–{Math.min(rows.length, pg * PAGE + PAGE)} / {rows.length}
-            </span>
-            <Btn className="h-7 px-2" icon={ChevronLeft} onClick={() => setPage(pg - 1)} disabled={pg === 0}>
-              Trước
-            </Btn>
-            <span className="tabular-nums">
-              Trang {pg + 1}/{pages}
-            </span>
-            <Btn className="h-7 px-2" onClick={() => setPage(pg + 1)} disabled={pg >= pages - 1}>
-              Sau <ChevronRight size={14} />
-            </Btn>
-          </div>
-        )}
+        <TablePager {...pg} className="border-t border-slate-200" />
       </Panel>
     </ErpPage>
   );

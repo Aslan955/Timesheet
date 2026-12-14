@@ -32,6 +32,7 @@ import {
   LeaveHistoryItem 
 } from '../constants';
 
+import { PagedRows } from './erp/Paging';
 interface LeaveReportPageProps {
   onNavigate?: (page: string) => void;
 }
@@ -525,7 +526,7 @@ export const LeaveReportPage: React.FC<LeaveReportPageProps> = ({ onNavigate }) 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredReports.map((emp) => {
+              <PagedRows rows={filteredReports} render={(emp) => {
                 const isSelected = selectedIds.includes(emp.employeeId);
                 return (
                   <tr 
@@ -608,7 +609,7 @@ export const LeaveReportPage: React.FC<LeaveReportPageProps> = ({ onNavigate }) 
 
                 </tr>
                 );
-              })}
+              }} />
 
               {filteredReports.length === 0 && (
                 <tr>

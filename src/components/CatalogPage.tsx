@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useCatalog, CatalogKey, CatalogItem, suggestCode } from '../catalog/CatalogContext';
 import { SkinProvider, SkinName } from '../recruitment2/skin';
 
+import { PagedRows } from './erp/Paging';
 interface EditorState {
   mode: 'add' | 'edit';
   index: number;         // -1 khi thêm mới
@@ -146,7 +147,7 @@ export const CatalogPage: React.FC<{ catalogKey: CatalogKey; skin?: SkinName }> 
                   </td>
                 </tr>
               ) : (
-                filtered.map(({ it, i }, rowIdx) => (
+                <PagedRows rows={filtered} render={({ it, i }, rowIdx) => (
                   <tr key={i} className="group hover:bg-slate-50/70 transition-colors">
                     <td className="pl-5 pr-2 py-3 text-[11px] font-bold text-slate-300">{rowIdx + 1}</td>
                     <td className="px-4 py-3 font-semibold text-slate-700 break-words">{it.name}</td>
@@ -180,7 +181,7 @@ export const CatalogPage: React.FC<{ catalogKey: CatalogKey; skin?: SkinName }> 
                       </div>
                     </td>
                   </tr>
-                ))
+                )} />
               )}
             </tbody>
           </table>

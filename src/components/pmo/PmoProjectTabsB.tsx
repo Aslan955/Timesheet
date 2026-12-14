@@ -64,6 +64,7 @@ import {
 } from '../../pmo/pmoData';
 import { Btn, Panel, Segmented, Tag, erp } from '../erp/Erp';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Dùng chung
 // ==========================================================================
@@ -388,7 +389,7 @@ const QualityInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {rows.map((b) => (
+              <PagedRows rows={rows} render={(b) => (
                 <tr key={b.key} className={erp.tr}>
                   <td className={`${TD} border-l-0 ${erp.code}`}>{b.key}</td>
                   <td className={TD}>{b.title}</td>
@@ -405,7 +406,7 @@ const QualityInner: React.FC<TabProps> = ({ project: p }) => {
                   </td>
                   <td className={`${TD} border-r-0 ${erp.num} ${b.reopen ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>{b.reopen}</td>
                 </tr>
-              ))}
+              )} />
               {!rows.length && <Empty cols={10} text={d.bugs.length ? 'Không có bug khớp bộ lọc.' : `Dự án đang ở P${p.phase} — chưa có bug (bắt đầu từ P4).`} />}
             </tbody>
           </table>
@@ -431,7 +432,7 @@ const QualityInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {missing.map((b) => (
+              <PagedRows rows={missing} render={(b) => (
                 <tr key={b.key} className={erp.tr}>
                   <td className={`${TD} border-l-0 ${erp.code}`}>{b.key}</td>
                   <td className={TD}>{b.title}</td>
@@ -442,7 +443,7 @@ const QualityInner: React.FC<TabProps> = ({ project: p }) => {
                   <td className={`${TD} text-rose-700 font-semibold`}>{[!b.phaseFound && 'Phase found', !b.release && 'Release'].filter(Boolean).join(', ')}</td>
                   <td className={`${TD} border-r-0 text-center tabular-nums`}>{dmy(b.createdAt)}</td>
                 </tr>
-              ))}
+              )} />
               {!missing.length && <Empty cols={6} text="Không có bug thiếu dữ liệu." />}
             </tbody>
           </table>
@@ -750,7 +751,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {feats.map((f) => {
+              <PagedRows rows={feats} render={(f) => {
                 const v = vals[f.code] || 0;
                 const dv = v - (aVals[f.code] || 0);
                 const dpp = pct(dv, contract);
@@ -777,7 +778,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               <tr className={erp.totalRow}>
                 <td className={`${TD} border-l-0`} colSpan={3}>
                   Tổng
@@ -834,7 +835,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {feats.map((f) => {
+              <PagedRows rows={feats} render={(f) => {
                 const a = acc[f.code] || f.acceptance;
                 const done = f.wps.filter((w) => w.status === 'Done').length;
                 const allDone = done === f.wps.length;
@@ -882,7 +883,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -917,7 +918,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
                 </tr>
               </thead>
               <tbody>
-                {marginRows.map((m) => {
+                <PagedRows rows={marginRows} render={(m) => {
                   const mg = m.ecv > 0 ? ((m.ecv - m.cost) / m.ecv) * 100 : 0;
                   return (
                     <tr key={m.key} className={m.key === 'found' ? 'bg-slate-50' : erp.tr}>
@@ -927,7 +928,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
                       <td className={`${TD} border-r-0 ${erp.num} font-semibold ${m.show && m.ecv > 0 ? mCls(mg) : 'text-slate-400'}`}>{m.show && m.ecv > 0 ? `${mg.toFixed(1)}%` : '—'}</td>
                     </tr>
                   );
-                })}
+                }} />
                 <tr className={erp.totalRow}>
                   <td className={`${TD} border-l-0`}>Dự án</td>
                   <td className={`${TD} ${erp.num}`}>{fmtTy(ecvTotal)}</td>
@@ -963,7 +964,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {ledger.map((e, i) => (
+              <PagedRows rows={ledger} render={(e, i) => (
                 <tr key={i} className={i < ledgerAdd.length ? 'bg-[#f5f9ff]' : erp.tr}>
                   <td className={`${TD} border-l-0 text-center tabular-nums`}>{dmy(e.at)}</td>
                   <td className={TD}>{e.feature}</td>
@@ -976,7 +977,7 @@ const FinanceInner: React.FC<TabProps> = ({ project: p }) => {
                     {e.evidence}
                   </td>
                 </tr>
-              ))}
+              )} />
               {!ledger.length && <Empty cols={6} text="Chưa có biến động ECV." />}
             </tbody>
           </table>
@@ -1215,9 +1216,9 @@ const RiskCrInner: React.FC<TabProps> = ({ project: p }) => {
             </thead>
             <tbody>
               {adding && draft && riskEditRow(draft)}
-              {[...risks]
+              <PagedRows rows={[...risks]
                 .sort((a, b) => (a.status === 'Closed' ? 1 : 0) - (b.status === 'Closed' ? 1 : 0) || b.p * b.i - a.p * a.i)
-                .map((r) => {
+                } render={(r) => {
                   if (editCode === r.code && draft) return riskEditRow(draft);
                   const sc = r.p * r.i;
                   const old = stale(r);
@@ -1251,7 +1252,7 @@ const RiskCrInner: React.FC<TabProps> = ({ project: p }) => {
                       </td>
                     </tr>
                   );
-                })}
+                }} />
             </tbody>
           </table>
         </div>
@@ -1381,7 +1382,7 @@ const RiskCrInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {crs.map((c) => {
+              <PagedRows rows={crs} render={(c) => {
                 const h = cycleOf(c);
                 const pending = c.cycleH === undefined;
                 return (
@@ -1429,7 +1430,7 @@ const RiskCrInner: React.FC<TabProps> = ({ project: p }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!crs.length && <Empty cols={13} text="Chưa có CR." />}
             </tbody>
           </table>
@@ -1554,7 +1555,7 @@ const ResourceInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {d.team.map((t) => {
+              <PagedRows rows={d.team} render={(t) => {
                 const tot = allocTotal(t.person.code, THIS_WEEK);
                 return (
                   <tr key={t.person.code} className={erp.tr}>
@@ -1582,7 +1583,7 @@ const ResourceInner: React.FC<TabProps> = ({ project: p }) => {
                     })}
                   </tr>
                 );
-              })}
+              }} />
               {!d.team.length && <Empty cols={6 + weeks.length} text="Chưa có ai được allocate vào dự án tuần này." />}
             </tbody>
           </table>
@@ -1605,7 +1606,7 @@ const ResourceInner: React.FC<TabProps> = ({ project: p }) => {
               </tr>
             </thead>
             <tbody>
-              {all.map((r) => {
+              <PagedRows rows={all} render={(r) => {
                 const assigned = r.assigned ? PEOPLE.find((x) => x.code === r.assigned) : undefined;
                 return (
                   <tr key={r.id} className={reqs.includes(r) ? 'bg-[#f5f9ff]' : erp.tr}>
@@ -1636,7 +1637,7 @@ const ResourceInner: React.FC<TabProps> = ({ project: p }) => {
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!all.length && <Empty cols={8} text="Chưa có yêu cầu nguồn lực." />}
             </tbody>
           </table>

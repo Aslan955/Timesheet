@@ -8,6 +8,7 @@ import { crm, useCrm, useMe } from '../../crm/crmStore';
 import { GiftModal } from './CrmRemindersPage';
 import { CrmTitle, DivTag, useToast } from './crmUi';
 
+import { PagedRows } from '../erp/Paging';
 const sel = 'h-8 border border-slate-300 rounded-[3px] px-2 text-[12.5px] bg-white outline-none focus:border-[#1f5fa8] cursor-pointer';
 
 export const CrmGiftsPage: React.FC<{ onOpenCustomer?: (id: string) => void }> = ({ onOpenCustomer }) => {
@@ -106,7 +107,7 @@ export const CrmGiftsPage: React.FC<{ onOpenCustomer?: (id: string) => void }> =
               </tr>
             </thead>
             <tbody>
-              {rows.map((g) => {
+              <PagedRows rows={rows} render={(g) => {
                 const c = cust(g.customerId);
                 return (
                   <tr key={g.id} className={erp.tr}>
@@ -147,7 +148,7 @@ export const CrmGiftsPage: React.FC<{ onOpenCustomer?: (id: string) => void }> =
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={11} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>

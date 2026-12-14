@@ -36,6 +36,7 @@ import {
   sum12,
 } from '../finance/FinancePlanContext';
 
+import { PagedRows } from './erp/Paging';
 const YEARS = [2025, 2026, 2027];
 const CURRENT_USER = 'Trần B';
 const fmt = (n: number) => (n ? Math.round(n).toLocaleString('vi-VN') : '–');
@@ -235,7 +236,7 @@ export const RevenuePlanPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {projects.map((p, pi) => {
+              <PagedRows rows={projects} render={(p, pi) => {
                 const wl = MONTHS12.map((_, i) => (p.workloadMonthly?.[i] || 0) + (p.workloadKd?.[i] || 0));
                 return (
                   <React.Fragment key={pi}>
@@ -281,7 +282,7 @@ export const RevenuePlanPage: React.FC = () => {
                       pi={pi} sx={p.workloadMonthly || zero12()} kd={p.workloadKd || zero12()} sxKind="workloadMonthly" kdKind="workloadKd" borderB2 setCell={setCell} />
                   </React.Fragment>
                 );
-              })}
+              }} />
 
               {projects.length === 0 && (
                 <tr>

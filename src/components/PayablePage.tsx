@@ -21,6 +21,7 @@ import { PROC_PEOPLE, personLabel } from './process/processStore';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải trả'];
 const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
@@ -569,7 +570,7 @@ const PlanAddModal: React.FC<{ p: Payable; onClose: () => void; flash: Flash }> 
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
+              <PagedRows rows={rows} render={(r, i) => (
                 <tr key={i} data-testid={`plan-row-new-${i + 1}`}>
                   <td className={`${erp.td} border-l-0 text-center font-bold text-[#1e3a5f]`}>{start + i + 1}</td>
                   <td className={erp.td}>
@@ -589,7 +590,7 @@ const PlanAddModal: React.FC<{ p: Payable; onClose: () => void; flash: Flash }> 
                     )}
                   </td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -1156,7 +1157,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               </tr>
             </thead>
             <tbody>
-              {rows.map((p) => {
+              <PagedRows rows={rows} render={(p) => {
                 const rem = remFxOf(p);
                 const od = isOverdue(p);
                 const gate = payGate(p, user);
@@ -1265,7 +1266,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!rows.length && (
                 <tr>
                   <td colSpan={2 + ALL_COLS.length - hidden.length} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
@@ -1362,13 +1363,13 @@ const CurrencyModal: React.FC<{ user: string; onClose: () => void; onAdded: (c: 
         <div className="max-h-[150px] overflow-auto border border-slate-200 rounded-[3px]">
           <table className={erp.table}>
             <tbody>
-              {currencies.map((x) => (
+              <PagedRows rows={currencies} render={(x) => (
                 <tr key={x.code} className={erp.tr}>
                   <td className={`${erp.td} border-l-0 border-t-0 font-mono font-semibold w-16`}>{x.code}</td>
                   <td className={`${erp.td} border-t-0`}>{x.name}</td>
                   <td className={`${erp.td} border-t-0 border-r-0 ${erp.num} text-slate-500`}>{x.refRate ? fmt(x.refRate) : '—'}</td>
                 </tr>
-              ))}
+              )} />
             </tbody>
           </table>
         </div>
@@ -1707,7 +1708,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </tr>
               </thead>
               <tbody>
-                {p.plans.map((pl, i) => {
+                <PagedRows rows={p.plans} render={(pl, i) => {
                   const st = planStateOf(p, pl);
                   const rest = planRemOf(p, pl);
                   const paidPl = planPaidOf(p, pl.id);
@@ -1753,7 +1754,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                       </td>
                     </tr>
                   );
-                })}
+                }} />
                 {!p.plans.length && (
                   <tr>
                     <td colSpan={11} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -1791,7 +1792,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </tr>
               </thead>
               <tbody>
-                {p.payments.map((x, i, arr) => {
+                <PagedRows rows={p.payments} render={(x, i, arr) => {
                     const cum = arr.slice(0, i + 1).reduce((s, z) => s + z.amountFx, 0);
                     const edits = p.history.filter((h) => h.action === 'Sửa đợt thanh toán' && h.detail.startsWith(`Đợt ${i + 1}:`)).length;
                     return (
@@ -1827,7 +1828,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                         </td>
                       </tr>
                     );
-                  })}
+                  }} />
                 {!p.payments.length && (
                   <tr>
                     <td colSpan={12} className={`${erp.td} border-x-0 py-6 text-center text-slate-400`}>
@@ -1861,7 +1862,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                   </tr>
                 </thead>
                 <tbody>
-                  {[...p.history].reverse().map((h, i) => (
+                  <PagedRows rows={[...p.history].reverse()} render={(h, i) => (
                     <tr key={i} className={erp.tr}>
                       <td className={`${erp.td} border-l-0 whitespace-nowrap`}>{dt(h.at)}</td>
                       <td className={`${erp.td} whitespace-nowrap`}>{h.by}</td>
@@ -1869,7 +1870,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                       <td className={erp.td}>{h.detail}</td>
                       <td className={`${erp.td} border-r-0 italic text-slate-600`}>{h.reason || ''}</td>
                     </tr>
-                  ))}
+                  )} />
                 </tbody>
               </table>
             </div>
@@ -2206,7 +2207,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                <PagedRows rows={rows} render={(r) => (
                   <tr key={r.line} className={r.rec ? erp.tr : 'bg-rose-50/60'}>
                     <td className={`${erp.td} text-center`}>{r.line}</td>
                     <td className={`${erp.td} font-mono`}>{r.rec?.reqCode || ''}</td>
@@ -2228,7 +2229,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
                       {r.rec && !r.warnings.length && <span className="text-emerald-700">✓ Hợp lệ</span>}
                     </td>
                   </tr>
-                ))}
+                )} />
               </tbody>
             </table>
           </div>

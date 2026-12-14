@@ -14,6 +14,7 @@ import { useOnsite } from '../../onsite/OnsiteContext';
 import { AddNewPopup, ConfirmPopup, MailPreviewPopup, StatusPill, ToastStack } from './SalaryUi';
 import { SalaryDetailPage } from './SalaryDetail';
 
+import { PagedRows } from '../erp/Paging';
 // ───────────────────────── Ghi chú theo code ─────────────────────────
 const NOTES_BACKEND: [string, string][] = [
   ['BH 10,5% / 21,5% / 2% × lương BH, KHÔNG có trần (V01088 lương BH 60tr trừ 6,3tr)', 'SS:1246-1248'],
@@ -270,7 +271,7 @@ const PeriodListPage: React.FC<{
                   </td>
                 </tr>
               )}
-              {rows.map((p, i) => {
+              <PagedRows rows={rows} render={(p, i) => {
                 const isPicked = picked.includes(p.Id);
                 const bg = isPicked ? '#dbe7f5' : '#ffffff';
                 return (
@@ -290,7 +291,7 @@ const PeriodListPage: React.FC<{
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>

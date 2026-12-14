@@ -16,6 +16,7 @@ import { PMO_PROJECTS, TODAY, dmy } from '../../pmo/pmo';
 import { INTEGRATIONS, Integration, SYNC_LOGS, SyncLog } from '../../pmo/pmoData';
 import { Btn, ErpPage, ErpTitleBar, FormRow, Panel, Tag, erp } from '../erp/Erp';
 
+import { PagedRows } from '../erp/Paging';
 type Key = Integration['key'];
 interface LogRow extends SyncLog {
   id: string;
@@ -513,7 +514,7 @@ export const PmoIntegrationPage: React.FC<{ onNavigate?: (item: string) => void 
               </tr>
             </thead>
             <tbody>
-              {PMO_PROJECTS.map((p, i) => {
+              <PagedRows rows={PMO_PROJECTS} render={(p, i) => {
                 const editing = mapEdit === p.id;
                 return (
                   <tr key={p.id} className={editing ? 'bg-[#eaf2fc]' : erp.tr}>
@@ -556,7 +557,7 @@ export const PmoIntegrationPage: React.FC<{ onNavigate?: (item: string) => void 
                     </td>
                   </tr>
                 );
-              })}
+              }} />
             </tbody>
           </table>
         </div>
@@ -608,7 +609,7 @@ export const PmoIntegrationPage: React.FC<{ onNavigate?: (item: string) => void 
                 </tr>
               </thead>
               <tbody>
-                {shownLogs.map((l) => (
+                <PagedRows rows={shownLogs} render={(l) => (
                   <tr key={l.id} className={erp.tr}>
                     <td className={`${erp.td} border-l-0 text-center tabular-nums`}>{l.at}</td>
                     <td className={`${erp.td} text-center`}>{l.system}</td>
@@ -624,7 +625,7 @@ export const PmoIntegrationPage: React.FC<{ onNavigate?: (item: string) => void 
                       {l.resolved && <span className="ml-1.5 text-[11px] text-emerald-700">· đã xử lý</span>}
                     </td>
                   </tr>
-                ))}
+                )} />
                 {!shownLogs.length && (
                   <tr>
                     <td colSpan={6} className="px-3 py-6 text-center text-slate-400 italic">

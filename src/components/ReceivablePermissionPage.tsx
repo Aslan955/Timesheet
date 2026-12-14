@@ -40,6 +40,7 @@ import {
 } from '../business/receivablePermission';
 import { Btn, ErpTitleBar, Panel, Tag, erp } from './erp/Erp';
 
+import { PagedRows } from './erp/Paging';
 type Flash = (msg: string, kind?: 'ok' | 'error') => void;
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
 const dmy = (d: string) => (d ? d.split('-').reverse().join('/') : '');
@@ -294,7 +295,7 @@ export const PermissionScreen: React.FC<{ onBack: () => void; flash: Flash }> = 
               </tr>
             </thead>
             <tbody>
-              {plan.map((m, i) => (
+              <PagedRows rows={plan} render={(m, i) => (
                 <tr key={`${m.kind}-${m.toName}`} className="hover:bg-slate-50">
                   <td className={`${erp.td} border-l-0 text-center`}>{i + 1}</td>
                   <td className={erp.td}>
@@ -312,7 +313,7 @@ export const PermissionScreen: React.FC<{ onBack: () => void; flash: Flash }> = 
                     </button>
                   </td>
                 </tr>
-              ))}
+              )} />
               {!plan.length && (
                 <tr>
                   <td colSpan={9} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>

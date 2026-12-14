@@ -11,6 +11,7 @@ import React, { useMemo, useState } from 'react';
 import { Filter, Search, Eye, FileSpreadsheet, Columns3, FilterX, ChevronRight } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
+import { PagedRows } from './erp/Paging';
 // ==========================================================================
 // Breadcrumb
 // ==========================================================================
@@ -269,7 +270,7 @@ export function DataTable<T>({
                   </td>
                 </tr>
               ) : (
-                filtered.map((row, idx) => (
+                <PagedRows rows={filtered} render={(row, idx) => (
                   <tr
                     key={getRowKey(row)}
                     onClick={() => onRowClick?.(row)}
@@ -298,7 +299,7 @@ export function DataTable<T>({
                       </td>
                     )}
                   </tr>
-                ))
+                )} />
               )}
             </tbody>
             {hasTotals && filtered.length > 0 && (

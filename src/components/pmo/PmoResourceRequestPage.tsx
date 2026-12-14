@@ -19,6 +19,7 @@ import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/E
 import { HealthBadge, RoleSelect } from './PmoBits';
 import { addAlloc, allocCells, allocSum, heatCls, setAllocCells, weeksInRange } from './PmoAllocationPage';
 
+import { PagedRows } from '../erp/Paging';
 // ==========================================================================
 // Dữ liệu trong phiên
 // ==========================================================================
@@ -375,7 +376,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                 </td>
               </tr>
             )}
-            {reqRows.map((r) => {
+            <PagedRows rows={reqRows} render={(r) => {
               const p = projectOf(r.projectId);
               const assigning = assignId === r.id;
               const rejecting = rejectReq === r.id;
@@ -473,7 +474,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                             </tr>
                           </thead>
                           <tbody>
-                            {cands.map(({ x, free, skillOk, same }) => {
+                            <PagedRows rows={cands} render={({ x, free, skillOk, same }) => {
                               const enough = free >= r.pct;
                               return (
                                 <tr key={x.code} className={erp.tr}>
@@ -504,7 +505,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                                   </td>
                                 </tr>
                               );
-                            })}
+                            }} />
                           </tbody>
                         </table>
                       </td>
@@ -512,7 +513,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                   )}
                 </React.Fragment>
               );
-            })}
+            }} />
           </tbody>
         </table>
       </div>
@@ -647,7 +648,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
             </tr>
           </thead>
           <tbody>
-            {trRows.map((t) => {
+            <PagedRows rows={trRows} render={(t) => {
               const person = personByCode(t.person);
               const toP = projectOf(t.toProject);
               const isOpen = openTr === t.id;
@@ -850,7 +851,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                                     </tr>
                                   </thead>
                                   <tbody>
-                                    {srcProjects.map((p) => {
+                                    <PagedRows rows={srcProjects} render={(p) => {
                                       const d = projectDetail(p!);
                                       const mine = allocCells(t.person, NEXT_WEEKS[0]).find((c) => c.projectId === p!.id)?.pct || 0;
                                       const teamFte = d.team.reduce((s, m) => s + m.pct, 0) / 100;
@@ -872,7 +873,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                                           </td>
                                         </tr>
                                       );
-                                    })}
+                                    }} />
                                   </tbody>
                                 </table>
                               ) : (
@@ -911,7 +912,7 @@ export const PmoResourceRequestPage: React.FC<{ onNavigate?: (item: string) => v
                   )}
                 </React.Fragment>
               );
-            })}
+            }} />
           </tbody>
         </table>
       </div>

@@ -18,6 +18,7 @@ import { usePmo } from '../../pmo/PmoContext';
 import { Btn, ErpPage, ErpTitleBar, Panel, Tag, erp } from '../erp/Erp';
 import { HealthBadge, KpiCard, PhaseStrip, TypeTag } from './PmoBits';
 
+import { PagedRows } from '../erp/Paging';
 const TH = (x = '') => `${erp.th} border-t-0 ${x}`;
 const TD = erp.td;
 const GOOD = 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -321,7 +322,7 @@ export const PmoGateSummary: React.FC<{ projectId: string; title: string; onBack
               </tr>
             </thead>
             <tbody>
-              {openCrs.map((c) => {
+              <PagedRows rows={openCrs} render={(c) => {
                 const h = ageH(c);
                 return (
                   <tr key={c.code} className={erp.tr}>
@@ -339,7 +340,7 @@ export const PmoGateSummary: React.FC<{ projectId: string; title: string; onBack
                     </td>
                   </tr>
                 );
-              })}
+              }} />
               {!openCrs.length && (
                 <tr>
                   <td colSpan={4} className="px-3 py-4 text-center text-slate-400 italic">
