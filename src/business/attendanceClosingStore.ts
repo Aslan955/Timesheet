@@ -124,6 +124,10 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const dayCong = (d: DayChange) => (Math.min(8, d.other + d.after) - Math.min(8, d.other + d.before)) / 8;
 export const changeHours = (c: LateChange) => r2(c.days.reduce((s, d) => s + d.after - d.before, 0));
 export const changeCong = (c: LateChange) => r2(c.days.reduce((s, d) => s + dayCong(d), 0));
+/** Công của riêng timesheet này trước / sau thao tác (phần vượt 8 giờ/ngày cùng giờ khác không tính công). */
+const ownCong = (d: DayChange, h: number) => (Math.min(8, d.other + h) - Math.min(8, d.other)) / 8;
+export const changeCongBefore = (c: LateChange) => r2(c.days.reduce((s, d) => s + ownCong(d, d.before), 0));
+export const changeCongAfter = (c: LateChange) => r2(c.days.reduce((s, d) => s + ownCong(d, d.after), 0));
 export const procKey = (empId: string, month: string) => `${empId}|${month}`;
 
 // ---------- dữ liệu mẫu ----------
@@ -268,6 +272,8 @@ export interface LateSummary {
   hoursUp: number;
   hoursDown: number;
   hours: number;
+  congUp: number; // tổng công các timesheet làm tăng (trước khi chặn công chuẩn)
+  congDown: number; // tổng công các timesheet làm giảm
   congChot: number;
   congRaw: number;
   cong: number; // sau khi chặn trần công chuẩn
@@ -287,7 +293,8 @@ export const buildReport = (s: State, period: string): LateSummary[] => {
   return [...by.entries()].map(([empId, list]) => {
     const emp = empOf(empId);
     const deltas = list.map(changeHours);
-    const congRaw = r2(list.reduce((sum, c) => sum + changeCong(c), 0));
+    const congs = list.map(changeCong);
+    const congRaw = r2(congs.reduce((a, b) => a + b, 0));
     const congChot = s.congChot[procKey(empId, month)] ?? std;
     const room = r2(std - congChot);
     const cong = congRaw > 0 ? r2(Math.min(congRaw, Math.max(room, 0))) : congRaw;
@@ -303,6 +310,8 @@ export const buildReport = (s: State, period: string): LateSummary[] => {
       hoursUp: r2(deltas.filter((d) => d > 0).reduce((a, b) => a + b, 0)),
       hoursDown: r2(deltas.filter((d) => d < 0).reduce((a, b) => a + b, 0)),
       hours,
+      congUp: r2(congs.filter((d) => d > 0).reduce((a, b) => a + b, 0)),
+      congDown: r2(congs.filter((d) => d < 0).reduce((a, b) => a + b, 0)),
       congChot,
       congRaw,
       cong,
