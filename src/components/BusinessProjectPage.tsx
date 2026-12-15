@@ -143,7 +143,7 @@ import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { useMgmtMm } from '../business/mgmtHours';
 import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
 import { useFinCost } from '../business/finCostStore';
-import { AttachmentList, ContractModal } from './ContractModal';
+import { AttachmentList, ContractModal, JvSummary, JvTag } from './ContractModal';
 import { ProjectTracker } from './ProjectTracker';
 import { PakdForm, PakdHeaderActions } from './PakdForm';
 import { pakdTotals, type PakdFormData } from '../business/pakd';
@@ -1104,6 +1104,11 @@ const ProjectList: React.FC<{
                     </td>
                     <td className={`${erp.td} whitespace-nowrap font-mono text-[12px] text-slate-700`}>
                       {p.contract?.number || (p.contractSigned ? '—' : '')}
+                      {p.contract?.jointVenture && (
+                        <span className="block mt-0.5">
+                          <JvTag c={p.contract} />
+                        </span>
+                      )}
                     </td>
                     <td className={`${erp.td} text-center whitespace-nowrap text-slate-600`}>
                       {p.contract?.signDate ? dmy(p.contract.signDate) : p.contractSigned && p.expectedSignDate ? dmy(p.expectedSignDate) : (p.contractSigned ? '—' : '')}
@@ -2388,6 +2393,12 @@ const ProjectDetail: React.FC<{
                         <p className="text-[12px] text-slate-500">
                           Thời hạn {dmy(p.contract.from)} → {dmy(p.contract.to)}
                         </p>
+                      )}
+                      {p.contract?.jointVenture && (
+                        <div className="mt-1.5 space-y-1" data-testid="bp-jv">
+                          <JvTag c={p.contract} />
+                          <JvSummary value={p.contract.value} shares={p.contract.jvShares} />
+                        </div>
                       )}
                     </div>
                   </div>

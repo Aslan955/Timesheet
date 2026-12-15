@@ -18,6 +18,7 @@
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { PakdFormData, pakdMonthlyPlan, pakdTotals, syncContractToPakd } from './pakd';
+import type { JvShare } from './jvPartnerStore';
 
 export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV'];
 export const PROJECT_TYPES = ['Fixed Cost', 'Time & Material', 'ODC', 'Cho thuê lao động', 'Nội bộ'];
@@ -640,6 +641,10 @@ export interface BizContract {
   deviationReason: string; // Lý do lệch so với giá trị đã khai báo (Doanh thu dự kiến)
   files: BizAttachment[]; // Hợp đồng và các tài liệu đính kèm
   addenda: BizAddendum[];
+  /** Hợp đồng liên doanh (nhiều đơn vị cùng làm). Chỉ ghi nhận — giá trị HĐ dùng ở báo cáo / mục tiêu / công nợ không đổi. */
+  jointVenture?: boolean;
+  /** Các đơn vị liên doanh và % giá trị HĐ của từng đơn vị; phần công ty mình = 100% − tổng. */
+  jvShares?: JvShare[];
   updatedAt: string;
   updatedBy: string;
 }
@@ -2081,7 +2086,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
                   at,
                   by,
                   action: p.contract ? 'Cập nhật hợp đồng' : 'Ký hợp đồng',
-                  note: `HĐ ${contract.number} · ${contract.addenda.length} phụ lục · Version ${p.version + 1}`,
+                  note: `HĐ ${contract.number} · ${contract.addenda.length} phụ lục${contract.jointVenture ? ` · liên doanh ${contract.jvShares?.length || 0} đơn vị` : ''} · Version ${p.version + 1}`,
                 },
               ],
             }

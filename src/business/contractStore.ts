@@ -11,6 +11,8 @@
 import { useSyncExternalStore } from 'react';
 import type { BizAddendum, BizAttachment, BizProject } from './BusinessProjectContext';
 import type { PakdMilestone } from './pakd';
+import type { JvShare } from './jvPartnerStore';
+import type { ExtContract, ExtKind } from './externalContractStore';
 
 export const todayIso = () => {
   const d = new Date();
@@ -46,8 +48,19 @@ export interface ContractRow {
   msSource: 'PAKD' | 'Mẫu';
   addenda: BizAddendum[];
   files: BizAttachment[];
-  /** Nguồn thông tin HĐ: PAKD / khung Hợp đồng của dự án. */
-  source: 'PAKD' | 'Dự án';
+  /** Hợp đồng liên doanh + các đơn vị liên doanh (% giá trị HĐ). */
+  jointVenture: boolean;
+  jvShares: JvShare[];
+  /** Nguồn thông tin HĐ: PAKD / khung Hợp đồng của dự án / hợp đồng ngoài dự án (thêm tại màn Quản lý hợp đồng). */
+  source: 'PAKD' | 'Dự án' | 'Ngoài dự án';
+  /** Hợp đồng ngoài dự án (khi source = 'Ngoài dự án'); p khi đó là bản giả lập để dùng chung bảng / mốc. */
+  ext?: ExtContract;
+  /** Bán ra (khách hàng) / Mua vào (nhà cung cấp). Hợp đồng dự án luôn là Bán ra. */
+  kind: ExtKind;
+  /** Đối tác: khách hàng / nhà cung cấp. */
+  partner: string;
+  /** Người phụ trách (hợp đồng dự án: AM đầu tiên). */
+  owner: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -77,9 +90,56 @@ export const contractOf = (p: BizProject): ContractRow | null => {
     msSource: pakdMs.length ? 'PAKD' : 'Mẫu',
     addenda: c?.addenda || [],
     files: c?.files || [],
+    jointVenture: !!c?.jointVenture,
+    jvShares: c?.jointVenture ? c.jvShares || [] : [],
     source: f ? 'PAKD' : 'Dự án',
+    kind: 'Bán ra',
+    partner: p.customerName,
+    owner: p.am[0] || p.businessPm || '',
     updatedAt: c?.updatedAt,
     updatedBy: c?.updatedBy,
+  };
+};
+
+/** Hợp đồng ngoài dự án ⇒ dòng của danh sách hợp đồng. `p` là bản giả lập (không phải dự án thật): id = id hợp đồng, không có mã dự án. */
+export const extRowOf = (e: ExtContract): ContractRow => {
+  const p = {
+    id: e.id,
+    masterCode: '',
+    name: e.title,
+    customerName: e.partner,
+    customerCode: '',
+    division: e.division,
+    salesDirector: '',
+    am: [] as string[],
+    businessPm: e.owner,
+    productionPm: '',
+    projectType: '',
+    expectedRevenue: e.value,
+    history: [],
+  } as unknown as BizProject;
+  return {
+    p,
+    number: e.number,
+    signDate: e.signDate,
+    actualSignDate: e.signDate,
+    value: e.value,
+    from: e.from,
+    to: e.to,
+    scope: e.note,
+    milestones: e.milestones,
+    msSource: 'PAKD',
+    addenda: e.addenda,
+    files: e.files,
+    jointVenture: e.jointVenture,
+    jvShares: e.jointVenture ? e.jvShares : [],
+    source: 'Ngoài dự án',
+    ext: e,
+    kind: e.kind,
+    partner: e.partner,
+    owner: e.owner,
+    updatedAt: e.updatedAt,
+    updatedBy: e.updatedBy,
   };
 };
 
