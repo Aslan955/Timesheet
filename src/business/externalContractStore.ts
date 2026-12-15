@@ -4,7 +4,7 @@
  *  - Hợp đồng công ty tự quản lý, KHÔNG gắn dự án nào ở Danh sách dự án kinh doanh (thuê văn phòng, dịch vụ, mua sắm,
  *    hợp đồng bán ra không qua dự án…).
  *  - Loại hợp đồng: Bán ra (đối tác = khách hàng) / Mua vào (đối tác = nhà cung cấp).
- *  - Thông tin chung: Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Người phụ trách, Khối (không bắt buộc), File.
+ *  - Thông tin chung: Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Khối (không bắt buộc), File.
  *  - Theo dõi thêm: mốc nghiệm thu / thanh toán (tự nhập), phụ lục điều chỉnh, liên doanh.
  *  - Xoá: bắt buộc lý do, xoá mềm (ẩn khỏi danh sách), ghi lịch sử.
  *  - Không đối chiếu Công nợ phải thu (không có mã dự án). Không vào báo cáo / mục tiêu của dự án.
@@ -37,8 +37,6 @@ export interface ExtContract {
   value: number;
   from: string;
   to: string;
-  /** Người phụ trách hợp đồng. */
-  owner: string;
   /** Khối phụ trách (không bắt buộc). */
   division: string;
   note: string;
@@ -72,7 +70,6 @@ const SEED: ExtContract[] = [
     value: 1_440_000_000,
     from: '2026-01-15',
     to: '2027-01-14',
-    owner: 'Hành chính tổng hợp',
     division: '',
     note: 'Thanh toán theo quý, đặt cọc 3 tháng.',
     files: [],
@@ -99,7 +96,6 @@ const SEED: ExtContract[] = [
     value: 650_000_000,
     from: '2026-10-01',
     to: '2027-03-31',
-    owner: 'Trần Minh Quân',
     division: 'G1',
     note: '',
     files: [],
@@ -176,7 +172,6 @@ export const extActions = {
           c.value !== d.value && `giá trị ${money(c.value)} → ${money(d.value)}`,
           (c.from !== d.from || c.to !== d.to) && 'thời hạn',
           c.signDate !== d.signDate && 'ngày ký',
-          c.owner !== d.owner && `người phụ trách ${c.owner} → ${d.owner}`,
           c.addenda.length !== d.addenda.length && `phụ lục ${c.addenda.length} → ${d.addenda.length}`,
           JSON.stringify(c.milestones) !== JSON.stringify(d.milestones) && 'mốc nghiệm thu / thanh toán',
           (c.jointVenture !== d.jointVenture || JSON.stringify(c.jvShares) !== JSON.stringify(d.jvShares)) && 'liên doanh',

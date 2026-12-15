@@ -142,7 +142,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
   });
   const needle = q.trim().toLowerCase();
   const base = all
-    .filter((c) => !needle || [c.number, c.p.name, c.p.masterCode, c.p.customerName, c.p.division, c.p.salesDirector, ...c.p.am, c.partner, c.owner, ...c.jvShares.map((r) => jvName(r.partnerId))].some((v) => (v || '').toLowerCase().includes(needle)))
+    .filter((c) => !needle || [c.number, c.p.name, c.p.masterCode, c.p.customerName, c.p.division, c.p.salesDirector, ...c.p.am, c.partner, ...c.jvShares.map((r) => jvName(r.partnerId))].some((v) => (v || '').toLowerCase().includes(needle)))
     .filter((c) => {
       const t = termOf(c).state;
       return quick === 'active'
@@ -172,7 +172,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
       customer: (c: ContractRow) => c.partner,
       source: (c: ContractRow) => (c.ext ? 'Ngoài dự án' : 'Theo dự án'),
       kind: (c: ContractRow) => c.kind,
-      sales: (c: ContractRow) => c.p.salesDirector || c.owner,
+      sales: (c: ContractRow) => c.p.salesDirector,
       term: (c: ContractRow) => termOf(c).state,
       next: (c: ContractRow) => {
         const m = nextMs(c, track);
@@ -182,7 +182,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
     }),
     [track],
   );
-  const LABEL: Record<string, string> = { division: 'Khối', customer: 'Khách hàng / Đối tác', source: 'Nguồn', kind: 'Loại HĐ', sales: 'GĐ kinh doanh / Phụ trách', term: 'Thời hạn', next: 'Mốc tiếp theo', year: 'Năm ký' };
+  const LABEL: Record<string, string> = { division: 'Khối', customer: 'Khách hàng / Đối tác', source: 'Nguồn', kind: 'Loại HĐ', sales: 'GĐ kinh doanh', term: 'Thời hạn', next: 'Mốc tiếp theo', year: 'Năm ký' };
   const colF = useColumnFilters<ContractRow>(base, getters);
   const rows = colF.rows;
   const sum = (f: (c: ContractRow) => number) => rows.reduce((s, c) => s + f(c), 0);
@@ -206,12 +206,12 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
   );
 
   const exportXlsx = () => {
-    const head = ['Số HĐ', 'Nguồn', 'Loại HĐ', 'Ngày ký trên HĐ', 'Ngày ký thực tế', 'Mã dự án', 'Tên dự án / hợp đồng', 'Khách hàng / Đối tác', 'Người phụ trách', 'Khối', 'GĐ kinh doanh', 'AM', 'Giá trị HĐ', 'Từ ngày', 'Đến ngày', 'Thời hạn', 'Còn (ngày)', 'Mốc tiếp theo', 'Tháng mốc', 'Giá trị mốc', 'Trạng thái mốc', 'Số mốc quá hạn', 'Số phụ lục', 'Liên doanh', 'Đã xuất hoá đơn (trước VAT)', 'Đã thu', 'Còn phải thu', 'Nguồn'];
+    const head = ['Số HĐ', 'Nguồn', 'Loại HĐ', 'Ngày ký trên HĐ', 'Ngày ký thực tế', 'Mã dự án', 'Tên dự án / hợp đồng', 'Khách hàng / Đối tác', 'Khối', 'GĐ kinh doanh', 'AM', 'Giá trị HĐ', 'Từ ngày', 'Đến ngày', 'Thời hạn', 'Còn (ngày)', 'Mốc tiếp theo', 'Tháng mốc', 'Giá trị mốc', 'Trạng thái mốc', 'Số mốc quá hạn', 'Số phụ lục', 'Liên doanh', 'Đã xuất hoá đơn (trước VAT)', 'Đã thu', 'Còn phải thu', 'Nguồn'];
     const body = rows.map((c) => {
       const t = termOf(c);
       const m = nextMs(c, track);
       const cl = col.get(c.p.id)!;
-      return [c.number, c.ext ? 'Ngoài dự án' : 'Theo dự án', c.kind, dmy(c.signDate), dmy(c.actualSignDate), c.p.masterCode, c.p.name, c.partner, c.owner, c.p.division, c.p.salesDirector, c.p.am.join(', '), c.value, dmy(c.from), dmy(c.to), t.state, t.daysLeft, m?.name || '', my(m?.month || ''), m ? msAmount(c, m) : '', m ? msStateOf(m, track[msKey(c.p.id, m.id)]) : 'Đã nghiệm thu hết', overdueMs(c, track).length, c.addenda.length, c.jointVenture ? c.jvShares.map((r) => `${jvName(r.partnerId)} ${r.pct}%`).join('; ') : '', c.ext ? '' : cl.invoiced, c.ext ? '' : cl.paid, c.ext ? '' : cl.remaining, c.source === 'PAKD' ? 'PAKD' : c.source === 'Ngoài dự án' ? 'Thêm tại Quản lý hợp đồng' : 'Khung hợp đồng của dự án'];
+      return [c.number, c.ext ? 'Ngoài dự án' : 'Theo dự án', c.kind, dmy(c.signDate), dmy(c.actualSignDate), c.p.masterCode, c.p.name, c.partner, c.p.division, c.p.salesDirector, c.p.am.join(', '), c.value, dmy(c.from), dmy(c.to), t.state, t.daysLeft, m?.name || '', my(m?.month || ''), m ? msAmount(c, m) : '', m ? msStateOf(m, track[msKey(c.p.id, m.id)]) : 'Đã nghiệm thu hết', overdueMs(c, track).length, c.addenda.length, c.jointVenture ? c.jvShares.map((r) => `${jvName(r.partnerId)} ${r.pct}%`).join('; ') : '', c.ext ? '' : cl.invoiced, c.ext ? '' : cl.paid, c.ext ? '' : cl.remaining, c.source === 'PAKD' ? 'PAKD' : c.source === 'Ngoài dự án' ? 'Thêm tại Quản lý hợp đồng' : 'Khung hợp đồng của dự án'];
     });
     const ms = [
       ['Số HĐ', 'Mã dự án', 'Mốc', 'Tháng', '% giá trị HĐ', 'Giá trị mốc', 'Tỷ lệ được thanh toán (%)', 'Số được thanh toán', 'Tháng gửi hồ sơ', 'Điều kiện nghiệm thu', 'Thời gian chờ (ngày)', 'Ngày gửi hồ sơ', 'Ngày nghiệm thu', 'Trạng thái', 'Ghi chú', 'Nguồn mốc'],
@@ -301,7 +301,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                 {thF('Dự án / Tên hợp đồng', 'source', 'text-left')}
                 {thF('Khách hàng / Đối tác', 'customer', 'text-left')}
                 {thF('Khối', 'division', 'text-center')}
-                {thF('GĐ kinh doanh / Phụ trách', 'sales', 'text-left')}
+                {thF('GĐ kinh doanh', 'sales', 'text-left')}
                 <th className={`${th} text-right`}>Giá trị HĐ</th>
                 <th className={`${th} text-center`}>Thời hạn thực hiện</th>
                 {thF('Thời hạn', 'term', 'text-left')}
@@ -338,7 +338,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                     </td>
                     <td className={`${erp.td} min-w-[150px]`}>{c.partner}</td>
                     <td className={`${erp.td} text-center font-semibold`}>{c.p.division || <span className="text-slate-300 font-normal">—</span>}</td>
-                    <td className={`${erp.td} whitespace-nowrap`}>{c.ext ? <>{c.owner} <span className="text-[11px] text-slate-400">(phụ trách)</span></> : c.p.salesDirector}</td>
+                    <td className={`${erp.td} whitespace-nowrap`}>{c.p.salesDirector || <span className="text-slate-300">—</span>}</td>
                     <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(c.value)}</td>
                     <td className={`${erp.td} text-center whitespace-nowrap`}>
                       {dmy(c.from)} – {dmy(c.to)}
@@ -568,7 +568,6 @@ const DetailScreen: React.FC<{ c: ContractRow; onBack: () => void; onEdit: () =>
             {ext.title}
           </Info>
           <Info label="Ngày ký">{dmy(c.signDate) || '—'}</Info>
-          <Info label="Người phụ trách">{c.owner}</Info>
           <Info label="Thời hạn hợp đồng">
             {dmy(c.from)} – {dmy(c.to)} <span className="font-normal text-slate-500">({Math.max(0, daysBetween(c.from, c.to))} ngày)</span>
           </Info>

@@ -1,0 +1,614 @@
+/**
+ * Khế ước vay nợ (anh Nam chốt 15/12/2026) — module Quản trị dự án & Tài chính › Khế ước vay.
+ * TÁCH HẲN khỏi Công nợ phải trả (vay ngân hàng có lãi; công nợ phải trả là mua hàng, không lãi).
+ *
+ *  - Danh mục: Ngân hàng, Đơn vị vay (pháp nhân). Quan hệ nhiều – nhiều: 1 ngân hàng cấp cho nhiều đơn vị, 1 đơn vị vay nhiều ngân hàng.
+ *  - Hợp đồng hạn mức (Ngân hàng × Đơn vị, chu kỳ 12 tháng): L1 = Vay, BLTT, LC · L2 = Bảo lãnh khác (BLTU, BLDT, BLTHHĐ, BLBH).
+ *    Tỷ lệ TSBĐ riêng cho Vay/BLTT/LC và cho từng loại bảo lãnh khác.
+ *  - Hạn mức "thông nhau": 2 nhóm không cộng gộp, trừ lùi lẫn nhau — xem remainByLimit().
+ *  - Khế ước nhận nợ (khoản vay): kỳ hạn tối đa 6 tháng, trả gốc nhiều lần, đến hạn phải trả hết 100%.
+ *  - Bảo lãnh / LC: chiếm hạn mức đến ngày hết hạn; Kế toán bấm Giải toả sớm khi ngân hàng trả thư.
+ *  - Tài sản đảm bảo: Giá trị TSBĐ = Giá trị định giá × Tỷ lệ nhận thế chấp; 1 tài sản phân bổ cho nhiều đơn vị
+ *    (theo % hoặc theo giá trị) tại 1 ngân hàng nhận thế chấp.
+ *  - Được dùng khi tạo khoản vay / bảo lãnh = nhỏ hơn của (còn theo hạn mức, còn theo tài sản đảm bảo).
+ *  - Lãi: CHƯA TÍNH — anh Nam đặt công thức sau (giao diện ghi "Chờ công thức").
+ *  - Dữ liệu mẫu giả lập theo file "THEO DÕI KHẾ ƯỚC VAY", lưu localStorage của trình duyệt; file đính kèm chỉ giữ trong phiên.
+ */
+import { useSyncExternalStore } from 'react';
+import type { BizAttachment } from './BusinessProjectContext';
+
+// ==========================================================================
+// Kiểu dữ liệu
+// ==========================================================================
+export type GuaranteeKind = 'BLTT' | 'LC' | 'BLTU' | 'BLDT' | 'BLTHHD' | 'BLBH';
+/** Nhóm hạn mức: 1 = Vay, BLTT, LC · 2 = Bảo lãnh khác. */
+export type LimitGroup = 1 | 2;
+export const GUARANTEE_KINDS: { code: GuaranteeKind; label: string; group: LimitGroup }[] = [
+  { code: 'BLTT', label: 'Bảo lãnh thanh toán', group: 1 },
+  { code: 'LC', label: 'Thư tín dụng (LC)', group: 1 },
+  { code: 'BLTU', label: 'Bảo lãnh tạm ứng', group: 2 },
+  { code: 'BLDT', label: 'Bảo lãnh dự thầu', group: 2 },
+  { code: 'BLTHHD', label: 'Bảo lãnh thực hiện hợp đồng', group: 2 },
+  { code: 'BLBH', label: 'Bảo lãnh bảo hành', group: 2 },
+];
+export const kindInfo = (k: GuaranteeKind) => GUARANTEE_KINDS.find((x) => x.code === k)!;
+export const KIND_SHORT: Record<GuaranteeKind, string> = { BLTT: 'BLTT', LC: 'LC', BLTU: 'BLTU', BLDT: 'BLDT', BLTHHD: 'BLTHHĐ', BLBH: 'BLBH' };
+
+export interface LoanHistory {
+  at: string;
+  by: string;
+  action: string;
+  detail: string;
+}
+export interface Bank {
+  id: string;
+  code: string;
+  name: string;
+}
+export interface Entity {
+  id: string;
+  code: string;
+  name: string;
+}
+export interface CreditLine {
+  id: string;
+  bankId: string;
+  entityId: string;
+  branch: string;
+  number: string;
+  from: string;
+  to: string;
+  /** Hạn mức Vay, BLTT, LC (VNĐ). */
+  limitLoan: number;
+  /** Hạn mức bảo lãnh khác — dùng chung cho BLTU, BLDT, BLTHHĐ, BLBH. */
+  limitBl: number;
+  /** Tỷ lệ TSBĐ (%) — 0 = không yêu cầu tài sản đảm bảo. */
+  ratioLoan: number;
+  ratioBltu: number;
+  ratioBldt: number;
+  ratioBlthhd: number;
+  ratioBlbh: number;
+  note: string;
+  files: BizAttachment[];
+  history: LoanHistory[];
+}
+export interface Repayment {
+  id: string;
+  date: string;
+  amount: number;
+  note: string;
+  by: string;
+  at: string;
+}
+export interface Loan {
+  id: string;
+  bankId: string;
+  entityId: string;
+  purpose: string;
+  amount: number;
+  /** Lãi suất %/năm. */
+  rate: number;
+  disburseDate: string;
+  dueDate: string;
+  number: string;
+  note: string;
+  files: BizAttachment[];
+  repayments: Repayment[];
+  history: LoanHistory[];
+  deletedAt?: string;
+  deleteReason?: string;
+}
+export interface Guarantee {
+  id: string;
+  bankId: string;
+  entityId: string;
+  kind: GuaranteeKind;
+  purpose: string;
+  number: string;
+  from: string;
+  to: string;
+  amount: number;
+  note: string;
+  files: BizAttachment[];
+  /** Giải toả sớm (ngân hàng trả thư trước hạn). */
+  releasedAt?: string;
+  releaseNote?: string;
+  history: LoanHistory[];
+  deletedAt?: string;
+  deleteReason?: string;
+}
+export type AssetType = 'Sổ tiết kiệm' | 'Bất động sản' | 'Phương tiện' | 'Khác';
+export const ASSET_TYPES: AssetType[] = ['Sổ tiết kiệm', 'Bất động sản', 'Phương tiện', 'Khác'];
+export type AssetStatus = 'Đang thế chấp' | 'Dự kiến' | 'Đã giải chấp';
+export const ASSET_STATUSES: AssetStatus[] = ['Đang thế chấp', 'Dự kiến', 'Đã giải chấp'];
+export interface Allocation {
+  id: string;
+  entityId: string;
+  mode: 'pct' | 'value';
+  pct: number;
+  amount: number;
+}
+export interface Asset {
+  id: string;
+  name: string;
+  owner: string;
+  type: AssetType;
+  valuationDate: string;
+  receivedDate: string;
+  /** Ngày đáo hạn (sổ tiết kiệm). */
+  maturityDate: string;
+  rate: number;
+  purpose: string;
+  files: BizAttachment[];
+  value: number;
+  /** Tỷ lệ nhận thế chấp (%). */
+  ratio: number;
+  bankId: string;
+  allocations: Allocation[];
+  status: AssetStatus;
+  history: LoanHistory[];
+  deletedAt?: string;
+}
+
+interface LoanState {
+  banks: Bank[];
+  entities: Entity[];
+  lines: CreditLine[];
+  loans: Loan[];
+  guarantees: Guarantee[];
+  assets: Asset[];
+}
+
+// ==========================================================================
+// Ngày, số
+// ==========================================================================
+const DAY = 86_400_000;
+const toD = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const todayIso = () => isoOf(new Date());
+export const daysBetween = (a: string, b: string) => Math.round((toD(b).getTime() - toD(a).getTime()) / DAY);
+export const addMonths = (iso: string, n: number) => {
+  const d = toD(iso);
+  d.setMonth(d.getMonth() + n);
+  return isoOf(d);
+};
+export const dmy = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+export const r2 = (n: number) => Math.round((n || 0) * 100) / 100;
+/** Số tiền: giữ tối đa 2 chữ số thập phân (theo số liệu thực tế). */
+export const money = (n: number) => (n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+export const ty = (n: number) => `${((n || 0) / 1e9).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tỷ`;
+const nowIso = () => new Date().toISOString();
+
+// ==========================================================================
+// Tính toán
+// ==========================================================================
+export const principalPaid = (l: Loan, asOf = '9999-12-31') => r2(l.repayments.filter((p) => p.date <= asOf).reduce((s, p) => s + p.amount, 0));
+export const outstanding = (l: Loan, asOf = '9999-12-31') => Math.max(0, r2(l.amount - principalPaid(l, asOf)));
+export type LoanState2 = 'Đang vay' | 'Sắp đến hạn' | 'Quá hạn' | 'Đã tất toán';
+export const LOAN_SOON_DAYS = 7;
+export const loanStateOf = (l: Loan, today = todayIso()): LoanState2 => {
+  if (outstanding(l) <= 0) return 'Đã tất toán';
+  if (l.dueDate < today) return 'Quá hạn';
+  if (daysBetween(today, l.dueDate) <= LOAN_SOON_DAYS) return 'Sắp đến hạn';
+  return 'Đang vay';
+};
+export type GuaranteeState = 'Chưa hiệu lực' | 'Hiệu lực' | 'Sắp hết hạn' | 'Hết hạn' | 'Đã giải toả';
+export const BL_SOON_DAYS = 30;
+export const guaranteeStateOf = (g: Guarantee, today = todayIso()): GuaranteeState => {
+  if (g.releasedAt && g.releasedAt <= today) return 'Đã giải toả';
+  if (g.to < today) return 'Hết hạn';
+  if (g.from > today) return 'Chưa hiệu lực';
+  if (daysBetween(today, g.to) <= BL_SOON_DAYS) return 'Sắp hết hạn';
+  return 'Hiệu lực';
+};
+/** Bảo lãnh đang chiếm hạn mức: chưa giải toả, chưa qua ngày hết hạn. */
+export const guaranteeActive = (g: Guarantee, today = todayIso()) => !(g.releasedAt && g.releasedAt <= today) && g.to >= today;
+
+export type LineState = 'Còn hiệu lực' | 'Sắp hết hạn' | 'Đã hết hạn' | 'Chưa hiệu lực' | 'Thiếu ngày hiệu lực';
+export const LINE_SOON_DAYS = 30;
+export const lineStateOf = (c: CreditLine, today = todayIso()): LineState => {
+  if (!c.from || !c.to) return 'Thiếu ngày hiệu lực';
+  if (c.to < today) return 'Đã hết hạn';
+  if (c.from > today) return 'Chưa hiệu lực';
+  if (daysBetween(today, c.to) <= LINE_SOON_DAYS) return 'Sắp hết hạn';
+  return 'Còn hiệu lực';
+};
+/** Tỷ lệ TSBĐ (%) của 1 loại trên hợp đồng hạn mức. */
+export const ratioOf = (c: CreditLine | undefined, kind: GuaranteeKind | 'V'): number => {
+  if (!c) return 0;
+  if (kind === 'V' || kind === 'BLTT' || kind === 'LC') return c.ratioLoan || 0;
+  return { BLTU: c.ratioBltu, BLDT: c.ratioBldt, BLTHHD: c.ratioBlthhd, BLBH: c.ratioBlbh }[kind] || 0;
+};
+/** Hợp đồng hạn mức đang áp dụng của cặp Ngân hàng × Đơn vị: còn hiệu lực tại ngày ⇒ ưu tiên; không có ⇒ hợp đồng có ngày đến muộn nhất. */
+export const lineFor = (lines: CreditLine[], bankId: string, entityId: string, date = todayIso()): CreditLine | undefined => {
+  const ls = lines.filter((c) => c.bankId === bankId && c.entityId === entityId);
+  return ls.find((c) => c.from && c.to && c.from <= date && date <= c.to) || [...ls].sort((a, b) => (b.to || '9999').localeCompare(a.to || '9999'))[0];
+};
+/** Hợp đồng hạn mức này có phải hợp đồng đang áp dụng của cặp không (hợp đồng cũ đã thay thì không tính đã dùng). */
+export const isCurrentLine = (lines: CreditLine[], c: CreditLine) => lineFor(lines, c.bankId, c.entityId)?.id === c.id;
+
+export interface Usage {
+  /** Đã dùng nhóm 1 = dư nợ vay + BLTT + LC đang hiệu lực. */
+  u1: number;
+  u2: number;
+  /** Giá trị TSBĐ cần có = Σ dư nợ × tỷ lệ TSBĐ từng loại. */
+  required: number;
+  /** Giá trị TSBĐ được phân bổ cho đơn vị tại ngân hàng (tài sản Đang thế chấp). */
+  pledged: number;
+}
+export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: { exceptLoan?: string; exceptGuarantee?: string } = {}, today = todayIso()): Usage => {
+  const c = lineFor(st.lines, bankId, entityId);
+  let u1 = 0;
+  let u2 = 0;
+  let required = 0;
+  st.loans
+    .filter((l) => !l.deletedAt && l.bankId === bankId && l.entityId === entityId && l.id !== opts.exceptLoan)
+    .forEach((l) => {
+      const o = outstanding(l, today);
+      u1 += o;
+      required += (o * ratioOf(c, 'V')) / 100;
+    });
+  st.guarantees
+    .filter((g) => !g.deletedAt && g.bankId === bankId && g.entityId === entityId && g.id !== opts.exceptGuarantee && guaranteeActive(g, today))
+    .forEach((g) => {
+      if (kindInfo(g.kind).group === 1) u1 += g.amount;
+      else u2 += g.amount;
+      required += (g.amount * ratioOf(c, g.kind)) / 100;
+    });
+  const pledged = st.assets
+    .filter((a) => !a.deletedAt && a.status === 'Đang thế chấp' && a.bankId === bankId)
+    .reduce((s, a) => s + a.allocations.filter((x) => x.entityId === entityId).reduce((t, x) => t + allocAmount(a, x), 0), 0);
+  return { u1: r2(u1), u2: r2(u2), required: r2(required), pledged: r2(pledged) };
+};
+
+/**
+ * Còn được dùng theo hạn mức — 2 nhóm "thông nhau" (meeting 15/12/2026):
+ *   trần chung = max(L1, L2); mỗi nhóm không vượt trần riêng, tổng 2 nhóm không vượt trần chung.
+ *   còn nhóm 1 = min(L1 − U1, trần chung − U1 − U2) · còn nhóm 2 = min(L2 − U2, trần chung − U1 − U2).
+ *   Vd 100/100, nhóm 1 đã dùng 87 ⇒ nhóm 2 còn 13. Vd 40/60: nhóm 2 dùng thông tới 60, nhóm 1 bị chặn ở 40.
+ *   Trường hợp L1 > L2 áp cùng công thức — CHỜ anh Nam xác nhận.
+ */
+export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | 'u2'>) => {
+  if (!c) return { r1: 0, r2: 0, cap: 0 };
+  const cap = Math.max(c.limitLoan, c.limitBl);
+  const common = cap - u.u1 - u.u2;
+  return { r1: Math.max(0, r2(Math.min(c.limitLoan - u.u1, common))), r2: Math.max(0, r2(Math.min(c.limitBl - u.u2, common))), cap };
+};
+/** Còn được dùng theo tài sản đảm bảo cho 1 loại: (TSBĐ đã phân bổ − TSBĐ cần có) ÷ tỷ lệ. Tỷ lệ 0 ⇒ không giới hạn (null). */
+export const remainByCollateral = (c: CreditLine | undefined, u: Usage, kind: GuaranteeKind | 'V'): number | null => {
+  const ratio = ratioOf(c, kind);
+  if (!ratio) return null;
+  return Math.max(0, r2(((u.pledged - u.required) * 100) / ratio));
+};
+/** Tỷ lệ TSBĐ đại diện của nhóm bảo lãnh khác (cao nhất ⇒ số còn được dùng thận trọng nhất). */
+export const blGroupRatio = (c: CreditLine | undefined) => (c ? Math.max(c.ratioBltu || 0, c.ratioBldt || 0, c.ratioBlthhd || 0, c.ratioBlbh || 0) : 0);
+export const remainByCollateralBl = (c: CreditLine | undefined, u: Usage): number | null => {
+  const ratio = blGroupRatio(c);
+  if (!ratio) return null;
+  return Math.max(0, r2(((u.pledged - u.required) * 100) / ratio));
+};
+/** Được dùng khi tạo mới 1 khoản = nhỏ hơn của (còn theo hạn mức của nhóm, còn theo TSBĐ của loại). */
+export const allowedFor = (st: LoanState, bankId: string, entityId: string, kind: GuaranteeKind | 'V', opts: { exceptLoan?: string; exceptGuarantee?: string } = {}) => {
+  const c = lineFor(st.lines, bankId, entityId);
+  const u = usageOf(st, bankId, entityId, opts);
+  const lim = remainByLimit(c, u);
+  const byLimit = kind === 'V' || kindInfo(kind as GuaranteeKind).group === 1 ? lim.r1 : lim.r2;
+  const byColl = remainByCollateral(c, u, kind);
+  return { line: c, usage: u, byLimit, byColl, allowed: byColl === null ? byLimit : Math.min(byLimit, byColl) };
+};
+/** Giá trị TSBĐ của tài sản = định giá × tỷ lệ nhận thế chấp. */
+export const assetCredit = (a: Pick<Asset, 'value' | 'ratio'>) => r2(((a.value || 0) * (a.ratio || 0)) / 100);
+export const allocAmount = (a: Pick<Asset, 'value' | 'ratio'>, x: Allocation) => (x.mode === 'pct' ? r2((assetCredit(a) * (x.pct || 0)) / 100) : r2(x.amount || 0));
+export const allocPct = (a: Pick<Asset, 'value' | 'ratio'>, x: Allocation) => {
+  const cr = assetCredit(a);
+  return x.mode === 'pct' ? r2(x.pct || 0) : cr ? r2(((x.amount || 0) / cr) * 100) : 0;
+};
+
+// ==========================================================================
+// Dữ liệu mẫu
+// ==========================================================================
+const SYS = 'Hệ thống (dữ liệu mẫu)';
+const h0 = (action: string, detail: string, at = '2026-12-01T09:00:00.000Z'): LoanHistory => ({ at, by: SYS, action, detail });
+const BANKS: Bank[] = [
+  { id: 'b-vcb', code: 'VCB', name: 'Vietcombank' },
+  { id: 'b-vtb', code: 'VTB', name: 'VietinBank' },
+  { id: 'b-mb', code: 'MB', name: 'MB Bank' },
+  { id: 'b-msb', code: 'MSB', name: 'MSB' },
+];
+const ENTITIES: Entity[] = [
+  { id: 'e-aqt', code: 'AQT', name: 'Công ty CP Aequitas' },
+  { id: 'e-snd', code: 'SND', name: 'Công ty Synodus' },
+];
+const line = (id: string, bankId: string, entityId: string, number: string, from: string, to: string, limitLoan: number, limitBl: number, ratio: number, note = ''): CreditLine => ({
+  id,
+  bankId,
+  entityId,
+  branch: '',
+  number,
+  from,
+  to,
+  limitLoan,
+  limitBl,
+  ratioLoan: ratio,
+  ratioBltu: ratio,
+  ratioBldt: ratio,
+  ratioBlthhd: ratio,
+  ratioBlbh: ratio,
+  note,
+  files: [],
+  history: [h0('Thêm hạn mức', `Vay/BLTT/LC ${ty(limitLoan)} · BL khác ${ty(limitBl)}`)],
+});
+const LINES: CreditLine[] = [
+  line('cl-vcb-aqt-25', 'b-vcb', 'e-aqt', '45/2025/CTD/15575244', '2025-11-03', '2026-11-02', 80e9, 80e9, 45, 'Hợp đồng hạn mức cũ — đã cấp lại bằng HĐ 46/2026'),
+  line('cl-vcb-aqt-26', 'b-vcb', 'e-aqt', '46/2026/CTD/15575244', '2026-11-03', '2027-11-03', 100e9, 100e9, 45),
+  line('cl-vcb-snd', 'b-vcb', 'e-snd', '', '2025-10-10', '2026-10-10', 20e9, 20e9, 70, 'Hết hạn, chưa cấp lại'),
+  line('cl-mb-aqt', 'b-mb', 'e-aqt', '', '', '2027-02-12', 40e9, 60e9, 0, 'Hiệu lực kể từ ngày ký (chưa nhập ngày)'),
+  line('cl-msb-aqt', 'b-msb', 'e-aqt', '', '', '', 3e9, 10e9, 0),
+  line('cl-vtb-aqt', 'b-vtb', 'e-aqt', '', '', '', 16e9, 20e9, 0),
+];
+let seq = 0;
+const loan = (bankId: string, entityId: string, rate: number, disb: string, due: string, amount: number, pays: [string, number][] = [], number = ''): Loan => {
+  seq += 1;
+  return {
+    id: `ln-${seq}`,
+    bankId,
+    entityId,
+    purpose: 'Giải ngân thanh toán',
+    amount,
+    rate,
+    disburseDate: disb,
+    dueDate: due,
+    number,
+    note: '',
+    files: [],
+    repayments: pays.map(([date, amt], i) => ({ id: `ln-${seq}-p${i + 1}`, date, amount: amt, note: '', by: SYS, at: `${date}T09:00:00.000Z` })),
+    history: [h0('Thêm khế ước', `Giải ngân ${money(amount)} VNĐ`, `${disb}T09:00:00.000Z`)],
+  };
+};
+const LOANS: Loan[] = [
+  // VCB × AQT (TSBĐ 45%)
+  loan('b-vcb', 'e-aqt', 6.8, '2026-06-10', '2026-12-07', 1_850_000_000, [['2026-09-30', 600_000_000], ['2026-12-07', 1_250_000_000]], ''),
+  loan('b-vcb', 'e-aqt', 6.8, '2026-07-15', '2027-01-11', 2_400_000_000.5, [['2026-10-30', 900_000_000]]),
+  loan('b-vcb', 'e-aqt', 6.8, '2026-08-20', '2027-02-16', 3_150_000_000),
+  loan('b-vcb', 'e-aqt', 7.1, '2026-09-25', '2027-03-24', 2_200_000_000),
+  loan('b-vcb', 'e-aqt', 8.3, '2026-11-25', '2027-05-24', 1_600_000_000),
+  loan('b-vcb', 'e-aqt', 8.3, '2026-12-04', '2027-05-31', 950_000_000),
+  loan('b-vcb', 'e-aqt', 8.3, '2026-12-11', '2027-06-07', 1_180_000_000),
+  // VCB × SND (TSBĐ 70%, hạn mức đã hết hạn — khoản cũ vẫn trả tiếp)
+  loan('b-vcb', 'e-snd', 6.9, '2026-06-24', '2026-12-21', 1_520_000_000, [['2026-10-15', 500_000_000]]),
+  loan('b-vcb', 'e-snd', 7.1, '2026-09-08', '2027-03-08', 1_300_000_000),
+  // MB × AQT (tín chấp)
+  loan('b-mb', 'e-aqt', 8.71, '2026-07-10', '2027-01-08', 4_800_000_000, [['2026-11-20', 1_000_000_000]], 'LD2619100001'),
+  loan('b-mb', 'e-aqt', 8.8, '2026-08-05', '2027-02-05', 5_250_000_000, [], 'LD2621700002'),
+  loan('b-mb', 'e-aqt', 9.0, '2026-09-18', '2027-03-18', 4_100_000_000, [], 'LD2626100003'),
+  loan('b-mb', 'e-aqt', 9.04, '2026-10-22', '2027-04-22', 3_650_000_000, [], 'LD2629500004'),
+  loan('b-mb', 'e-aqt', 8.71, '2026-11-25', '2027-05-25', 2_800_000_000, [], 'LD2632900005'),
+  loan('b-mb', 'e-aqt', 8.71, '2026-12-09', '2027-06-09', 3_000_000_000, [], 'LD2634300006'),
+  // MSB × AQT
+  loan('b-msb', 'e-aqt', 10.2, '2026-10-01', '2027-03-31', 845_682_441.25),
+  // Đã tất toán
+  loan('b-vtb', 'e-aqt', 6.3, '2025-07-25', '2026-01-26', 2_100_000_000, [['2025-10-24', 700_000_000], ['2026-01-26', 1_400_000_000]]),
+  loan('b-vtb', 'e-snd', 6.6, '2025-08-05', '2026-02-02', 1_250_000_000, [['2026-02-02', 1_250_000_000]]),
+  loan('b-mb', 'e-aqt', 6.26, '2025-07-16', '2026-01-16', 3_300_000_000, [['2026-01-16', 3_300_000_000]], 'LD2519700007'),
+  loan('b-vcb', 'e-aqt', 5.5, '2025-12-02', '2026-05-29', 2_750_000_000, [['2026-03-30', 1_000_000_000], ['2026-05-29', 1_750_000_000]]),
+];
+let gseq = 0;
+const bl = (bankId: string, entityId: string, kind: GuaranteeKind, purpose: string, from: string, to: string, amount: number, number = '', releasedAt?: string): Guarantee => {
+  gseq += 1;
+  return {
+    id: `bl-${gseq}`,
+    bankId,
+    entityId,
+    kind,
+    purpose,
+    number,
+    from,
+    to,
+    amount,
+    note: '',
+    files: [],
+    releasedAt,
+    releaseNote: releasedAt ? 'Ngân hàng trả thư bảo lãnh' : undefined,
+    history: [h0('Phát hành bảo lãnh', `${KIND_SHORT[kind]} ${money(amount)} VNĐ`, `${from}T09:00:00.000Z`)],
+  };
+};
+const GUARANTEES: Guarantee[] = [
+  bl('b-vcb', 'e-aqt', 'BLTU', 'Bảo lãnh tạm ứng — gói thầu thuê ngoài (mẫu)', '2026-12-04', '2027-06-10', 450_000_000),
+  bl('b-vcb', 'e-aqt', 'BLTHHD', 'Bảo lãnh thực hiện hợp đồng — gói thầu thuê ngoài (mẫu)', '2026-12-04', '2027-05-26', 45_000_000),
+  bl('b-vcb', 'e-aqt', 'BLBH', 'Bảo lãnh bảo hành — dự án hệ thống bệnh viện (mẫu)', '2025-06-20', '2027-07-20', 36_430_000),
+  bl('b-vcb', 'e-aqt', 'BLDT', 'Bảo lãnh dự thầu — gói thầu OCR (mẫu)', '2026-10-21', '2027-01-20', 79_890_000),
+  bl('b-vcb', 'e-aqt', 'LC', 'LC nhập khẩu thiết bị máy chủ (mẫu)', '2026-11-12', '2027-02-10', 1_250_000_000),
+  bl('b-mb', 'e-aqt', 'BLTU', 'Bảo lãnh tạm ứng — gói thầu nâng cấp hệ thống (mẫu)', '2026-10-29', '2027-01-31', 4_340_000_000, 'MD2630200101'),
+  bl('b-mb', 'e-aqt', 'BLTHHD', 'Bảo lãnh thực hiện hợp đồng — gói thầu nâng cấp hệ thống (mẫu)', '2026-10-28', '2027-01-31', 434_000_000, 'MD2630100102'),
+  bl('b-mb', 'e-aqt', 'BLDT', 'Bảo lãnh dự thầu hộ đối tác (mẫu)', '2026-11-18', '2027-06-15', 538_345_500, 'MD2632000103'),
+  bl('b-mb', 'e-aqt', 'BLBH', 'Bảo lãnh bảo hành — hợp đồng phần mềm (mẫu)', '2026-11-27', '2029-11-09', 159_000_000, 'MD2633100104'),
+  bl('b-mb', 'e-aqt', 'BLBH', 'Bảo lãnh bảo hành — dự án tích hợp (mẫu)', '2026-11-30', '2027-11-29', 24_750_000, 'MD2633400105'),
+  bl('b-mb', 'e-aqt', 'BLTU', 'Bảo lãnh tạm ứng — dự án chuyển đổi số tỉnh (mẫu)', '2026-08-15', '2027-08-15', 12_600_000_000, 'MD2622700106'),
+  bl('b-mb', 'e-aqt', 'BLTHHD', 'Bảo lãnh thực hiện hợp đồng — dự án chuyển đổi số tỉnh (mẫu)', '2026-08-15', '2027-09-30', 6_300_000_000, 'MD2622700107'),
+  bl('b-mb', 'e-aqt', 'BLDT', 'Bảo lãnh dự thầu — gói thầu viễn thông (mẫu)', '2026-12-10', '2026-12-28', 980_000_000, 'MD2634400108'),
+  bl('b-vtb', 'e-aqt', 'BLBH', 'Bảo lãnh bảo hành — dự án bệnh viện (mẫu)', '2025-06-20', '2026-07-20', 36_430_000),
+  bl('b-vtb', 'e-aqt', 'BLDT', 'Bảo lãnh dự thầu — gói thầu thuê ngoài (mẫu)', '2026-09-01', '2027-03-30', 50_000_000, '', '2026-11-15'),
+];
+const asset = (id: string, name: string, owner: string, type: AssetType, value: number, ratio: number, bankId: string, allocations: Omit<Allocation, 'id'>[], extra: Partial<Asset> = {}): Asset => ({
+  id,
+  name,
+  owner,
+  type,
+  valuationDate: '',
+  receivedDate: '',
+  maturityDate: '',
+  rate: 0,
+  purpose: 'Tài sản bảo đảm',
+  files: [],
+  value,
+  ratio,
+  bankId,
+  allocations: allocations.map((a, i) => ({ ...a, id: `${id}-a${i + 1}` })),
+  status: 'Đang thế chấp',
+  history: [h0('Thêm tài sản', `${type} · định giá ${money(value)} VNĐ`)],
+  ...extra,
+});
+const ASSETS: Asset[] = [
+  asset('as-1', 'Quyền sử dụng đất (mẫu) — tổng định giá 8.368.550.000', 'Công ty CP Aequitas', 'Bất động sản', 8_368_550_000, 78.36, 'b-vcb', [
+    { entityId: 'e-aqt', mode: 'value', pct: 0, amount: 5_335_180_780 },
+    { entityId: 'e-snd', mode: 'value', pct: 0, amount: 1_222_416_000 },
+  ]),
+  asset('as-2', 'Sổ tiết kiệm cá nhân — Giám đốc', 'Lê Hoài Thanh', 'Sổ tiết kiệm', 100_000_000, 100, 'b-vcb', [
+    { entityId: 'e-aqt', mode: 'pct', pct: 80, amount: 0 },
+    { entityId: 'e-snd', mode: 'pct', pct: 20, amount: 0 },
+  ], { valuationDate: '2025-09-26', maturityDate: '2026-12-26', rate: 4.6 }),
+  asset('as-3', 'Sổ tiết kiệm công ty Aequitas', 'Công ty CP Aequitas', 'Sổ tiết kiệm', 1_000_000_000, 100, 'b-vcb', [{ entityId: 'e-aqt', mode: 'pct', pct: 100, amount: 0 }], { valuationDate: '2025-10-20', maturityDate: '2027-10-20', rate: 4.09 }),
+  asset('as-4', 'Sổ tiết kiệm công ty Aequitas (2)', 'Công ty CP Aequitas', 'Sổ tiết kiệm', 1_200_000_000, 100, 'b-vcb', [{ entityId: 'e-aqt', mode: 'pct', pct: 100, amount: 0 }], { valuationDate: '2026-06-10', maturityDate: '2027-06-10', rate: 8.0 }),
+  asset('as-5', 'Sổ tiết kiệm công ty Synodus', 'Công ty Synodus', 'Sổ tiết kiệm', 2_000_000_000, 100, 'b-vcb', [{ entityId: 'e-snd', mode: 'pct', pct: 100, amount: 0 }], { valuationDate: '2025-12-04', maturityDate: '2026-12-04', rate: 5.6 }),
+  asset('as-6', 'Quyền sử dụng đất Hoà Bình (mẫu)', 'Cá nhân (bên thứ ba)', 'Bất động sản', 7_136_216_000, 60, 'b-vcb', [{ entityId: 'e-snd', mode: 'pct', pct: 100, amount: 0 }]),
+  asset('as-7', 'Xe ô tô (dự kiến đưa vào thế chấp)', 'Công ty CP Aequitas', 'Phương tiện', 1_780_000_000, 50, 'b-vcb', [{ entityId: 'e-aqt', mode: 'pct', pct: 100, amount: 0 }], { status: 'Dự kiến' }),
+];
+
+const KEY = 'proto-loan-v1';
+const SEED: LoanState = { banks: BANKS, entities: ENTITIES, lines: LINES, loans: LOANS, guarantees: GUARANTEES, assets: ASSETS };
+const stripUrls = <T extends { files: BizAttachment[] }>(x: T): T => ({ ...x, files: x.files.map((f) => ({ ...f, url: undefined })) });
+const load = (): LoanState => {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as LoanState;
+      if (v && Array.isArray(v.lines)) return { ...v, lines: v.lines.map(stripUrls), loans: v.loans.map(stripUrls), guarantees: v.guarantees.map(stripUrls), assets: v.assets.map(stripUrls) };
+    }
+  } catch {
+    /* trình duyệt chặn lưu trữ ⇒ dữ liệu mẫu */
+  }
+  return SEED;
+};
+let S: LoanState = load();
+const SUBS = new Set<() => void>();
+const commit = (f: (s: LoanState) => LoanState) => {
+  S = f(S);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(S));
+  } catch {
+    /* bỏ qua */
+  }
+  SUBS.forEach((x) => x());
+};
+export const useLoans = () => useSyncExternalStore((cb) => (SUBS.add(cb), () => void SUBS.delete(cb)), () => S);
+export const getLoans = () => S;
+const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const hist = (by: string, action: string, detail: string): LoanHistory => ({ at: nowIso(), by, action, detail });
+
+export const bankCode = (id: string) => S.banks.find((b) => b.id === id)?.code || '?';
+export const bankName = (id: string) => S.banks.find((b) => b.id === id)?.name || '';
+export const entityCode = (id: string) => S.entities.find((e) => e.id === id)?.code || '?';
+export const entityName = (id: string) => S.entities.find((e) => e.id === id)?.name || '';
+
+export type LineDraft = Omit<CreditLine, 'id' | 'history'>;
+export type LoanDraft = Omit<Loan, 'id' | 'history' | 'repayments' | 'deletedAt' | 'deleteReason'>;
+export type GuaranteeDraft = Omit<Guarantee, 'id' | 'history' | 'releasedAt' | 'releaseNote' | 'deletedAt' | 'deleteReason'>;
+export type AssetDraft = Omit<Asset, 'id' | 'history' | 'deletedAt'>;
+
+const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+export const loanActions = {
+  // ---- Danh mục ----
+  addBank(code: string, name: string): string | { error: string } {
+    if (!code.trim() || !name.trim()) return { error: 'Nhập mã và tên ngân hàng' };
+    if (S.banks.some((b) => norm(b.code) === norm(code))) return { error: 'Mã ngân hàng đã có' };
+    const id = uid('b');
+    commit((s) => ({ ...s, banks: [...s.banks, { id, code: code.trim().toUpperCase(), name: name.trim() }] }));
+    return id;
+  },
+  addEntity(code: string, name: string): string | { error: string } {
+    if (!code.trim() || !name.trim()) return { error: 'Nhập mã và tên đơn vị' };
+    if (S.entities.some((b) => norm(b.code) === norm(code))) return { error: 'Mã đơn vị đã có' };
+    const id = uid('e');
+    commit((s) => ({ ...s, entities: [...s.entities, { id, code: code.trim().toUpperCase(), name: name.trim() }] }));
+    return id;
+  },
+  renameBank(id: string, name: string) {
+    commit((s) => ({ ...s, banks: s.banks.map((b) => (b.id === id ? { ...b, name: name.trim() || b.name } : b)) }));
+  },
+  renameEntity(id: string, name: string) {
+    commit((s) => ({ ...s, entities: s.entities.map((b) => (b.id === id ? { ...b, name: name.trim() || b.name } : b)) }));
+  },
+  // ---- Hạn mức ----
+  saveLine(id: string | null, d: LineDraft, by: string): string {
+    if (id) {
+      commit((s) => ({ ...s, lines: s.lines.map((c) => (c.id === id ? { ...c, ...d, history: [...c.history, hist(by, 'Sửa hạn mức', `Vay/BLTT/LC ${ty(d.limitLoan)} · BL khác ${ty(d.limitBl)} · ${dmy(d.from) || '—'} – ${dmy(d.to) || '—'}`)] } : c)) }));
+      return id;
+    }
+    const nid = uid('cl');
+    commit((s) => ({ ...s, lines: [...s.lines, { ...d, id: nid, history: [hist(by, 'Thêm hạn mức', `Vay/BLTT/LC ${ty(d.limitLoan)} · BL khác ${ty(d.limitBl)}`)] }] }));
+    return nid;
+  },
+  // ---- Khế ước ----
+  saveLoan(id: string | null, d: LoanDraft, by: string): string {
+    if (id) {
+      commit((s) => ({ ...s, loans: s.loans.map((l) => (l.id === id ? { ...l, ...d, history: [...l.history, hist(by, 'Sửa khế ước', `Giá trị ${money(d.amount)} · lãi suất ${d.rate}% · đến hạn ${dmy(d.dueDate)}`)] } : l)) }));
+      return id;
+    }
+    const nid = uid('ln');
+    commit((s) => ({ ...s, loans: [...s.loans, { ...d, id: nid, repayments: [], history: [hist(by, 'Thêm khế ước', `Giải ngân ${money(d.amount)} VNĐ ngày ${dmy(d.disburseDate)}`)] }] }));
+    return nid;
+  },
+  addRepayment(loanId: string, date: string, amount: number, note: string, by: string) {
+    commit((s) => ({
+      ...s,
+      loans: s.loans.map((l) =>
+        l.id === loanId
+          ? {
+              ...l,
+              repayments: [...l.repayments, { id: uid('rp'), date, amount: r2(amount), note, by, at: nowIso() }].sort((a, b) => a.date.localeCompare(b.date)),
+              history: [...l.history, hist(by, 'Trả gốc', `${money(amount)} VNĐ ngày ${dmy(date)}${note ? ` · ${note}` : ''}`)],
+            }
+          : l,
+      ),
+    }));
+  },
+  removeRepayment(loanId: string, repId: string, by: string) {
+    commit((s) => ({
+      ...s,
+      loans: s.loans.map((l) => {
+        if (l.id !== loanId) return l;
+        const r = l.repayments.find((x) => x.id === repId);
+        return { ...l, repayments: l.repayments.filter((x) => x.id !== repId), history: [...l.history, hist(by, 'Xoá lần trả gốc', r ? `${money(r.amount)} VNĐ ngày ${dmy(r.date)}` : '')] };
+      }),
+    }));
+  },
+  removeLoan(id: string, reason: string, by: string) {
+    commit((s) => ({ ...s, loans: s.loans.map((l) => (l.id === id ? { ...l, deletedAt: nowIso(), deleteReason: reason, history: [...l.history, hist(by, 'Xoá khế ước', `Lý do: ${reason}`)] } : l)) }));
+  },
+  // ---- Bảo lãnh ----
+  saveGuarantee(id: string | null, d: GuaranteeDraft, by: string): string {
+    if (id) {
+      commit((s) => ({ ...s, guarantees: s.guarantees.map((g) => (g.id === id ? { ...g, ...d, history: [...g.history, hist(by, 'Sửa bảo lãnh', `${KIND_SHORT[d.kind]} ${money(d.amount)} · ${dmy(d.from)} – ${dmy(d.to)}`)] } : g)) }));
+      return id;
+    }
+    const nid = uid('bl');
+    commit((s) => ({ ...s, guarantees: [...s.guarantees, { ...d, id: nid, history: [hist(by, 'Phát hành bảo lãnh', `${KIND_SHORT[d.kind]} ${money(d.amount)} VNĐ`)] }] }));
+    return nid;
+  },
+  releaseGuarantee(id: string, date: string, note: string, by: string) {
+    commit((s) => ({ ...s, guarantees: s.guarantees.map((g) => (g.id === id ? { ...g, releasedAt: date, releaseNote: note, history: [...g.history, hist(by, 'Giải toả sớm', `Ngày ${dmy(date)}${note ? ` · ${note}` : ''}`)] } : g)) }));
+  },
+  undoRelease(id: string, by: string) {
+    commit((s) => ({ ...s, guarantees: s.guarantees.map((g) => (g.id === id ? { ...g, releasedAt: undefined, releaseNote: undefined, history: [...g.history, hist(by, 'Huỷ giải toả', '')] } : g)) }));
+  },
+  removeGuarantee(id: string, reason: string, by: string) {
+    commit((s) => ({ ...s, guarantees: s.guarantees.map((g) => (g.id === id ? { ...g, deletedAt: nowIso(), deleteReason: reason, history: [...g.history, hist(by, 'Xoá bảo lãnh', `Lý do: ${reason}`)] } : g)) }));
+  },
+  // ---- Tài sản ----
+  saveAsset(id: string | null, d: AssetDraft, by: string): string {
+    if (id) {
+      commit((s) => ({ ...s, assets: s.assets.map((a) => (a.id === id ? { ...a, ...d, history: [...a.history, hist(by, 'Sửa tài sản', `Định giá ${money(d.value)} · tỷ lệ ${d.ratio}% · ${d.status}`)] } : a)) }));
+      return id;
+    }
+    const nid = uid('as');
+    commit((s) => ({ ...s, assets: [...s.assets, { ...d, id: nid, history: [hist(by, 'Thêm tài sản', `${d.type} · định giá ${money(d.value)} VNĐ`)] }] }));
+    return nid;
+  },
+  removeAsset(id: string, by: string) {
+    commit((s) => ({ ...s, assets: s.assets.map((a) => (a.id === id ? { ...a, deletedAt: nowIso(), history: [...a.history, hist(by, 'Xoá tài sản', '')] } : a)) }));
+  },
+  /** Nạp lại dữ liệu mẫu (chỉ prototype). */
+  reset() {
+    commit(() => SEED);
+  },
+};

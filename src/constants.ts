@@ -48,6 +48,7 @@ import {
   GitCompare,
   ListOrdered as ListOrderedIcon,
   SquareKanban,
+  Landmark,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -72,6 +73,7 @@ export const PM_VISIBLE_SCREENS = [
   'Công nợ phải thu',
   'Công nợ phải trả',
   'Quản lý hợp đồng',
+  'Khế ước vay',
   'Dòng tiền',
   'Nhật ký dự án',
 ];
@@ -153,6 +155,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Công nợ phải thu', icon: Wallet },
       { title: 'Công nợ phải trả', icon: Wallet },
       { title: 'Quản lý hợp đồng', icon: FileText },
+      { title: 'Khế ước vay', icon: Landmark },
       { title: 'Dòng tiền', icon: BarChart3 },
       { title: 'Nhật ký dự án', icon: FileText },
       { title: 'Work Order', icon: ClipboardList },

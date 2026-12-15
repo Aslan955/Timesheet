@@ -1,6 +1,6 @@
 /**
  * ExtContractModal — Thêm mới / sửa hợp đồng NGOÀI DỰ ÁN (màn Quản lý hợp đồng, 15/12/2026).
- *  Thông tin chung: Loại (Bán ra / Mua vào), Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Người phụ trách, Khối, Ghi chú, File.
+ *  Thông tin chung: Loại (Bán ra / Mua vào), Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Khối, Ghi chú, File.
  *  Theo dõi: mốc nghiệm thu / thanh toán (tự nhập), liên doanh, phụ lục điều chỉnh (dùng chung bộ nhập với hợp đồng dự án).
  */
 import React, { useState } from 'react';
@@ -28,7 +28,6 @@ const empty = (): ExtDraft => ({
   value: 0,
   from: '',
   to: '',
-  owner: '',
   division: '',
   note: '',
   files: [],
@@ -46,7 +45,6 @@ const toDraft = (c: ExtContract): ExtDraft => ({
   value: c.value,
   from: c.from,
   to: c.to,
-  owner: c.owner,
   division: c.division,
   note: c.note,
   files: [...c.files],
@@ -85,7 +83,6 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
   if (!d.value) errors.value = 'Nhập giá trị hợp đồng';
   if (!d.from || !d.to) errors.period = 'Chọn thời hạn hợp đồng';
   else if (d.to < d.from) errors.period = 'Ngày kết thúc phải sau ngày bắt đầu';
-  if (!d.owner.trim()) errors.owner = 'Nhập người phụ trách';
   d.milestones.forEach((m, i) => {
     if (!m.name.trim()) errors[`msn-${m.id}`] = `Mốc dòng ${i + 1}: nhập tên mốc`;
     if (!(m.percent > 0) || m.percent > 100) errors[`msp-${m.id}`] = `Mốc dòng ${i + 1}: % giá trị HĐ từ 0 đến 100`;
@@ -104,7 +101,6 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
       number: d.number.trim(),
       title: d.title.trim(),
       partner: d.partner.trim(),
-      owner: d.owner.trim(),
       note: d.note.trim(),
       milestones: d.milestones.map((m) => ({ ...m, name: m.name.trim(), submitMonth: m.submitMonth || m.month })),
       jvShares: d.jointVenture ? d.jvShares : [],
@@ -187,9 +183,6 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
                   <span className="text-[12px] text-slate-500">Đến</span>
                   <input type="date" value={d.to} min={d.from} onChange={(e) => set('to', e.target.value)} className={`${erp.input} w-44 ${bad('period')}`} data-testid="ext-to" />
                 </div>
-              </FormRow>
-              <FormRow label="Người phụ trách" required error={err('owner')}>
-                <input value={d.owner} onChange={(e) => set('owner', e.target.value)} placeholder="Họ tên người phụ trách" className={`${erp.inputFull} ${bad('owner')}`} data-testid="ext-owner" />
               </FormRow>
               <FormRow label="Khối phụ trách" hint="Không bắt buộc">
                 <select value={d.division} onChange={(e) => set('division', e.target.value)} className={erp.inputFull} data-testid="ext-division">

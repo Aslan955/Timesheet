@@ -59,8 +59,6 @@ export interface ContractRow {
   kind: ExtKind;
   /** Đối tác: khách hàng / nhà cung cấp. */
   partner: string;
-  /** Người phụ trách (hợp đồng dự án: AM đầu tiên). */
-  owner: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -95,7 +93,6 @@ export const contractOf = (p: BizProject): ContractRow | null => {
     source: f ? 'PAKD' : 'Dự án',
     kind: 'Bán ra',
     partner: p.customerName,
-    owner: p.am[0] || p.businessPm || '',
     updatedAt: c?.updatedAt,
     updatedBy: c?.updatedBy,
   };
@@ -112,7 +109,7 @@ export const extRowOf = (e: ExtContract): ContractRow => {
     division: e.division,
     salesDirector: '',
     am: [] as string[],
-    businessPm: e.owner,
+    businessPm: '',
     productionPm: '',
     projectType: '',
     expectedRevenue: e.value,
@@ -137,7 +134,6 @@ export const extRowOf = (e: ExtContract): ContractRow => {
     ext: e,
     kind: e.kind,
     partner: e.partner,
-    owner: e.owner,
     updatedAt: e.updatedAt,
     updatedBy: e.updatedBy,
   };

@@ -36,6 +36,7 @@ import { WorkTimesheetPage } from './components/work/WorkTimesheet';
 import { WorkBoardPage } from './components/work/WorkBoardConfig';
 import { PayablePage } from './components/PayablePage';
 import { BizContractPage } from './components/BizContractPage';
+import { LoanPage } from './components/loan/LoanPage';
 import { OvertimeStaffingPage } from './components/OvertimeStaffingPage';
 import { OvertimeProvider } from './overtime/OvertimeContext';
 import { PayrollProvider } from './payroll/PayrollContext';
@@ -203,6 +204,8 @@ export default function App() {
         return <PayablePage />;
       case 'Quản lý hợp đồng':
         return <BizContractPage />;
+      case 'Khế ước vay':
+        return <LoanPage />;
       // iMIS Work — Quản lý công việc (thay Jira)
       case 'Work · Việc của tôi':
         return <WorkShell><MyWorkPage onNavigate={setActiveItem} /></WorkShell>;
