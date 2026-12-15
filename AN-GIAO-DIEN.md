@@ -49,7 +49,7 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | Tuyển dụng › hồ sơ ứng viên | "Import dữ liệu cá nhân từ file (Excel/CSV)" — tạm ẩn | `src/components/CandidatePage.tsx` |
 | MarCom (Sinh nhật / Email tự động) | Kênh đăng bài Microsoft Teams (bật đăng, giờ đăng, khoá ảnh) — `TEAMS_POST_ENABLED = false` | `src/marcom/marcomData.ts`, `src/components/marcom/MarcomEmailPage.tsx` |
 | Overtime | Tab "OT vào lương" và "Quy tắc tính" — CHỈ-PROTOTYPE (minh hoạ logic, không có trên màn thật) | `src/components/OvertimePage.tsx` |
-| Khế ước vay | Nút "Nạp lại dữ liệu mẫu" — CHỈ-PROTOTYPE. Cột / mục "Lãi" ghi "Chờ công thức": chưa tính lãi, không mô tả như chức năng đang có | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
+| Khế ước vay | Nút "Nạp lại dữ liệu mẫu" — CHỈ-PROTOTYPE | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
 
 ## 4. Logic còn trong code nhưng không có trên giao diện / không còn dùng
 

@@ -6,12 +6,13 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, FileSignature, Landmark, ListTree, Pencil, Plus, RotateCcw, ShieldCheck, Wallet, Gem } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
-import { PagedRows } from '../erp/Paging';
+import { GridCol, GridTable, useGrid } from './LoanGrid';
 import {
   CreditLine,
   LineState,
   allowedFor,
   bankCode,
+  bankName,
   blGroupRatio,
   dmy,
   entityCode,
@@ -27,6 +28,7 @@ import {
   ty,
   useLoans,
   usageOf,
+  guaranteeActive,
 } from '../../business/loanStore';
 import { Filter, LineModal } from './LoanForms';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
@@ -95,12 +97,123 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       })
       .sort((a, b) => Number(b.cur) - Number(a.cur) || order[a.state] - order[b.state] || bankCode(a.c.bankId).localeCompare(bankCode(b.c.bankId)));
   }, [st, fBank, fEnt, fState]);
-  const cur = rows.filter((r) => r.cur);
+  type LineRow = (typeof rows)[number];
+  const num = (n: number | null) => (n === null ? <span className="text-slate-300">—</span> : money(n));
+  const oldCell = <span className="text-[11px] text-slate-400" title="Không tính — đã có hợp đồng hạn mức mới">—</span>;
+  const G1 = 'Thời hạn';
+  const G2 = 'Hạn mức được cấp';
+  const G3 = 'Đã sử dụng';
+  const G4 = 'Còn theo hạn mức';
+  const G5 = 'Hạn mức còn được vay theo TSBĐ';
+  const liveOf = (rs: LineRow[]) => rs.filter((r) => r.cur && !r.expired);
+  const curOf = (rs: LineRow[]) => rs.filter((r) => r.cur);
+  const cols: GridCol<LineRow>[] = [
+    {
+      key: 'bank',
+      label: 'Ngân hàng',
+      td: 'whitespace-nowrap',
+      cell: (r) => (
+        <>
+          <span className="inline-flex items-center gap-1">
+            {open === r.c.id ? <ChevronDown size={13} className="text-slate-400" /> : <ChevronRight size={13} className="text-slate-400" />}
+            <span className="px-1.5 py-px rounded-[3px] bg-[#eaf2fc] border border-[#c9dcf3] font-bold text-[#1f5fa8]">{bankCode(r.c.bankId)}</span>
+          </span>
+          <span className="block text-[11px] text-slate-500 mt-0.5 pl-4">{bankName(r.c.bankId)}</span>
+        </>
+      ),
+      filter: (r) => bankCode(r.c.bankId),
+    },
+    {
+      key: 'branch',
+      label: 'Chi nhánh',
+      td: 'min-w-[110px]',
+      tdProps: (r) => ({ 'data-testid': `ln-line-branch-${r.c.id}` }),
+      cell: (r) => (r.c.branch ? <span className="text-slate-700">{r.c.branch}</span> : <span className="text-slate-400 text-[11.5px]">Chưa nhập</span>),
+      filter: (r) => r.c.branch || 'Chưa nhập',
+    },
+    {
+      key: 'entity',
+      label: 'Đơn vị',
+      td: 'whitespace-nowrap',
+      tdProps: (r) => ({ 'data-testid': `ln-line-ent-${r.c.id}` }),
+      cell: (r) => (
+        <>
+          <span className="font-semibold text-slate-700">{entityCode(r.c.entityId)}</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5 max-w-[170px] truncate" title={entityName(r.c.entityId)}>
+            {entityName(r.c.entityId)}
+          </span>
+        </>
+      ),
+      filter: (r) => entityCode(r.c.entityId),
+    },
+    {
+      key: 'contract',
+      label: 'Hợp đồng tín dụng',
+      td: 'min-w-[190px]',
+      tdProps: () => ({ onClick: (e) => e.stopPropagation() }),
+      cell: ({ c, cur, state }) => (
+        <>
+          <span className={c.number ? 'font-semibold text-slate-800' : 'font-semibold text-slate-400'}>{c.number || 'Chưa nhập số HĐ'}</span>
+          <span className="block text-[11px] text-slate-500">{cur ? 'Số tổng hợp' : 'HĐ cũ — đã cấp lại'}</span>
+          <span className="flex flex-wrap items-center gap-1 mt-0.5">
+            <Tag cls={LINE_CLS[state]}>{state}</Tag>
+            <button type="button" className="px-1.5 py-px rounded-[3px] border border-slate-300 text-[11px] text-slate-600 hover:bg-slate-50 cursor-pointer" onClick={() => setEdit(c)} data-testid={`ln-line-edit-${c.id}`}>
+              Sửa
+            </button>
+          </span>
+        </>
+      ),
+      filter: (r) => r.c.number || 'Chưa nhập số HĐ',
+    },
+    { key: 'from', label: 'Từ ngày', group: G1, td: 'text-center whitespace-nowrap', cell: (r) => dmy(r.c.from) || <span className="text-slate-300">—</span>, date: (r) => r.c.from },
+    { key: 'to', label: 'Đến ngày', group: G1, td: 'text-center whitespace-nowrap', cell: (r) => dmy(r.c.to) || <span className="text-slate-300">—</span>, date: (r) => r.c.to },
+    { key: 'limitLoan', label: 'Vay, BLTT, LC', group: G2, align: 'right', td: erp.num, cell: (r) => money(r.c.limitLoan), foot: (rs) => money(liveOf(rs).reduce((s, r) => s + r.c.limitLoan, 0)) },
+    { key: 'limitBl', label: 'BL khác', group: G2, align: 'right', td: erp.num, cell: (r) => money(r.c.limitBl), foot: (rs) => money(liveOf(rs).reduce((s, r) => s + r.c.limitBl, 0)) },
+    { key: 'u1', label: 'Vay, BLTT, LC', group: G3, align: 'right', td: erp.num, cell: (r) => (r.cur ? num(r.u.u1) : oldCell), foot: (rs) => money(curOf(rs).reduce((s, r) => s + r.u.u1, 0)) },
+    { key: 'u2', label: 'BL khác', group: G3, align: 'right', td: erp.num, cell: (r) => (r.cur ? num(r.u.u2) : oldCell), foot: (rs) => money(curOf(rs).reduce((s, r) => s + r.u.u2, 0)) },
+    ...(['r1', 'r2'] as const).map(
+      (k): GridCol<LineRow> => ({
+        key: k,
+        label: k === 'r1' ? 'Vay, BLTT, LC' : 'BL khác',
+        group: G4,
+        groupCls: '!bg-[#e3f4ec]',
+        thCls: '!bg-[#e3f4ec]',
+        align: 'right',
+        td: (r) => `${erp.num} ${r.cur && r.expired ? 'bg-rose-50/60' : 'bg-[#f3faf6] font-semibold text-emerald-800'}`,
+        cell: (r) =>
+          !r.cur ? (
+            oldCell
+          ) : r.expired ? (
+            <span className="text-[11px] text-rose-700 font-semibold" title="Hạn mức hết hạn mà chưa cấp lại — không vay / bảo lãnh mới được">
+              Hết hạn — 0
+            </span>
+          ) : (
+            num(r.lim[k])
+          ),
+        foot: (rs) => money(curOf(rs).reduce((s, r) => s + r.lim[k], 0)),
+        footCls: '!bg-[#0f6e4f]',
+      }),
+    ),
+    ...(['c1', 'c2'] as const).map(
+      (k): GridCol<LineRow> => ({
+        key: k,
+        label: k === 'c1' ? 'Vay, BLTT, LC' : 'BL khác',
+        group: G5,
+        groupCls: '!bg-[#efe9fb]',
+        thCls: '!bg-[#efe9fb]',
+        align: 'right',
+        td: `${erp.num} bg-[#f8f5fd] font-semibold text-violet-800`,
+        cell: (r) => (r.cur ? num(r[k]) : oldCell),
+        foot: () => '—',
+        footCls: '!bg-[#5b3d9b]',
+      }),
+    ),
+  ];
+  const grid = useGrid('line', cols, rows);
+  const cur = curOf(grid.rows);
   /** Hạn mức được cấp: chỉ cộng hợp đồng chưa hết hạn. */
-  const live = cur.filter((r) => !r.expired);
-  const sum = (f: (r: (typeof rows)[number]) => number) => cur.reduce((s, r) => s + f(r), 0);
-  const th = `${erp.th} border-t-0 text-center`;
-  const val = (n: number | null, cls = '') => <td className={`${erp.td} ${erp.num} ${cls}`}>{n === null ? <span className="text-slate-300">—</span> : money(n)}</td>;
+  const live = liveOf(grid.rows);
+  const sum = (f: (r: LineRow) => number) => cur.reduce((s, r) => s + f(r), 0);
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="ln-kpis">
@@ -118,110 +231,46 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm hạn mức
           </Btn>
         }
-        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + BLTT + LC đang hiệu lực; BL khác = BLTU, BLDT, BLTHHĐ, BLBH chưa hết hạn / chưa giải toả. Còn theo hạn mức: 2 nhóm thông nhau — mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. Bấm 1 dòng để xem cách tính. ĐVT: VNĐ."
+        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: 2 nhóm thông nhau — mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. Bấm 1 dòng để xem cách tính. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả ngân hàng" options={st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-bank" />
           <Filter label="Đơn vị" value={fEnt} onChange={setFEnt} all="Tất cả đơn vị" options={st.entities.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-entity" />
           <Filter label="Tình trạng" value={fState} onChange={setFState} all="Tất cả" options={(Object.keys(LINE_CLS) as LineState[]).map((s) => ({ value: s, label: s }))} />
-          <span className="ml-auto text-slate-500">{rows.length} hợp đồng</span>
+          <span className="ml-auto text-slate-500">{grid.rows.length} hợp đồng</span>
+          {grid.chooser}
         </div>
+        {grid.bar}
         <div className="overflow-auto">
-          <table className={erp.table} data-testid="ln-line-table">
-            <thead>
-              <tr>
-                <th rowSpan={2} className={`${th} border-l-0 text-left`}>Ngân hàng · Đơn vị</th>
-                <th rowSpan={2} className={`${th} text-left`}>Hợp đồng tín dụng</th>
-                <th colSpan={2} className={th}>Thời hạn</th>
-                <th colSpan={2} className={th}>Hạn mức được cấp</th>
-                <th colSpan={2} className={th}>Đã sử dụng</th>
-                <th colSpan={2} className={`${th} !bg-[#e3f4ec]`}>Còn theo hạn mức</th>
-                <th colSpan={2} className={`${th} !bg-[#efe9fb] border-r-0`}>Hạn mức còn được vay theo TSBĐ</th>
-              </tr>
-              <tr>
-                {['Từ ngày', 'Đến ngày', 'Vay, BLTT, LC', 'BL khác', 'Vay, BLTT, LC', 'BL khác'].map((h, i) => (
-                  <th key={i} className={`${erp.th} text-center font-medium`}>
-                    {h}
-                  </th>
-                ))}
-                <th className={`${erp.th} text-center font-medium !bg-[#e3f4ec]`}>Vay, BLTT, LC</th>
-                <th className={`${erp.th} text-center font-medium !bg-[#e3f4ec]`}>BL khác</th>
-                <th className={`${erp.th} text-center font-medium !bg-[#efe9fb]`}>Vay, BLTT, LC</th>
-                <th className={`${erp.th} text-center font-medium !bg-[#efe9fb] border-r-0`}>BL khác</th>
-              </tr>
-            </thead>
-            <tbody>
-              <PagedRows
-                rows={rows}
-                render={(r) => {
-                  const { c } = r;
-                  const isOpen = open === c.id;
-                  return (
-                    <React.Fragment key={c.id}>
-                      <tr className={`${erp.tr} cursor-pointer ${r.cur ? '' : 'opacity-60'}`} onClick={() => setOpen(isOpen ? '' : c.id)} data-testid={`ln-line-${bankCode(c.bankId)}-${entityCode(c.entityId)}${r.cur ? '' : '-old'}`}>
-                        <td className={`${erp.td} border-l-0 whitespace-nowrap`}>
-                          <span className="inline-flex items-center gap-1">
-                            {isOpen ? <ChevronDown size={13} className="text-slate-400" /> : <ChevronRight size={13} className="text-slate-400" />}
-                            <span className="px-1.5 py-px rounded-[3px] bg-[#eaf2fc] border border-[#c9dcf3] font-bold text-[#1f5fa8]">{bankCode(c.bankId)}</span>
-                          </span>
-                          <span className="block text-[11px] text-slate-500 mt-0.5 pl-4" title={entityName(c.entityId)}>
-                            {entityCode(c.entityId)}
-                          </span>
-                        </td>
-                        <td className={`${erp.td} min-w-[190px]`} onClick={(e) => e.stopPropagation()}>
-                          <span className={c.number ? 'font-semibold text-slate-800' : 'font-semibold text-slate-400'}>{c.number || 'Chưa nhập số HĐ'}</span>
-                          <span className="block text-[11px] text-slate-500">{r.cur ? 'Số tổng hợp' : 'HĐ cũ — đã cấp lại'}{c.branch ? ` · ${c.branch}` : ''}</span>
-                          <span className="flex flex-wrap items-center gap-1 mt-0.5">
-                            <Tag cls={LINE_CLS[r.state]}>{r.state}</Tag>
-                            <button type="button" className="px-1.5 py-px rounded-[3px] border border-slate-300 text-[11px] text-slate-600 hover:bg-slate-50 cursor-pointer" onClick={() => setEdit(c)} data-testid={`ln-line-edit-${c.id}`}>
-                              Sửa
-                            </button>
-                          </span>
-                        </td>
-                        <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(c.from) || <span className="text-slate-300">—</span>}</td>
-                        <td className={`${erp.td} text-center whitespace-nowrap`}>{dmy(c.to) || <span className="text-slate-300">—</span>}</td>
-                        {val(c.limitLoan)}
-                        {val(c.limitBl)}
-                        {r.cur ? (
-                          <>
-                            {val(r.u.u1)}
-                            {val(r.u.u2)}
-                            {r.expired ? (
-                              <td colSpan={2} className={`${erp.td} bg-rose-50/60 text-center text-[11px] text-rose-700 font-semibold`} title="Hạn mức hết hạn mà chưa cấp lại — không vay / bảo lãnh mới được">
-                                Hết hạn — 0
-                              </td>
-                            ) : (
-                              <>
-                            {val(r.lim.r1, 'bg-[#f3faf6] font-semibold text-emerald-800')}
-                            {val(r.lim.r2, 'bg-[#f3faf6] font-semibold text-emerald-800')}
-                              </>
-                            )}
-                            {val(r.c1, 'bg-[#f8f5fd] font-semibold text-violet-800')}
-                            {val(r.c2, 'bg-[#f8f5fd] font-semibold text-violet-800 border-r-0')}
-                          </>
-                        ) : (
-                          <td colSpan={6} className={`${erp.td} border-r-0 text-center text-[11px] text-slate-400`}>
-                            Không tính — đã có hợp đồng hạn mức mới
-                          </td>
-                        )}
-                      </tr>
-                      {isOpen && r.cur && (
-                        <tr data-testid={`ln-line-detail-${c.id}`}>
-                          <td colSpan={14} className="border border-slate-200 bg-[#f7f9fc] px-4 py-2.5">
+          <GridTable
+            grid={grid}
+            testid="ln-line-table"
+            rowKey={(r) => r.c.id}
+            rowProps={(r) => ({
+              className: `cursor-pointer ${r.cur ? '' : 'opacity-60'}`,
+              onClick: () => setOpen(open === r.c.id ? '' : r.c.id),
+              testid: `ln-line-${bankCode(r.c.bankId)}-${entityCode(r.c.entityId)}${r.cur ? '' : '-old'}`,
+            })}
+            after={(r, span) => {
+              const c = r.c;
+              if (open !== c.id || !r.cur) return null;
+              return (
+<tr data-testid={`ln-line-detail-${c.id}`}>
+                          <td colSpan={span} className="border border-slate-200 bg-[#f7f9fc] px-4 py-2.5">
                             <div className="grid md:grid-cols-3 gap-4 text-[12px]">
                               <div>
                                 <p className="font-bold text-[#1e3a5f] mb-1">Đã sử dụng</p>
                                 {(() => {
                                   const ls = st.loans.filter((l) => !l.deletedAt && l.bankId === c.bankId && l.entityId === c.entityId && outstanding(l) > 0);
                                   const gs = st.guarantees.filter((g) => !g.deletedAt && g.bankId === c.bankId && g.entityId === c.entityId);
-                                  const act = gs.filter((g) => !(g.releasedAt && g.releasedAt <= new Date().toISOString().slice(0, 10)) && g.to >= new Date().toISOString().slice(0, 10));
-                                  const g1 = act.filter((g) => g.kind === 'BLTT' || g.kind === 'LC');
-                                  const g2 = act.filter((g) => !(g.kind === 'BLTT' || g.kind === 'LC'));
+                                  const act = gs.filter((g) => guaranteeActive(g));
+                                  const g1 = act.filter((g) => g.kind === 'LC');
+                                  const g2 = act.filter((g) => g.kind !== 'LC');
                                   return (
                                     <ul className="space-y-0.5">
                                       <li>Dư nợ khế ước: <b className="tabular-nums">{money(ls.reduce((s, l) => s + outstanding(l), 0))}</b> ({ls.length} khế ước)</li>
-                                      <li>BLTT + LC hiệu lực: <b className="tabular-nums">{money(g1.reduce((s, g) => s + g.amount, 0))}</b> ({g1.length})</li>
-                                      <li>Bảo lãnh khác hiệu lực: <b className="tabular-nums">{money(g2.reduce((s, g) => s + g.amount, 0))}</b> ({g2.length})</li>
+                                      <li>LC chưa tất toán: <b className="tabular-nums">{money(g1.reduce((s, g) => s + g.amount, 0))}</b> ({g1.length})</li>
+                                      <li>Bảo lãnh khác chưa tất toán: <b className="tabular-nums">{money(g2.reduce((s, g) => s + g.amount, 0))}</b> ({g2.length})</li>
                                     </ul>
                                   );
                                 })()}
@@ -255,37 +304,12 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
                             {c.note && <p className="mt-1.5 text-[11.5px] text-slate-500">Ghi chú: {c.note}</p>}
                           </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                }}
-              />
-              {!rows.length && (
-                <tr>
-                  <td colSpan={14} className={`${erp.td} border-x-0 text-center text-slate-400 py-6`}>
-                    Chưa có hợp đồng hạn mức.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-            {cur.length > 0 && (
-              <tfoot>
-                <tr className="bg-[#1e3a5f] text-white font-bold [&>td]:border-[#2c4d77]">
-                  <td colSpan={4} className={`${erp.td} border-l-0`}>
-                    Tổng theo bộ lọc ({cur.length} hợp đồng đang áp dụng; hạn mức không cộng HĐ đã hết hạn)
-                  </td>
-                  <td className={`${erp.td} ${erp.num}`}>{money(live.reduce((s, r) => s + r.c.limitLoan, 0))}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{money(live.reduce((s, r) => s + r.c.limitBl, 0))}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{money(sum((r) => r.u.u1))}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{money(sum((r) => r.u.u2))}</td>
-                  <td className={`${erp.td} ${erp.num} !bg-[#0f6e4f]`}>{money(sum((r) => r.lim.r1))}</td>
-                  <td className={`${erp.td} ${erp.num} !bg-[#0f6e4f]`}>{money(sum((r) => r.lim.r2))}</td>
-                  <td className={`${erp.td} ${erp.num} !bg-[#5b3d9b]`}>—</td>
-                  <td className={`${erp.td} ${erp.num} !bg-[#5b3d9b] border-r-0`}>—</td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
+              );
+            }}
+            empty="Chưa có hợp đồng hạn mức."
+            footLabel={() => `Tổng theo bộ lọc (${cur.length} hợp đồng đang áp dụng; hạn mức không cộng HĐ đã hết hạn)`}
+            footRowCls="bg-[#1e3a5f] text-white font-bold [&>td]:border-[#2c4d77]"
+          />
         </div>
       </Panel>
       {edit && (
@@ -407,7 +431,7 @@ export const LoanPage: React.FC = () => {
         }
         meta={[
           { label: 'ĐVT', value: 'VNĐ' },
-          { label: 'Lãi vay', value: 'Chờ công thức (cắt kỳ ngày 25 và mỗi lần trả gốc)' },
+          { label: 'Lãi vay', value: 'Dư nợ × lãi suất × số ngày ÷ 365 · kỳ 25 → 25 · trả theo khế ước' },
         ]}
       />
       <FolderTabs
