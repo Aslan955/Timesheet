@@ -285,7 +285,7 @@ const HBarList: React.FC<{ rows: { label: string; sub?: string; rec: Receivable 
               {r.rec.overdue > 0 && <div className="h-full first:rounded-l-[3px] rounded-r-[3px]" style={{ background: C.overdue, flex: r.rec.overdue }} />}
             </div>
           </div>
-          <span className="w-[132px] shrink-0 text-right font-semibold tabular-nums text-slate-800">{tr(r.rec.total)}</span>
+          <span className="w-[132px] max-md:w-[100px] shrink-0 text-right font-semibold tabular-nums text-slate-800">{tr(r.rec.total)}</span>
         </div>
       ))}
       <TipBox tip={tip} width={W} />
@@ -639,7 +639,7 @@ export const OverviewPage: React.FC = () => {
       {/* ===== Hàng 1 ===== */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <Panel title="Mục tiêu đã xác lập / Kế hoạch năm" icon={Target} className="xl:col-span-6" actions={<span className="text-[12px] font-semibold text-slate-600">Năm {year}</span>}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
             {[
               { label: 'Kế hoạch năm', v: goal.plan, sub: goal.source, cls: 'text-slate-900' },
               { label: 'Đã xác lập', v: goal.est, sub: 'Giá trị HĐ dự kiến của dự án đã lập PAKD', cls: 'text-[#1f5fa8]' },
@@ -907,7 +907,7 @@ export const OverviewPage: React.FC = () => {
               <p className="py-16 text-center text-slate-400 text-[12.5px]">Năm {year} chưa có số thực tế</p>
             )}
           </div>
-          <div className="flex-[2] min-w-[320px]">
+          <div className="flex-[2] min-w-[320px] max-md:min-w-0 max-md:w-full overflow-x-auto">
             <table className={erp.table}>
               <thead>
                 <tr>

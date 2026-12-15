@@ -22,7 +22,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ClipboardList, FileUp, BarChart3, Building2, CheckCircle2, AlertTriangle, Eye, CircleDashed, FolderKanban, Filter, Table2, BookOpen, Check } from 'lucide-react';
+import { FileUp, BarChart3, Building2, CheckCircle2, AlertTriangle, Eye, CircleDashed, FolderKanban, Filter, Table2, BookOpen, Check } from 'lucide-react';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { LedgerImportModal } from './LedgerImportModal';
 import { useFinFlows, withGroupCosts } from '../business/useFinFlows';
@@ -51,6 +51,7 @@ import {
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, Tone, erp } from './erp/Erp';
 
 import { PagedRows } from './erp/Paging';
+import { MobileCardList, useIsMobile } from './erp/Mobile';
 // Categorical slot 1 / 2 (đã chạy validate_palette: PASS)
 const SERIES = { plan: '#2a78d6', actual: '#eb6834' };
 // Chỉ tiêu "Tổng quan": DT = slot 1, CP = slot 2, LN = slot 3 (3 slot đầu validate all-pairs)
@@ -137,6 +138,7 @@ const FilterBar: React.FC<{ children: React.ReactNode; right?: React.ReactNode }
 // ==========================================================================
 // Page
 // ==========================================================================
+// @an-giao-dien LOGIC: prop onNavigate không còn dùng (nút 'Lập kế hoạch khối' đã bỏ 14/12/2026).
 export const BizReportPage: React.FC<{ onNavigate?: (item: string) => void }> = ({ onNavigate }) => {
   const { projects: raw } = useBusinessProjects();
   const cutoff = useMemo(() => latestActualMonth(raw), [raw]);
@@ -148,6 +150,7 @@ export const BizReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
   const [showLedgerImport, setShowLedgerImport] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const mobile = useIsMobile();
   const flash = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
@@ -159,16 +162,12 @@ export const BizReportPage: React.FC<{ onNavigate?: (item: string) => void }> = 
         crumbs={['Quản trị dự án & Tài chính', 'Báo cáo hiệu quả dự án']}
         title="Báo cáo hiệu quả dự án"
         actions={
-          <>
-            {onNavigate && (
-              <Btn icon={ClipboardList} onClick={() => onNavigate('Lập kế hoạch khối')} title="Giám đốc khối lập kế hoạch theo tháng cho các dự án của khối">
-                Lập kế hoạch khối
-              </Btn>
-            )}
+          // Mobile: Import sổ kế toán chỉ dùng trên máy tính
+          !mobile && (
             <Btn variant="success" icon={FileUp} onClick={() => setShowLedgerImport(true)}>
               Import sổ kế toán
             </Btn>
-          </>
+          )
         }
         meta={[
           { label: 'Chốt số đến', value: cutoff ? fmtMonth(cutoff) : 'chưa có số thực tế' },
@@ -798,6 +797,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
   const [kind, setKind] = useState<'actual' | 'plan'>('actual'); // dùng cho chỉ tiêu "Tổng quan"
   const [axis, setAxis] = useState<'month' | 'project'>('month');
   const [health, setHealth] = useState<Health | 'all'>('all');
+  const mobile = useIsMobile();
 
   const inScope = useMemo(() => projects.filter((p) => scope === ALL || p.division === scope), [projects, scope]);
   const scoped = useMemo(() => (projectId === ALL ? inScope : inScope.filter((p) => p.id === projectId)), [inScope, projectId]);
@@ -937,7 +937,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
         noPad
         actions={
           <>
-            <span className="text-[12px] text-slate-600">Sức khoẻ:</span>
+            <span className="text-[12px] text-slate-600 max-md:hidden">Sức khoẻ:</span>
             <Segmented
               options={[{ key: 'all' as const, label: `Tất cả (${perfs.length})` }, ...HEALTHS.map((h) => ({ key: h, label: `${h} (${counts[h]})` }))]}
               value={health}
@@ -947,6 +947,76 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
         }
         footer="Bấm vào 1 dòng để xem Tổng quan dự án · Bấm vào con số thực tế của Doanh thu / Chi phí / Dòng tiền thu để xem chi tiết sổ kế toán · ĐVT: VNĐ (KLCV: SP)"
       >
+        {mobile ? (
+          // Mobile: mỗi dự án 1 thẻ — mỗi chỉ tiêu hiện Thực tế (bấm xem sổ kế toán), Kế hoạch và chênh lệch %
+          <div className="p-2 bg-[#eef1f5]">
+            <MobileCardList
+              rows={shown}
+              testId="biz-cards"
+              empty="Không có dự án nào ở mức này."
+              total={
+                shown.length > 0 && (
+                  <>
+                    <div className="font-bold mb-1">Tổng cộng ({shown.length} dự án)</div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                      {TABLE_METRICS.map(({ key, label }) => {
+                        const a = shown.reduce((t, x) => t + x.actual[key], 0);
+                        const pl = shown.reduce((t, x) => t + x.plan[key], 0);
+                        return (
+                          <div key={key} className="min-w-0">
+                            <div className="text-[10.5px] uppercase tracking-wide text-amber-800/70 font-semibold truncate">{label}</div>
+                            <div className="font-bold tabular-nums">
+                              <DrillVal k={key} value={a} onClick={() => drillFor(key, shown.map((x) => x.project), a, `${scopeTitle} · ${shown.length} dự án`)} />
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 tabular-nums">KH {val(key, pl)}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )
+              }
+              card={(x) => {
+                const noData = x.health === 'Chưa phát sinh';
+                const title = `${x.project.masterCode} — ${x.project.name}`;
+                return {
+                  key: x.project.id,
+                  onClick: () => onOpenProject(x.project.id),
+                  title: x.project.name,
+                  sub: (
+                    <>
+                      <span className={`${erp.code} font-semibold`}>{x.project.masterCode}</span> · {x.project.division} · {dmy(x.project.startDate)} – {dmy(x.project.endDate)}
+                    </>
+                  ),
+                  tags: <HealthBadge h={x.health} />,
+                  fields: TABLE_METRICS.map(({ key, label }) => {
+                    const pl = x.plan[key];
+                    const act = x.actual[key];
+                    const d = act - pl;
+                    const diffPct = pl ? (d / pl) * 100 : null;
+                    return {
+                      label,
+                      num: true,
+                      value: (
+                        <>
+                          <span className="font-semibold" onClick={(e) => e.stopPropagation()}>
+                            {noData ? '–' : <DrillVal k={key} value={act} onClick={() => drillFor(key, [x.project], act, title)} />}
+                          </span>
+                          <span className="block text-[10.5px] text-slate-500">
+                            KH {val(key, pl)}
+                            {!noData && diffPct !== null && Math.abs(diffPct) >= 0.05 && (
+                              <span className={goodTone(key, act, pl) ? 'text-emerald-700' : 'text-rose-600'}> · {diffPct > 0 ? '+' : ''}{diffPct.toFixed(1)}%</span>
+                            )}
+                          </span>
+                        </>
+                      ),
+                    };
+                  }),
+                };
+              }}
+            />
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className={erp.table}>
             <thead>
@@ -1073,6 +1143,7 @@ const OverviewTab: React.FC<{ projects: BizProject[]; cutoff: string; onOpenProj
             )}
           </table>
         </div>
+        )}
       </Panel>
 
       <Panel title="Định nghĩa về mức sức khoẻ" icon={BookOpen} noPad footer="Khối lượng công việc chưa tham gia xếp mức (chờ chốt ngưỡng).">

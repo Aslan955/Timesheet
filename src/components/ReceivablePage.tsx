@@ -52,6 +52,7 @@ import { ChartPick, ReceivableCharts } from './ReceivableCharts';
 import { ReceivableCompare } from './ReceivableCompare';
 
 import { PagedRows } from './erp/Paging';
+import { MobileCardList, MobileFilters, TotalLine, useIsMobile } from './erp/Mobile';
 const USER = 'Kế toán công nợ';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
 /** Cột ghim bên phải: viền + bóng bên trái để tách khỏi phần cuộn. */
@@ -112,24 +113,25 @@ const LateCell: React.FC<{ r: Receivable }> = ({ r }) => {
 // Popup dùng chung
 // ==========================================================================
 const Modal: React.FC<{ title: string; icon: React.ElementType; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; width?: string }> = ({ title, icon: Icon, onClose, children, footer, width = 'max-w-lg' }) => (
-  <div className="fixed inset-0 z-[110] bg-slate-900/40 flex items-center justify-center p-4" onMouseDown={onClose}>
-    <div className={`bg-white rounded-[4px] shadow-xl w-full ${width} border border-slate-300`} onMouseDown={(e) => e.stopPropagation()}>
-      <div className="flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[4px]">
-        <h3 className="text-[13px] font-bold flex items-center gap-2">
+  // Mobile: popup trải hết chiều ngang, nội dung cuộn trong popup
+  <div className="fixed inset-0 z-[110] bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onMouseDown={onClose}>
+    <div className={`bg-white rounded-t-[8px] sm:rounded-[4px] shadow-xl w-full ${width} border border-slate-300 max-h-[100dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="shrink-0 flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[8px] sm:rounded-t-[4px]">
+        <h3 className="text-[13px] font-bold flex items-center gap-2 min-w-0 truncate">
           <Icon size={14} /> {title}
         </h3>
         <button onClick={onClose} className="text-white/80 hover:text-white">
           <X size={16} />
         </button>
       </div>
-      <div className="p-4 space-y-3 text-[12.5px]">{children}</div>
-      <div className="flex justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[4px]">{footer}</div>
+      <div className="p-3 sm:p-4 space-y-3 text-[12.5px] overflow-y-auto min-h-0">{children}</div>
+      <div className="shrink-0 flex flex-wrap justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[4px]">{footer}</div>
     </div>
   </div>
 );
 
 const InfoLine: React.FC<{ r: Receivable }> = ({ r }) => (
-  <div className="grid grid-cols-2 gap-x-4 gap-y-1 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2 text-[12px]">
+  <div className="grid grid-cols-[auto_1fr] sm:grid-cols-2 gap-x-3 sm:gap-x-4 gap-y-1 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2 text-[12px]">
     <span className="text-slate-500">Hóa đơn</span>
     <span className="font-semibold">
       {r.invoiceNo || (r.forecast ? 'Dự thu' : 'Chưa có số HĐ')} · {dmy(r.invoiceDate)}
@@ -359,6 +361,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   // Phân quyền xem: GĐK / AM / Sale chỉ thấy công nợ dự án mình phụ trách; Kế toán / CFO, Tài chính, BOD thấy tất cả
   const { visible: items, items: allItems, viewer, perms, writable } = useReceivables();
   const { projects } = useBusinessProjects();
+  const mobile = useIsMobile();
   /** Sale của dự án — trường "Giám đốc kinh doanh" ở Danh sách dự án. */
   const saleOf = useMemo(() => {
     const m = new Map(projects.filter((p) => p.masterCode).map((p) => [p.masterCode, p.businessDirector || '']));
@@ -506,17 +509,17 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
 
   const scopeFilters = (
     <>
-      <span className="flex items-center gap-1.5 text-slate-600">
-        Khối
-        <SearchSelect value={fDiv} onChange={pickDiv} options={divOpts.map((d) => ({ value: d, label: d }))} allLabel="Toàn công ty" placeholder="Tìm khối…" className="w-36" menuWidth={200} testId="rec-f-div" />
+      <span className="flex items-center gap-1.5 text-slate-600 max-md:w-full">
+        <span className="max-md:w-16 shrink-0">Khối</span>
+        <SearchSelect value={fDiv} onChange={pickDiv} options={divOpts.map((d) => ({ value: d, label: d }))} allLabel="Toàn công ty" placeholder="Tìm khối…" className="w-36 max-md:flex-1" menuWidth={200} testId="rec-f-div" />
       </span>
-      <span className="flex items-center gap-1.5 text-slate-600">
-        Mã KH
-        <SearchSelect value={fCust} onChange={pickCust} options={custOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả khách hàng (${custOpts.length})`} placeholder="Tìm mã / tên khách hàng…" className="w-52" menuWidth={300} testId="rec-f-cust" />
+      <span className="flex items-center gap-1.5 text-slate-600 max-md:w-full">
+        <span className="max-md:w-16 shrink-0">Mã KH</span>
+        <SearchSelect value={fCust} onChange={pickCust} options={custOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả khách hàng (${custOpts.length})`} placeholder="Tìm mã / tên khách hàng…" className="w-52 max-md:flex-1" menuWidth={300} testId="rec-f-cust" />
       </span>
-      <span className="flex items-center gap-1.5 text-slate-600">
-        Mã dự án
-        <SearchSelect value={fProj} onChange={setFProj} options={projOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả dự án (${projOpts.length})`} placeholder="Tìm mã / tên dự án…" className="w-60" menuWidth={380} testId="rec-f-proj" />
+      <span className="flex items-center gap-1.5 text-slate-600 max-md:w-full">
+        <span className="max-md:w-16 shrink-0">Mã dự án</span>
+        <SearchSelect value={fProj} onChange={setFProj} options={projOpts.map((c) => ({ value: c.code, label: c.code, sub: c.name }))} allLabel={`Tất cả dự án (${projOpts.length})`} placeholder="Tìm mã / tên dự án…" className="w-60 max-md:flex-1" menuWidth={380} testId="rec-f-proj" />
       </span>
       {(fDiv || fCust || fProj || chartPick) && (
         <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => (pickDiv(''), setChartPick(null))} data-testid="rec-f-clear">
@@ -543,17 +546,22 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           // Tab Biểu đồ / So sánh chỉ để xem số liệu ⇒ ẩn cụm nút Phân quyền, Import dữ liệu cũ, Xuất Excel, Tạo công nợ
           tab !== 'main' ? undefined : (
           <>
+            {/* Mobile: Phân quyền (ma trận quyền), Import, Xuất Excel chỉ dùng trên máy tính */}
+            {!mobile && (
             <Btn icon={ShieldCheck} onClick={onPerm} title="Nhóm quyền Công nợ phải thu của màn Phân quyền: ai xem công nợ nào, ai nhận email nhắc" data-testid="rec-perm">
               Phân quyền
             </Btn>
-            {writable && (
+            )}
+            {writable && !mobile && (
               <Btn icon={Upload} onClick={() => setDlg({ k: 'import' })} data-testid="rec-import">
                 Import dữ liệu cũ
               </Btn>
             )}
+            {!mobile && (
             <Btn icon={Download} onClick={exportXlsx}>
               Xuất Excel
             </Btn>
+            )}
             {writable && (
               <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="rec-create">
                 Tạo công nợ
@@ -658,11 +666,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             footer="Doanh thu = Số tiền nguyên tệ × Tỷ giá · Tiền thuế = Doanh thu × thuế suất · Tổng cộng = Doanh thu + Tiền thuế · Còn phải TT = Tổng cộng − Đã TT · Số ngày chậm = Ngày thanh toán thực tế − Hạn thanh toán theo quy định; chưa thu đủ ⇒ đếm đến hôm nay (đỏ = đang quá hạn, tăng mỗi ngày). Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
           >
             <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
-              <span className="relative">
+              <span className="relative max-md:w-full">
                 <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 w-72 pl-7`} />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án, nội dung, số hóa đơn…" className={`${erp.input} h-7 max-md:h-9 w-72 max-md:w-full pl-7`} />
               </span>
-              {scopeFilters}
+              <MobileFilters active={[fDiv, fCust, fProj].filter(Boolean).length}>{scopeFilters}</MobileFilters>
               {chartPick && (
                 <span
                   className="inline-flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-[3px] border border-amber-300 bg-amber-50 text-amber-900 max-w-[520px]"
@@ -678,9 +686,9 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   </button>
                 </span>
               )}
-              <span className="ml-auto flex items-center gap-3">
+              <span className="ml-auto flex items-center gap-3 max-md:w-full max-md:justify-between">
                 <ViewerSelect />
-                <span className="text-slate-500">{rows.length} hóa đơn</span>
+                <span className="text-slate-500 whitespace-nowrap">{rows.length} hóa đơn</span>
               </span>
             </div>
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
@@ -712,8 +720,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                       {!mine.some((r) => perms[r][MAIL_PERM[k]]) && <span className="text-slate-400">(không nhận email)</span>}
                     </span>
                   ))}
-                  <span className="text-slate-500">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
-                  <button type="button" className="text-[#1f5fa8] hover:underline" onClick={onPerm} data-testid="rec-remind-open">
+                  <span className="text-slate-500 max-md:hidden">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
+                  <button type="button" className="text-[#1f5fa8] hover:underline max-md:hidden" onClick={onPerm} data-testid="rec-remind-open">
                     Phân quyền
                   </button>
                 </div>
@@ -722,6 +730,61 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             {colF.active.length > 0 && (
               <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
             )}
+            {mobile ? (
+              // Mobile: mỗi hóa đơn 1 thẻ — bấm thẻ mở chi tiết; Thu tiền / Điều chỉnh lịch TT ở chân thẻ
+              <div className="p-2 bg-[#eef1f5]">
+                <MobileCardList
+                  rows={rows}
+                  testId="rec-cards"
+                  empty="Không có hóa đơn công nợ nào phù hợp."
+                  total={
+                    rows.length > 0 && (
+                      <>
+                        <div className="font-bold mb-1">TỔNG ({rows.length} hóa đơn)</div>
+                        <TotalLine items={[{ label: 'Tổng cộng', value: fmt(tot.vnd) }, { label: 'Còn phải TT', value: <span className="text-rose-700">{fmt(tot.rem)}</span> }, { label: 'Đã TT', value: fmt(tot.paid) }, { label: 'Doanh thu', value: fmt(tot.rev) }]} />
+                      </>
+                    )
+                  }
+                  card={(r) => {
+                    const rem = remainingOf(r);
+                    const l = lateInfo(r);
+                    const id = r.invoiceNo || r.id;
+                    return {
+                      key: r.id,
+                      testId: `rec-card-${id}`,
+                      accent: !l.settled && l.days > 0 ? 'red' : undefined,
+                      onClick: () => onOpen(r.id),
+                      title: r.projectName || r.content,
+                      sub: (
+                        <>
+                          <span className={erp.code}>{r.projectCode || 'Không mã dự án'}</span> · {r.division} · HĐ {r.invoiceNo || (r.forecast ? 'Dự thu' : 'chưa có số')} · {dmy(r.invoiceDate)}
+                        </>
+                      ),
+                      tags: <Tag cls={STATE_CLS[stateOf(r)]}>{stateOf(r)}</Tag>,
+                      fields: [
+                        { label: 'Tổng cộng', value: fmt(totalOf(r)), num: true, strong: true },
+                        { label: 'Còn phải TT', value: <span className={rem ? 'text-rose-700' : 'text-slate-400'}>{fmt(rem)}</span>, num: true, strong: true },
+                        { label: 'Đã TT', value: <span className="text-emerald-700">{fmt(paidOf(r))}</span>, num: true },
+                        { label: 'Hạn TT', value: <>{dmy(r.dueDate)}{dueChangesOf(r) > 0 && <span className="text-[10.5px] text-slate-500"> · đổi hạn {dueChangesOf(r)} lần</span>}</> },
+                        { label: l.settled ? 'Ngày chậm (đã thu đủ)' : 'Số ngày chậm', value: l.settled || l.days <= 0 ? <LateCell r={r} /> : <span className="font-bold text-rose-700">Quá hạn {l.days} ngày</span> },
+                        ...(r.currency !== 'VND' ? [{ label: `Nguyên tệ (${r.currency})`, value: fmtFx(r.amountFx, r.currency), num: true }, { label: 'Tỷ giá', value: fmtRate(r.rate), num: true }] : []),
+                        { label: 'Nội dung', value: r.content, wide: true },
+                      ],
+                      actions: writable && rem ? (
+                        <>
+                          <Btn icon={CalendarClock} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`m-resched-${id}`}>
+                            Điều chỉnh lịch TT
+                          </Btn>
+                          <Btn variant="success" icon={HandCoins} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`m-collect-${id}`}>
+                            Thu tiền
+                          </Btn>
+                        </>
+                      ) : undefined,
+                    };
+                  }}
+                />
+              </div>
+            ) : (
             <div className="overflow-auto max-h-[calc(100vh-330px)]">
               <table className={erp.table} data-testid="rec-table">
                 <thead className="sticky top-0 z-10">
@@ -840,6 +903,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                 )}
               </table>
             </div>
+            )}
           </Panel>
         </>
       )}
@@ -933,6 +997,7 @@ const toDraft = (r?: Receivable): FormDraft =>
 const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
   const { items, currencies, save, remove, writable } = useReceivables();
   const { projects } = useBusinessProjects();
+  const mobile = useIsMobile();
   const r = id ? items.find((x) => x.id === id) : undefined;
   const [editing, setEditing] = useState(!r);
   const [f, setF] = useState<FormDraft>(() => toDraft(r));
@@ -1260,6 +1325,32 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       {r && (
         <div className="grid gap-3">
           <Panel title={`Các lần thu tiền (${r.payments.length})`} icon={HandCoins} noPad>
+            {mobile ? (
+              <div className="p-2 bg-[#eef1f5]">
+                <MobileCardList
+                  rows={[...r.payments].sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))}
+                  empty='Chưa thu lần nào. Bấm "Thu tiền" khi thu được tiền.'
+                  card={(p, i) => {
+                    const sorted = [...r.payments].sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
+                    const cum = sorted.slice(0, i + 1).reduce((s, x) => s + creditOf(x), 0);
+                    const pc = p.currency || 'VND';
+                    return {
+                      key: p.id,
+                      title: <>Lần {i + 1} · {dmy(p.date)}</>,
+                      sub: p.by,
+                      tags: <span className="font-bold text-emerald-700 tabular-nums">{fmt(p.amount)}</span>,
+                      fields: [
+                        ...(pc !== 'VND' ? [{ label: `Nguyên tệ (${pc})`, value: fmtFx(p.amountFx || 0, pc), num: true }, { label: 'Tỷ giá', value: fmtFx(p.rate || 0, 'USD'), num: true }] : []),
+                        ...(p.fxDiff ? [{ label: 'Chênh lệch tỷ giá', value: `${p.fxDiff > 0 ? '+' : ''}${fmt(p.fxDiff)}`, num: true }] : []),
+                        { label: 'Luỹ kế đã TT', value: fmt(cum), num: true },
+                        { label: 'Còn phải TT', value: fmt(totalOf(r) - cum), num: true },
+                        ...(p.note ? [{ label: 'Ghi chú / chứng từ', value: p.note, wide: true }] : []),
+                      ],
+                    };
+                  }}
+                />
+              </div>
+            ) : (
             <table className={erp.table}>
               <thead>
                 <tr>
@@ -1301,8 +1392,22 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 )}
               </tbody>
             </table>
+            )}
           </Panel>
           <Panel title="Lịch sử thay đổi" icon={History} noPad>
+            {mobile ? (
+              <div className="p-2 bg-[#eef1f5]">
+                <MobileCardList
+                  rows={[...r.history].reverse()}
+                  card={(h, i) => ({
+                    key: i,
+                    title: <span className={h.action === 'Điều chỉnh lịch thanh toán' ? 'text-amber-700' : h.action === 'Thu tiền' ? 'text-emerald-700' : 'text-[#1e3a5f]'}>{h.action}</span>,
+                    sub: `${dt(h.at)} · ${h.by}`,
+                    fields: [{ label: 'Nội dung', value: h.detail, wide: true }, ...(h.reason ? [{ label: 'Lý do', value: <i>{h.reason}</i>, wide: true }] : [])],
+                  })}
+                />
+              </div>
+            ) : (
             <div className="max-h-[360px] overflow-auto">
               <table className={erp.table} data-testid="rec-history">
                 <thead className="sticky top-0">
@@ -1327,6 +1432,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </tbody>
               </table>
             </div>
+            )}
           </Panel>
         </div>
       )}

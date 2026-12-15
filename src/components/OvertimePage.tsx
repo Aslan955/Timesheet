@@ -51,6 +51,7 @@ export const SplitText: React.FC<{ split: Split }> = ({ split }) => {
 };
 
 // =====================================================================================================
+// @an-giao-dien CHỈ-PROTOTYPE: Tab 2 — OT vào lương (SalaryService) — không có trên màn thật, chỉ để minh hoạ logic
 // Tab 2 — OT vào lương (SalaryService) — không có trên màn thật
 // =====================================================================================================
 const PERIODS = ['2026-09', '2026-10', '2026-11', '2026-12', '2027-01'];
@@ -211,6 +212,7 @@ const PayrollTab: React.FC = () => {
 };
 
 // =====================================================================================================
+// @an-giao-dien CHỈ-PROTOTYPE: Tab 3 — Quy tắc tính (OvertimeCalculationHelper) — không có trên màn thật, chỉ để minh hoạ logic
 // Tab 3 — Quy tắc tính (OvertimeCalculationHelper) — không có trên màn thật
 // =====================================================================================================
 const RULES: { day: string; range: string; bucket: (typeof BUCKETS)[number] }[] = [

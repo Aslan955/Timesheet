@@ -22,6 +22,7 @@ import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 
 import { PagedRows } from './erp/Paging';
+import { MobileCardList, MobileFilters, TotalLine, useIsMobile } from './erp/Mobile';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải trả'];
 const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
@@ -56,18 +57,19 @@ type Flash = (msg: string, kind?: 'ok' | 'error') => void;
 // Dùng chung
 // ==========================================================================
 const Modal: React.FC<{ title: string; icon: React.ElementType; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; width?: string }> = ({ title, icon: Icon, onClose, children, footer, width = 'max-w-lg' }) => (
-  <div className="fixed inset-0 z-[110] bg-slate-900/40 flex items-center justify-center p-4" onMouseDown={onClose}>
-    <div className={`bg-white rounded-[4px] shadow-xl w-full ${width} border border-slate-300 max-h-[92vh] flex flex-col`} onMouseDown={(e) => e.stopPropagation()}>
-      <div className="flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[4px] shrink-0">
-        <h3 className="text-[13px] font-bold flex items-center gap-2">
+  // Mobile: popup trải hết chiều ngang, nội dung cuộn trong popup
+  <div className="fixed inset-0 z-[110] bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onMouseDown={onClose}>
+    <div className={`bg-white rounded-t-[8px] sm:rounded-[4px] shadow-xl w-full ${width} border border-slate-300 max-h-[100dvh] sm:max-h-[92vh] flex flex-col`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[8px] sm:rounded-t-[4px] shrink-0">
+        <h3 className="text-[13px] font-bold flex items-center gap-2 min-w-0 truncate">
           <Icon size={14} /> {title}
         </h3>
         <button onClick={onClose} className="text-white/80 hover:text-white">
           <X size={16} />
         </button>
       </div>
-      <div className="p-4 space-y-3 text-[12.5px] overflow-auto">{children}</div>
-      <div className="flex justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[4px] shrink-0">{footer}</div>
+      <div className="p-3 sm:p-4 space-y-3 text-[12.5px] overflow-auto min-h-0">{children}</div>
+      <div className="flex flex-wrap justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[4px] shrink-0">{footer}</div>
     </div>
   </div>
 );
@@ -90,10 +92,10 @@ const LateCell: React.FC<{ p: Payable }> = ({ p }) => {
 const UserSelect: React.FC = () => {
   const u = useApUser();
   return (
-    <span className="flex items-center gap-1.5 text-[12px]">
-      <UserCog size={14} className="text-slate-500" />
-      <span className="text-slate-500">Đang dùng với tư cách</span>
-      <select value={u} onChange={(e) => setApUser(e.target.value)} className={`${erp.input} h-7 cursor-pointer font-semibold`} data-testid="ap-user">
+    <span className="flex items-center gap-1.5 text-[12px] max-md:w-full">
+      <UserCog size={14} className="text-slate-500 shrink-0" />
+      <span className="text-slate-500 whitespace-nowrap">Đang dùng với tư cách</span>
+      <select value={u} onChange={(e) => setApUser(e.target.value)} className={`${erp.input} h-7 max-md:h-9 max-md:flex-1 min-w-0 cursor-pointer font-semibold`} data-testid="ap-user">
         {AP_USERS.map((x) => (
           <option key={x.name} value={x.name}>
             {x.name === AP_ROLE_LABEL[x.role] || x.name === 'Kế toán công nợ' ? x.name : `${x.name} (${AP_ROLE_LABEL[x.role]})`}
@@ -559,7 +561,8 @@ const PlanAddModal: React.FC<{ p: Payable; onClose: () => void; flash: Flash }> 
               </button>
             ))}
           </div>
-          <table className={erp.table}>
+          <div className="overflow-x-auto">
+          <table className={`${erp.table} max-md:min-w-[520px]`}>
             <thead>
               <tr>
                 {['Lần', `Số tiền (${cur})`, 'Ngày dự kiến chi', 'Ghi chú cho Kế toán', ''].map((h, i) => (
@@ -593,6 +596,7 @@ const PlanAddModal: React.FC<{ p: Payable; onClose: () => void; flash: Flash }> 
               )} />
             </tbody>
           </table>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <button
               type="button"
@@ -852,6 +856,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const { items } = usePayables();
   const user = useApUser();
   const role = roleOf(user);
+  const mobile = useIsMobile();
   const [q, setQ] = useState('');
   const [hidden, setHiddenState] = useState<ColKey[]>(loadHidden);
   const v = (k: ColKey) => !hidden.includes(k);
@@ -983,14 +988,17 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         actions={
           <>
             <UserSelect />
-            {canEditLine(user) && (
+            {/* Mobile: Import / Xuất Excel chỉ dùng trên máy tính */}
+            {canEditLine(user) && !mobile && (
               <Btn icon={Upload} onClick={() => setDlg({ k: 'import' })} data-testid="ap-import">
                 Import Excel
               </Btn>
             )}
+            {!mobile && (
             <Btn icon={Download} onClick={exportXlsx} data-testid="ap-export">
               Xuất Excel
             </Btn>
+            )}
             {canEditLine(user) && (
               <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="ap-create">
                 Tạo khoản chi
@@ -1028,17 +1036,17 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt quy đổi VNĐ (số tiền đợt × tỷ giá ngày chi) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi = lần kế hoạch tiếp theo (sớm nhất còn chờ chi) do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
-          <span className="relative">
+          <span className="relative max-md:w-full">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm ID, người nhận tiền, dự án, nội dung, số HĐ…" className={`${erp.input} h-7 w-80 pl-7`} data-testid="ap-search" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm ID, người nhận tiền, dự án, nội dung, số HĐ…" className={`${erp.input} h-7 max-md:h-9 w-80 max-md:w-full pl-7`} data-testid="ap-search" />
           </span>
-          <label className="flex items-center gap-1.5 text-slate-600">
+          <label className="flex items-center gap-1.5 text-slate-600 max-md:w-full">
             <Filter size={13} className={quick ? 'text-[#1f5fa8]' : 'text-slate-400'} />
             Lọc nhanh
             <select
               value={quick}
               onChange={(e) => setQuick(e.target.value as typeof quick)}
-              className={`${erp.input} h-7 w-72 ${quick ? '!border-[#1f5fa8] bg-[#eef4fb] font-semibold text-[#1e3a5f]' : ''}`}
+              className={`${erp.input} h-7 max-md:h-9 w-72 max-md:w-auto max-md:flex-1 min-w-0 ${quick ? '!border-[#1f5fa8] bg-[#eef4fb] font-semibold text-[#1e3a5f]' : ''}`}
               data-testid="ap-quick"
             >
               <option value="">— Tất cả khoản chi —</option>
@@ -1082,11 +1090,16 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             </button>
           )}
           <span className="ml-auto text-slate-500">{rows.length} khoản</span>
-          <ColumnMenu hidden={hidden} onChange={setHidden} />
+          {!mobile && <ColumnMenu hidden={hidden} onChange={setHidden} />}
         </div>
         <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="ap-role-info">
           <UserCog size={13} className="shrink-0" />
-          {role === 'accountant' ? (
+          {mobile ? (
+            <span>
+              Đang dùng với tư cách <b>{user}</b>
+              {role === 'bod' ? ' — chỉ xem.' : role === 'cfo' ? ' — lên kế hoạch chi, chi tiền.' : role === 'accountant' ? ' — chi tiền theo kế hoạch.' : ' — xem, ghi chú.'}
+            </span>
+          ) : role === 'accountant' ? (
             <span>
               <b>Kế toán</b>: tạo, sửa, xoá, import dòng công nợ (cột A–X), ghi chú; bấm <b>Chi tiền</b> theo <b>kế hoạch chi</b> CFO đã lập — chọn lần kế hoạch, chi tối đa số còn lại của lần đó (chi thiếu thì phần còn lại vẫn chờ ở lần đó). Dòng chưa có kế hoạch thì chưa chi được. Sửa / xoá được đợt chi do mình ghi.
             </span>
@@ -1113,6 +1126,66 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           </button>
         </div>
         {colF.active.length > 0 && <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />}
+        {mobile ? (
+          // Mobile: mỗi khoản chi 1 thẻ — bấm thẻ mở chi tiết; Chi tiền / Kế hoạch ở chân thẻ
+          <div className="p-2 bg-[#eef1f5]">
+            <MobileCardList
+              rows={rows}
+              testId="ap-cards"
+              empty="Không có khoản chi nào phù hợp."
+              total={
+                rows.length > 0 && (
+                  <>
+                    <div className="font-bold mb-1">TỔNG ({rows.length} khoản)</div>
+                    <TotalLine items={[{ label: 'Quy đổi VNĐ', value: fmt(tot.vnd) }, { label: 'Còn phải TT', value: <span className="text-rose-700">{fmt(tot.rem)}</span> }, { label: 'Đã TT', value: fmt(tot.paid) }]} />
+                  </>
+                )
+              }
+              card={(p) => {
+                const rem = remFxOf(p);
+                const od = isOverdue(p);
+                const gate = payGate(p, user);
+                const planBtn = canPlan(user) && (unplannedOf(p) > 0 || p.plans.length > 0);
+                return {
+                  key: p.id,
+                  testId: `ap-card-${p.reqCode}`,
+                  accent: od ? 'red' : undefined,
+                  onClick: () => onOpen(p.id),
+                  title: p.payee,
+                  sub: (
+                    <>
+                      <span className={erp.code}>{p.reqCode}</span> · {p.division} · {p.projectCode || '—'} · {p.company}
+                    </>
+                  ),
+                  tags: <Tag cls={STATE_CLS[stateOf(p)]}>{stateOf(p)}</Tag>,
+                  fields: [
+                    { label: 'Quy đổi VNĐ', value: fmt(vndOf(p)), num: true, strong: true },
+                    { label: 'Còn phải TT', value: <span className={rem ? 'text-rose-700' : 'text-slate-400'}>{fmt(remVndOf(p))}</span>, num: true, strong: true },
+                    { label: 'Hạn thanh toán', value: dmy(p.dueDate) },
+                    { label: 'Quá hạn', value: <LateCell p={p} /> },
+                    ...(p.currency !== 'VND' ? [{ label: `Nguyên tệ (${p.currency})`, value: fx(p.amountFx, p.currency), num: true }, { label: 'Tỷ giá', value: fx(p.rate), num: true }] : []),
+                    { label: 'Kế hoạch chi', value: <NextPlanCell p={p} />, wide: true },
+                    { label: 'Nội dung', value: p.content, wide: true },
+                  ],
+                  actions: (planBtn || gate.ok) && (
+                    <>
+                      {planBtn && (
+                        <Btn icon={CalendarPlus} onClick={() => (unplannedOf(p) ? setDlg({ k: 'plan', id: p.id }) : onOpen(p.id))} data-testid={`m-plan-${p.reqCode}`}>
+                          Kế hoạch{p.plans.length ? ` (${p.plans.length})` : ''}
+                        </Btn>
+                      )}
+                      {gate.ok && (
+                        <Btn variant="success" icon={HandCoins} onClick={() => setDlg({ k: 'pay', id: p.id })} data-testid={`m-pay-${p.reqCode}`}>
+                          Chi tiền
+                        </Btn>
+                      )}
+                    </>
+                  ),
+                };
+              }}
+            />
+          </div>
+        ) : (
         <div className="overflow-auto max-h-[calc(100vh-330px)]">
           <table className={erp.table} data-testid="ap-table">
             <thead className="sticky top-0 z-10">
@@ -1301,6 +1374,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             )}
           </table>
         </div>
+        )}
       </Panel>
       {cur && <PayModal p={cur} planId={dlg?.k === 'pay' ? dlg.planId : undefined} onClose={() => setDlg(null)} flash={flash} />}
       {curPl && <PlanAddModal p={curPl} onClose={() => setDlg(null)} flash={flash} />}
@@ -1392,6 +1466,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   const user = useApUser();
   const { projects } = useBusinessProjects();
   const { currencies } = useReceivables();
+  const mobile = useIsMobile();
   const p = id ? items.find((x) => x.id === id) : undefined;
   const editor = canEditLine(user);
   const [editing, setEditing] = useState(!p);
@@ -1696,6 +1771,61 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             </span>
           }
         >
+          {mobile ? (
+            <div className="p-2 bg-[#eef1f5]">
+              <MobileCardList
+                rows={p.plans}
+                testId="m-plan-cards"
+                empty={remFxOf(p) > 0 ? (canPlan(user) ? 'Chưa có kế hoạch chi. Bấm "Lên kế hoạch chi".' : 'Chưa có kế hoạch chi — chờ CFO lên kế hoạch.') : 'Dòng đã thanh toán đủ.'}
+                card={(pl, i) => {
+                  const st = planStateOf(p, pl);
+                  const rest = planRemOf(p, pl);
+                  const paidPl = planPaidOf(p, pl.id);
+                  const late = rest > 0 && pl.date < todayIso();
+                  const acts = (rest > 0 && canPay(user)) || canPlan(user);
+                  return {
+                    key: pl.id,
+                    testId: `m-plan-row-${i + 1}`,
+                    accent: late ? 'red' : undefined,
+                    title: (
+                      <>
+                        Lần {i + 1} · <span className={late ? 'text-rose-700' : ''}>{dmy(pl.date)}</span>
+                      </>
+                    ),
+                    sub: `${pl.method}${pl.note ? ` · ${pl.note}` : ''}`,
+                    tags: <Tag cls={PLAN_CLS[st]}>{st}</Tag>,
+                    fields: [
+                      { label: `Kế hoạch (${p.currency})`, value: fx(pl.amountFx, p.currency), num: true, strong: true },
+                      { label: 'Còn phải chi', value: <span className={rest ? 'text-rose-700' : 'text-slate-400'}>{fx(rest, p.currency)}</span>, num: true, strong: true },
+                      { label: 'Đã chi', value: <span className="text-emerald-700">{fx(paidPl, p.currency)}</span>, num: true },
+                      { label: 'Quy đổi VNĐ', value: fmt(pl.amountFx * p.rate), num: true },
+                    ],
+                    actions: acts && (
+                      <>
+                        {canPlan(user) && (
+                          <>
+                            {!paidPl && (
+                              <Btn variant="danger" icon={Trash2} onClick={() => (setDelReason(''), setDlg({ k: 'delplan', plan: pl }))}>
+                                Xoá
+                              </Btn>
+                            )}
+                            <Btn icon={Pencil} onClick={() => setDlg({ k: 'plan', plan: pl })}>
+                              Sửa
+                            </Btn>
+                          </>
+                        )}
+                        {rest > 0 && canPay(user) && (
+                          <Btn variant="success" icon={HandCoins} onClick={() => setDlg({ k: 'pay', planId: pl.id })} data-testid={`m-plan-pay-${i + 1}`}>
+                            Chi tiền
+                          </Btn>
+                        )}
+                      </>
+                    ),
+                  };
+                }}
+              />
+            </div>
+          ) : (
           <div className="overflow-auto">
             <table className={erp.table} data-testid="plan-table">
               <thead>
@@ -1765,6 +1895,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               </tbody>
             </table>
           </div>
+          )}
         </Panel>
       )}
 
@@ -1780,6 +1911,44 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               </Btn>
             }
           >
+            {mobile ? (
+              <div className="p-2 bg-[#eef1f5]">
+                <MobileCardList
+                  rows={p.payments}
+                  testId="m-pay-cards"
+                  empty="Chưa chi đợt nào."
+                  card={(x, i) => {
+                    const cum = p.payments.slice(0, i + 1).reduce((s, z) => s + z.amountFx, 0);
+                    return {
+                      key: x.id,
+                      title: <>Đợt {i + 1} · {dmy(x.date)}</>,
+                      sub: `${planNoOf(p, x.planId) ? `Lần ${planNoOf(p, x.planId)}` : 'Ngoài kế hoạch'} · ${x.method} · ${x.by}`,
+                      tags: <span className="font-bold text-emerald-700 tabular-nums">{fx(x.amountFx, p.currency)} {p.currency}</span>,
+                      fields: [
+                        { label: 'Quy đổi VNĐ', value: fmt(payVndOf(p, x)), num: true },
+                        { label: 'Tỷ giá', value: fx(payRateOf(p, x)), num: true },
+                        { label: 'Luỹ kế đã TT', value: fx(cum, p.currency), num: true },
+                        { label: 'Còn phải TT (VNĐ)', value: fmt(Math.max(0, p.amountFx - cum) * p.rate), num: true },
+                        ...(x.note ? [{ label: 'Ghi chú', value: x.note, wide: true }] : []),
+                      ],
+                      actions: canEditPayment(user, x) && (
+                        <>
+                          <Btn variant="danger" icon={Trash2} onClick={() => (setDelReason(''), setDlg({ k: 'delpay', pay: x }))}>
+                            Xoá
+                          </Btn>
+                          <Btn icon={Pencil} onClick={() => setDlg({ k: 'pay', pay: x })}>
+                            Sửa
+                          </Btn>
+                          <Btn icon={CalendarClock} onClick={() => setDlg({ k: 'date', pay: x })}>
+                            Sửa ngày
+                          </Btn>
+                        </>
+                      ),
+                    };
+                  }}
+                />
+              </div>
+            ) : (
             <div className="overflow-auto">
             <table className={erp.table} data-testid="pay-table">
               <thead>
@@ -1839,6 +2008,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
               </tbody>
             </table>
             </div>
+            )}
           </Panel>
           <Panel title="Ghi chú (nhóm Tài chính)" icon={MessageSquare}>
             <textarea value={note} disabled={!canNote(user)} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Ghi chú cho khoản chi — mọi người trong nhóm Tài chính nhập được" className={`${erp.inputFull} h-auto py-1.5`} data-testid="ap-note" />
@@ -1850,6 +2020,19 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             </div>
           </Panel>
           <Panel title="Lịch sử thay đổi" icon={History} noPad className="2xl:col-span-2">
+            {mobile ? (
+              <div className="p-2 bg-[#eef1f5]">
+                <MobileCardList
+                  rows={[...p.history].reverse()}
+                  card={(h, i) => ({
+                    key: i,
+                    title: <span className={h.action.includes('kế hoạch') ? 'text-sky-700' : h.action.includes('đợt') ? 'text-amber-700' : h.action === 'Thanh toán' ? 'text-emerald-700' : 'text-[#1e3a5f]'}>{h.action}</span>,
+                    sub: `${dt(h.at)} · ${h.by}`,
+                    fields: [{ label: 'Nội dung', value: h.detail, wide: true }, ...(h.reason ? [{ label: 'Lý do', value: <i>{h.reason}</i>, wide: true }] : [])],
+                  })}
+                />
+              </div>
+            ) : (
             <div className="max-h-[320px] overflow-auto">
               <table className={erp.table} data-testid="ap-history">
                 <thead className="sticky top-0">
@@ -1874,6 +2057,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </tbody>
               </table>
             </div>
+            )}
           </Panel>
         </div>
       )}

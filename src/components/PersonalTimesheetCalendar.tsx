@@ -34,6 +34,7 @@ import { motion, AnimatePresence } from 'motion/react';
 export interface DayCellData {
   dateStr: string; // "2026-05-04"
   dayNum: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   monthNum: number;
   dayOfWeek: 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'CN';
   weekNum: number; // e.g. 18, 19, 20, 21, 22

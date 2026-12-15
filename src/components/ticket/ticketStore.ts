@@ -79,6 +79,7 @@ export interface Ticket {
   firstResponseAt: number | null;
   resolvedAt: number | null;
   closedAt: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (ticketStore.ts).
   waitingSince: number | null;
   resolution: string;
   rating: number | null;

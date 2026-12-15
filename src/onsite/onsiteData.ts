@@ -367,6 +367,7 @@ export interface ClosingDay {
   /** Khoảng cách của ngày (dòng lịch trình có mức cao nhất) — phân cột ngày công < 30km / ≥ 30km. */
   zone?: SiteZone;
   /** Lúc đóng băng số của ngày — phép duyệt sau mốc này mà làm giảm tiền ⇒ truy thu. */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (onsiteData.ts).
   frozenAt?: string;
 }
 /** Truy thu (D-46): phép duyệt sau khi ngày onsite đã chốt (đóng băng) làm giảm tiền ⇒ khoản âm vào kỳ onsite đầu tiên chưa chốt kỳ.
@@ -374,6 +375,7 @@ export interface ClosingDay {
 export interface Clawback {
   key: string; employeeId: string; date: string;
   /** Kỳ đã chốt ngày onsite (đã trả) · kỳ nhận khoản truy thu */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   sourceId: string; targetId: string;
   leaveCodes: string[]; at: string;
   hours: number; leaveBefore: number; leaveNow: number; valid: number;
@@ -407,6 +409,7 @@ export interface OnsiteClosing {
   /** Số của các đơn ĐÃ CHỐT — tính lại mỗi lần chốt / bỏ chốt; Payroll đọc tại thời điểm tính. */
   saved?: ClosingLine[];
   /** Số đơn HOD đã duyệt còn chốt được vào kỳ này nhưng chưa chốt — Payroll cảnh báo. */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   unclosedRecs?: number;
   /** Khoản truy thu đã đóng băng lúc Chốt kỳ kỳ này; Mở lại kỳ ⇒ bỏ, tính lại. */
   clawFrozen?: Clawback[];

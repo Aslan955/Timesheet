@@ -929,7 +929,7 @@ const BoxEditor: React.FC<{ toast: (m: string) => void }> = ({ toast }) => {
     <>
       {/* Thanh thao tác */}
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 rounded-[4px]">
-        {/* Kênh Teams tạm ẩn → chỉ thiết kế cho trang chủ */}
+        {/* @an-giao-dien KHỐI: thiết kế cho kênh Teams tạm ẩn (TEAMS_POST_ENABLED = false) → chỉ thiết kế cho trang chủ */}
         {TEAMS_POST_ENABLED && (
           <>
             <span className="text-[12px] text-slate-600">{tr('Thiết kế cho', 'Design for')}</span>

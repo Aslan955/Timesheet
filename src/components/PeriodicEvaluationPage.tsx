@@ -65,9 +65,11 @@ export interface RoleConfig {
   department: string;
   avatarText: string;
   avatarBg: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   accentColor: string;
   perspectiveDesc: string;
   behaviorDesc: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   primaryActions: string[];
 }
 
@@ -277,6 +279,7 @@ export interface EvaluationRecord {
   score?: number;
   comments?: string;
   sentAt?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   customTemplateName?: string;
 }
 

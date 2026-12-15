@@ -25,6 +25,7 @@ export interface MarcomEmployee {
   email: string;
   dob: string; // YYYY-MM-DD
   photoUrl: string | null; // null = chưa có ảnh trên hồ sơ
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   photoUpdatedAt: string | null; // YYYY-MM-DD
   /** Ngày onboard (ngày vào làm thực tế / dự kiến). Nhân sự cũ cũng có, chỉ nhân sự mới dùng cho Welcome. */
   onboardDate: string;
@@ -122,6 +123,7 @@ export const normalizeEffect = (e?: string | null): SlideEffect => ((SLIDE_EFFEC
 export const SLIDE_SECONDS = [1, 2, 3, 5, 7, 10, 15];
 
 /** Tạm ẩn kênh đăng bài Microsoft Teams (UI + logic khoá ảnh) — đổi true để bật lại. */
+// @an-giao-dien KHỐI + LOGIC: kênh đăng bài Microsoft Teams (ô bật đăng Teams, giờ đăng, khoá ảnh khi đã đăng) đang tắt — không có trên giao diện.
 export const TEAMS_POST_ENABLED = false;
 
 /** Job mail Welcome của MarCom đã chạy chưa — false: cột trạng thái mail màn Welcome hiện "Chưa kích hoạt" (Q&A #42). */

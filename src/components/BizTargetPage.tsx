@@ -17,7 +17,7 @@
  *   2. Phê duyệt — chỉ hồ sơ ĐẾN LƯỢT người xem: CFO ⇒ "Chờ CFO duyệt", BOD ⇒ "Chờ BOD duyệt"; có cùng bộ lọc khoảng tháng Ký HĐ.
  *
  * Luồng: GĐK gửi ⇒ Chờ CFO ⇒ CFO duyệt ⇒ Chờ BOD ⇒ BOD duyệt ⇒ Đã duyệt (ghi mục tiêu chính thức TỪNG NĂM của khối = Σ Giá trị các dòng
- *        có Ký HĐ trong năm, trên mọi kế hoạch đã duyệt của khối, vào Sổ theo dõi dự án / Tổng quan / Lập kế hoạch khối).
+ *        có Ký HĐ trong năm, trên mọi kế hoạch đã duyệt của khối, vào Sổ theo dõi dự án / Tổng quan).
  *        CFO từ chối ⇒ Từ chối (về GĐK); BOD từ chối ⇒ trả về Chờ CFO. Từ chối bắt buộc ý kiến.
  * Phiên bản: sửa nội dung sau khi Đã duyệt / Từ chối / đã có quyết định ⇒ phiên bản mới; phiên bản đã duyệt vẫn là mục tiêu chính thức.
  * Lưu lịch sử mọi lần lưu / gửi / rút / duyệt / từ chối, kèm nội dung đã điều chỉnh. ĐVT: VNĐ.
@@ -477,7 +477,7 @@ export const BizTargetProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ),
     );
     // BR27: ghi nhận mục tiêu ký HĐ chính thức của khối theo từng năm (= Σ HĐ ký mới các dòng có Ký HĐ trong năm, mọi kế hoạch đã duyệt của khối)
-    // cho Sổ theo dõi dự án / Tổng quan / Lập kế hoạch khối. Năm không còn dòng nào (đổi kỳ) ⇒ 0.
+    // cho Sổ theo dõi dự án / Tổng quan. Năm không còn dòng nào (đổi kỳ) ⇒ 0.
     if (status === 'Đã duyệt') {
       const nextPlans = plans.map((x) => (x.id === id ? { ...x, effectiveRows: x.rows } : x));
       const byYear = yearTargetsOf(nextPlans, p.division);
@@ -860,7 +860,7 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
 };
 
 /** Ô nhập % LN gộp: SỐ NGUYÊN, '-' chỉ đứng đầu (được âm / > 100), để trống = chưa nhập. */
-/** Chia kế hoạch theo năm: mỗi năm của kỳ = Σ các dòng có tháng Ký HĐ trong năm đó (mục tiêu năm dùng ở Tổng quan / Lập kế hoạch khối / Sổ theo dõi). */
+/** Chia kế hoạch theo năm: mỗi năm của kỳ = Σ các dòng có tháng Ký HĐ trong năm đó (mục tiêu năm dùng ở Tổng quan / Sổ theo dõi). */
 const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> = ({ rows, period, note }) => {
   const ok = monthValid(period.from) && monthValid(period.to) && period.from <= period.to;
   const years = ok ? yearsOf(period) : [];
@@ -872,7 +872,7 @@ const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> 
     return { y, from, to, n: yr.length, ...totals(yr) };
   });
   return (
-    <Panel title="Mục tiêu theo năm trong kỳ" icon={Target} noPad footer={note || 'Mục tiêu năm = tổng Giá trị các dòng có tháng Ký HĐ trong năm đó. Khi kế hoạch được BOD duyệt, mục tiêu từng năm được ghi cho Tổng quan, Lập kế hoạch khối và Sổ theo dõi dự án.'}>
+    <Panel title="Mục tiêu theo năm trong kỳ" icon={Target} noPad footer={note || 'Mục tiêu năm = tổng Giá trị các dòng có tháng Ký HĐ trong năm đó. Khi kế hoạch được BOD duyệt, mục tiêu từng năm được ghi cho Tổng quan và Sổ theo dõi dự án.'}>
       <table className={erp.table} data-testid="year-split">
         <thead>
           <tr>

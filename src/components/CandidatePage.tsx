@@ -860,6 +860,7 @@ export const CandidatePage: React.FC<{ skin?: SkinName }> = ({ skin = 'classic' 
 
   // Chọn dòng (checkbox) & phân trang
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  // @an-giao-dien LOGIC: pageSize / currentPage / paged của màn này không còn dùng để hiển thị — bảng ứng viên phân trang bằng DataTable (10 / 20 / 50 / 100).
   const [pageSize, setPageSize] = useState(30);
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -1819,7 +1820,7 @@ export const CandidatePage: React.FC<{ skin?: SkinName }> = ({ skin = 'classic' 
                   {/* Thông tin cá nhân & liên hệ */}
                   <Section title="Thông tin cá nhân & liên hệ" icon={Mail}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
-                      {/* Khối "Import dữ liệu cá nhân từ file (Excel/CSV)" tạm ẩn theo yêu cầu */}
+                      {/* @an-giao-dien KHỐI: "Import dữ liệu cá nhân từ file (Excel/CSV)" trong hồ sơ ứng viên — tạm ẩn theo yêu cầu (điều kiện false), code vẫn giữ. */}
                       {false && editing && (
                         <div className="sm:col-span-2 flex items-center justify-between gap-3 bg-slate-50/70 border border-dashed border-slate-200 rounded-lg p-3">
                           <div className="flex items-center gap-2.5 min-w-0">

@@ -2,7 +2,7 @@
  * ResourcesTab — tab "Resources" trên màn chi tiết dự án: phân bổ nhân sự cho dự án.
  *
  * Cột: # · Member Name · Type · Department · Role · Level · Tech Stack · Jira Status · Actions (sửa trên dòng / xoá).
- * Kỳ phân bổ mặc định = thời gian dự án (không hiển thị). Thanh công cụ chỉ có 2 nút:
+ * Kỳ phân bổ mặc định = thời gian dự án (không hiển thị). @an-giao-dien LOGIC: kỳ phân bổ không có ô trên giao diện — luôn lấy thời gian dự án. Thanh công cụ chỉ có 2 nút:
  * "Allocation Resource": thêm một dòng phân bổ (chọn nhân sự từ bảng lương). "SyncDevops": đồng bộ trạng thái
  * tài khoản Jira (mô phỏng). Dữ liệu lưu tạm theo dự án trong phiên làm việc (chưa có API).
  */

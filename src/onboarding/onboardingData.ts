@@ -353,10 +353,13 @@ export interface OnbRecord {
   hrNote: string;
   decidedBy?: string;
   decidedAt?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   returnReason?: string;
   cancelReason?: string;
   /** HCNS Cancel offer (ứng viên báo không nhận việc) */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   cancelledBy?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   cancelledAt?: string;
   /** HCNS đổi ngày onboard (ứng viên xin đổi ngày) — mới nhất ở cuối */
   dateChanges?: OnbDateChange[];

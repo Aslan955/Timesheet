@@ -375,10 +375,10 @@ export const HelpButton: React.FC<{ screen?: string }> = ({ screen = '' }) => {
         type="button"
         onClick={() => setOpen(true)}
         title={`Xem hướng dẫn sử dụng màn "${screen}"`}
-        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-[#1f5fa8]/30 bg-[#eaf2fc] text-[#1f5fa8] text-[12.5px] font-semibold hover:bg-[#dbe9fa] cursor-pointer"
+        className="inline-flex items-center gap-1.5 h-8 px-2 sm:px-3 rounded-md border border-[#1f5fa8]/30 bg-[#eaf2fc] text-[#1f5fa8] text-[12.5px] font-semibold hover:bg-[#dbe9fa] cursor-pointer"
         data-testid="help-button"
       >
-        <BookOpen size={15} /> Hướng dẫn sử dụng
+        <BookOpen size={15} /> <span className="hidden sm:inline">Hướng dẫn sử dụng</span>
         {n > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#1f5fa8] text-white text-[10.5px] leading-[18px] text-center">{n}</span>}
       </button>
       {open && <HelpModal screen={screen} onClose={() => setOpen(false)} onChanged={refresh} />}

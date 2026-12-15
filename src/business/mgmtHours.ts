@@ -31,6 +31,7 @@ export interface HourLog {
   code: string; // mã đã log
   hours: number;
   /** Thời điểm dòng được ghi (Jira: lúc log; staffing: lúc HR khai bảng chấm công) — ISO. */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (mgmtHours.ts).
   loggedAt: string;
 }
 

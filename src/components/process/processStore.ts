@@ -101,6 +101,7 @@ export interface FieldCfg {
   multiple?: boolean;
   display?: 'dropdown' | 'radio';
   catalog?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   orgLevel?: 'unit' | 'all';
   defaultCreator?: boolean; // Nhân viên: mặc định là người tạo đơn
   // Thời gian

@@ -46,6 +46,7 @@ export interface UserMeta {
   username: string;
   fullName?: string;
   required?: number; // giờ chuẩn của kỳ
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (laborCost.ts).
   pendingWeeks: number; // số tuần timesheet chưa được duyệt
 }
 
@@ -82,6 +83,7 @@ export interface EmployeeResult {
   hours: number;
   manualHours: number;
   required: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (laborCost.ts).
   pendingWeeks: number;
   hasSalary: boolean;
   salary: number;
@@ -109,6 +111,7 @@ export interface LaborResult {
   employees: EmployeeResult[];
   projects: ProjectResult[];
   /** NV có lương nhưng không log giờ nào trong kỳ → chi phí chưa được phân bổ */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (laborCost.ts).
   unallocated: SalaryRow[];
   totals: { hours: number; salary: number; bhxh: number; cpcd: number; total: number };
 }

@@ -331,6 +331,7 @@ export const computeFlow = (inputs: FlowInput[], round: (n: number) => number = 
 /** Nguồn số liệu tháng của 1 dự án (các màn khác cung cấp). */
 export interface FinSources {
   /** CP quản lý phân bổ từ tập đoàn của dự án trong tháng. */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (finCostStore.ts).
   mgmtOf: (p: BizProject, month: string) => number;
 }
 /** Tháng đầu của dự án = tháng bắt đầu (sớm hơn nếu đã có thu / chi trước đó). */

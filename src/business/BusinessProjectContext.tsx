@@ -193,11 +193,13 @@ export interface BizCloseRequest {
   /** 3 khoản của lần yêu cầu trước (bị từ chối) — chỉ để điền sẵn ô nhập ở bước Kế toán khi gửi lại (D-9). */
   prevExtraCost?: CloseExtraCost;
   /** Số chốt lúc BOD duyệt & đóng (D-3, FR-012): đầu vào của bảng tổng kết tại thời điểm đó. */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (projectClose.ts).
   snapshot?: CloseSnapshot;
 }
 /** Đầu vào bảng tổng kết được chốt lúc BOD duyệt: nguồn kế hoạch (PAKD đã duyệt cuối) + số thực tế. */
 export interface CloseSnapshot {
   at: string; // YYYY-MM-DD — ngày chốt (giờ Việt Nam)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (projectClose.ts).
   pakdVersion: number | null;
   expectedRevenue: number;
   plannedProductionCost: number;
@@ -2107,6 +2109,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     );
   };
 
+  // @an-giao-dien LOGIC: savePlanMonths (ghi kế hoạch tháng vào project.plan) không còn được gọi — màn Lập kế hoạch khối đã bỏ 14/12/2026. Số kế hoạch có sẵn vẫn được đọc.
   const savePlanMonths = (id: string, rows: BizMonthRow[], by: string, note: string) => {
     const at = now();
     setProjects((prev) =>

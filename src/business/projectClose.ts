@@ -18,6 +18,7 @@ export interface CloseLine {
   level: 0 | 1;
   bold?: boolean;
   pct?: boolean; // tỷ lệ % (plan / actual là số thập phân)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (projectClose.ts).
   lowerBetter?: boolean;
   /** Không tính % TT / KH (chỉ tiêu có thể âm: lợi nhuận trước thuế). */
   noRatio?: boolean;

@@ -54,11 +54,14 @@ export interface NavItem {
   title: string;
   label?: string; // nhãn hiển thị trên sidebar (nếu khác title dùng để định tuyến)
   icon: any;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   path?: string;
   children?: NavItem[];
 }
 
 /** Module Project Management: chỉ hiện các màn này trên menu (các màn khác vẫn giữ code, chỉ tạm ẩn). */
+// @an-giao-dien MÀN: các mục con của 'Project Management' KHÔNG có trong danh sách dưới đây bị ẩn khỏi menu — Work Order, Projects, Kế hoạch thu chi,
+//   Thông tin tài chính dự án, Toàn cảnh thu chi, Resource Allocation, Projects Cost Efficiency. Không đưa vào tài liệu như màn đang dùng.
 export const PM_VISIBLE_SCREENS = [
   'PM · Tổng quan',
   'Mục tiêu kinh doanh',
@@ -66,7 +69,6 @@ export const PM_VISIBLE_SCREENS = [
   'Báo cáo hiệu quả dự án',
   'CP quản lý phân bổ',
   'CP tài chính',
-  'Lập kế hoạch khối',
   'Công nợ phải thu',
   'Công nợ phải trả',
   'Quản lý hợp đồng',
@@ -74,6 +76,7 @@ export const PM_VISIBLE_SCREENS = [
   'Nhật ký dự án',
 ];
 /** Các màn bổ sung của Project Management (đang là khung trống). */
+// @an-giao-dien MÀN: Dòng tiền, Nhật ký dự án — hiện trên menu nhưng chỉ là khung trống, chưa có chức năng.
 export const PM_PLACEHOLDER_SCREENS: Record<string, string> = {
   'Dòng tiền': 'Dòng tiền',
   'Nhật ký dự án': 'Nhật ký dự án',
@@ -158,7 +161,6 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Báo cáo hiệu quả dự án', icon: BarChart3 },
       { title: 'CP quản lý phân bổ', label: 'CP quản lý phân bổ từ tập đoàn', icon: Wallet },
       { title: 'CP tài chính', icon: Wallet },
-      { title: 'Lập kế hoạch khối', icon: ClipboardList },
       { title: 'Kế hoạch thu chi', icon: ClipboardList },
       { title: 'Thông tin tài chính dự án', icon: Wallet },
       { title: 'Toàn cảnh thu chi', label: 'Overview', icon: PieChart },
@@ -262,7 +264,7 @@ export const NAVIGATION: NavItem[] = [
       },
     ]
   },
-  // Đã ẩn module 'Recruitment 2' (các màn · V2) khỏi menu theo yêu cầu 16/11/2026 — route trong App.tsx vẫn giữ.
+  // @an-giao-dien MÀN: Đã ẩn module 'Recruitment 2' (các màn · V2) khỏi menu theo yêu cầu 16/11/2026 — route trong App.tsx vẫn giữ.
   {
     title: 'Sale',
     icon: ShoppingCart,
@@ -430,8 +432,10 @@ export interface TimesheetEntry {
   comparisonStatus: 'MATCH' | 'DISCREPANCY_DEFICIT' | 'DISCREPANCY_SURPLUS' | 'NO_CHECKIN';
   explanationStatus: 'NOT_NEEDED' | 'EXPLAINED_APPROVED' | 'PENDING_EXPLANATION' | 'NEEDS_EXPLANATION';
   explanationNote?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   hasEvidenceDoc?: boolean;
   status: 'REVIEW' | 'APPROVED' | 'REJECTED' | 'BLOCK';
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   lastSyncTime: string;
   dailyDetails?: {
     date: string;
@@ -758,6 +762,7 @@ export interface LeaveBalance {
   fullName: string;
   year: number;
   totalEntitlement: number; // Tổng phép năm nay
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   carriedForward: number; // Phép tồn năm ngoái
   granted: number; // Phép được cấp thêm
   used: number; // Phép đã dùng
@@ -838,12 +843,19 @@ export const MOCK_LEAVE_TYPES: LeaveTypeConfig[] = [
 ];
 
 export interface SystemConfig {
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   accrualDay: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   accrualValue: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   accrualProbation: boolean;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   maxNegativeBalance: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   carryoverDate: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   maxCarryoverDays: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   minLeaveUnit: 'Day' | 'Half Day' | 'Hour';
 }
 

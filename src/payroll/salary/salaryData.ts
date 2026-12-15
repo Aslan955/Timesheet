@@ -131,6 +131,7 @@ export interface SalaryApproval {
 }
 export interface UserProfile {
   Id: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   UserId: number | null;
   StaffId: string;
   FullName: string;
@@ -146,19 +147,28 @@ export interface UserProfile {
   IsDeleted?: boolean;
 }
 export interface Contract {
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   ContractType: ContractType | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   InsuranceStartDate: string | null;
 }
 export interface SalaryHistory {
   Id: number;
   EmployeeId: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   EffectiveDate: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   GrossIncome: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   InsuranceSalary: number | null;
   LunchAllowance: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   TransportationAllowance: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   MobileAllowance: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   AccommodationAllowance: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   EstimatedPerformanceBonus: number | null;
   Contracts: Contract | null;
   IsDeleted?: boolean;
@@ -169,8 +179,11 @@ export interface MonthTimesheet {
   Year: number;
   Month: number;
   IsLocked: boolean;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   TotalPayableWork: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   TotalPayableWork1: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   TotalPayableWork2: number | null;
 }
 export type HourlyOverTime = {
@@ -186,8 +199,11 @@ export interface PackageOverTime {
   EmployeeId: string;
   Name: string;
   StartDate: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   HRApproveDate: string | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   HRStatusId: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   PackageAmount: number;
 }
 export interface EmployeeBonus {
@@ -195,7 +211,9 @@ export interface EmployeeBonus {
   EmployeeId: string;
   Year: number;
   Month: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   PMOStatusId: number; // bước duyệt BOD (cấp cuối)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   PackageAmount: number | null;
 }
 export interface BackPay {
@@ -204,6 +222,7 @@ export interface BackPay {
   Year: number;
   Month: number;
   StatusId: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   PackageAmount: number | null;
   IsDeleted?: boolean;
 }
@@ -211,17 +230,24 @@ export interface Holiday {
   Id: number;
   Name: string;
   StartDate: string | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   BonusPaymentDate: string | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   HasHolidayBonus: boolean;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   BonusIntern: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   BonusProbation: number | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   BonusOfficial: number | null;
   IsDeleted?: boolean;
 }
 export interface Dependent {
   Id: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   UserProfileId: string;
   Name: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   IsCalculated: boolean;
   StartDate: string | null;
   EndDate: string | null;
@@ -232,6 +258,7 @@ export interface LeaveRequest {
   EmployeeId: string;
   StartDate: string; // có giờ
   EndDate: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   TotalHours: number;
   Status: number; // 13 chờ / 14 duyệt / 7 từ chối
   Note: string;
@@ -250,7 +277,9 @@ export type SalaryOtherAllowanceImport = {
 } & Record<ImportField, number>;
 export interface StaffWorklog {
   EmployeeId: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   WorkDate: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   IsStaff: boolean;
   ProjectCode: string;
 }
@@ -262,6 +291,7 @@ export interface Salary {
   IsLocked: boolean; // không code nào bật lên true
   CollectDate: string | null;
   EmployeeId: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   UserId: number | null;
   StaffId: string;
   FullName: string;
@@ -293,7 +323,9 @@ export interface Salary {
   PhoneAllowance2: number;
   HousingAllowance2: number;
   PerformanceBonusEstimated2: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   SalaryBased1: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   SalaryBased2: number;
   WorkDaysInMonth: number;
   WorkDaysType1: number;
@@ -305,9 +337,12 @@ export interface Salary {
   OvertimePayPackage: number;
   /** ĐỀ XUẤT: 6 trường onsite chép từ dòng kỳ chốt (ClosingLine) — số cuối, không tự tính. */
   OnsiteDays: number; // số ngày được hưởng tiền (gồm bổ sung tháng trước)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   OnsiteShiftsWithCoef1: number; // = units — "Ngày công onsite được hưởng"
   OnsiteAllowance: number; // = amount (đã gồm bổ sung tháng trước, trừ truy thu — có thể âm)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   OnsiteUnitsLT30: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   OnsiteUnitsGE30: number;
   OnsiteCarryAmount: number;
   /** ĐỀ XUẤT (D-46): truy thu tháng trước — số âm, đã trừ trong OnsiteAllowance. */
@@ -323,12 +358,14 @@ export interface Salary {
   OtherBonuses: number;
   HolidayBonus: number;
   BackPay: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   AnnualLeavePay: number;
   TotalIncome: number;
   SocialInsurance: number;
   TradeUnionFee: number;
   DependentsCount: number;
   TaxExemptIncome: number;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   TaxingLunch: number;
   TaxableIncome: number;
   TaxCalculatedIncome: number;
@@ -350,12 +387,19 @@ export interface Salary {
 export interface SalaryDb {
   periods: SalaryApproval[];
   users: UserProfile[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   histories: SalaryHistory[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   timesheets: MonthTimesheet[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   hourlyOTs: HourlyOverTime[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   packageOTs: PackageOverTime[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   bonuses: EmployeeBonus[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   backpays: BackPay[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   holidays: Holiday[];
   dependents: Dependent[];
   leaves: LeaveRequest[];
@@ -380,9 +424,12 @@ export interface Profile {
   key: string;
   label: string;
   perms: Perm[];
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   isAdmin: boolean;
   /** UserProfile.Id của người đăng nhập (phạm vi "bản thân") */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (crmStore.ts, salaryData.ts).
   meId: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   meName: string;
 }
 /** 10 hồ sơ quyền theo ma trận 4.3 đặc tả UI. */
@@ -1155,7 +1202,9 @@ export interface ImportFile {
   note: string;
 }
 export interface ImportResult {
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   Success: boolean;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (salaryData.ts).
   UpdatedCount: number;
   Errors: string[];
 }

@@ -56,9 +56,9 @@ export const ViewerSelect: React.FC = () => {
   const { projects } = useBusinessProjects();
   const people = useMemo(() => allPeople(projects), [projects]);
   return (
-    <label className="inline-flex items-center gap-1.5 text-slate-600" title="Chỉ có ở prototype — để thử phân quyền. Hệ thống thật dùng tài khoản đang đăng nhập.">
-      <Eye size={13} /> Xem với tư cách
-      <select value={viewer} onChange={(e) => setViewer(e.target.value)} className={`${erp.input} h-7 max-w-[260px]`} data-testid="rec-viewer">
+    <label className="inline-flex items-center gap-1.5 text-slate-600 min-w-0 max-md:flex-1" title="Chỉ có ở prototype — để thử phân quyền. Hệ thống thật dùng tài khoản đang đăng nhập.">
+      <Eye size={13} className="shrink-0" /> <span className="whitespace-nowrap max-md:hidden">Xem với tư cách</span>
+      <select value={viewer} onChange={(e) => setViewer(e.target.value)} className={`${erp.input} h-7 max-md:h-9 max-w-[260px] max-md:max-w-none max-md:flex-1 min-w-0`} data-testid="rec-viewer">
         {people.map((p) => (
           <option key={p.name} value={p.name}>
             {p.name} — {p.roles.map((r) => ROLE_SHORT[r]).join(', ')}

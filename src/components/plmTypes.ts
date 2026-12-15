@@ -15,6 +15,7 @@ export interface Project {
   id: string; // UUID or ID string
   customer_code: string; // e.g. "VTX", "BIDV", "VIN"
   project_name: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   sale_id: string;
   sale_name: string;
   status: ProjectStatus;
@@ -38,6 +39,7 @@ export interface ProjectCodes {
 
 export interface StageCosts {
   id: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   stage_id: string;
   item_name: string;
   amount: number;

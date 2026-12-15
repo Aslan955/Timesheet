@@ -34,7 +34,7 @@ export const erp = {
 // Trang & thanh tiêu đề
 // ==========================================================================
 export const ErpPage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="min-h-full bg-[#eef1f5] p-3 sm:p-4 space-y-3 text-[13px] text-slate-800 font-sans">{children}</div>
+  <div className="min-h-full bg-[#eef1f5] p-2 sm:p-4 space-y-2 sm:space-y-3 text-[13px] text-slate-800 font-sans">{children}</div>
 );
 
 export const ErpTitleBar: React.FC<{
@@ -52,8 +52,8 @@ export const ErpTitleBar: React.FC<{
   backVariant?: BtnVariant;
 }> = ({ crumbs = [], title, actions, meta, notice, onBack, backLabel = 'Quay lại', backVariant }) => (
   <div className="bg-white border border-slate-300 rounded-[4px]">
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-      <div className="min-w-0 flex items-center gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-2.5">
+      <div className="min-w-0 flex max-md:flex-wrap items-center gap-x-3 gap-y-2">
         {onBack && (
           <Btn icon={ArrowLeft} variant={backVariant} onClick={onBack} className="shrink-0">
             {backLabel}
@@ -71,7 +71,7 @@ export const ErpTitleBar: React.FC<{
           ))}
         </nav>
         )}
-        {title && <h1 className="text-[17px] font-bold text-[#1e3a5f] leading-tight mt-0.5 flex items-center gap-2 flex-wrap">{title}</h1>}
+        {title && <h1 className="text-[16px] sm:text-[17px] font-bold text-[#1e3a5f] leading-tight mt-0.5 flex items-center gap-2 flex-wrap">{title}</h1>}
         </div>
         )}
       </div>
@@ -80,7 +80,7 @@ export const ErpTitleBar: React.FC<{
     {meta && meta.length > 0 && (
       <div className="flex flex-wrap border-t border-slate-200 bg-slate-50 text-[12px]">
         {meta.map((m, i) => (
-          <div key={i} className="px-4 py-1.5 border-r border-slate-200 last:border-r-0">
+          <div key={i} className="px-3 sm:px-4 py-1.5 border-r border-slate-200 last:border-r-0">
             <span className="text-slate-500">{m.label}: </span>
             <span className="font-semibold text-slate-800">{m.value}</span>
           </div>
@@ -120,7 +120,7 @@ export const Panel: React.FC<{
           {title}
         </h2>
         {(actions || collapsible) && (
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full min-w-0">
             {shown && actions}
             {collapsible && (
               <button
@@ -138,7 +138,8 @@ export const Panel: React.FC<{
           </div>
         )}
       </header>
-      {shown && <div className={noPad ? '' : 'p-3'}>{children}</div>}
+      {/* Mobile: bảng rộng hơn màn hình thì cuộn ngang trong khung, không bị cắt */}
+      {shown && <div className={`max-md:overflow-x-auto ${noPad ? '' : 'p-3'}`}>{children}</div>}
       {shown && footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">{footer}</div>}
     </section>
   );
@@ -164,7 +165,7 @@ export const Btn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { var
   <button
     type="button"
     {...rest}
-    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[3px] border text-[12px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${BTN[variant]} ${className}`}
+    className={`inline-flex items-center gap-1.5 h-8 max-md:h-9 px-3 rounded-[3px] border text-[12px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${BTN[variant]} ${className}`}
   >
     {Icon && <Icon size={14} />}
     {children}
@@ -184,13 +185,13 @@ export function FolderTabs<K extends string>({
   onChange: (k: K) => void;
 }) {
   return (
-    <div className="flex items-end gap-0.5 border-b border-slate-300 px-1">
+    <div className="flex items-end gap-0.5 border-b border-slate-300 px-1 overflow-x-auto no-scrollbar-x">
       {tabs.map(({ key, label, icon: Icon }) => (
         <button
           key={key}
           type="button"
           onClick={() => onChange(key)}
-          className={`flex items-center gap-1.5 h-8 px-4 -mb-px rounded-t-[4px] border text-[12px] cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 h-8 px-3 sm:px-4 -mb-px rounded-t-[4px] border text-[12px] cursor-pointer ${
             value === key
               ? 'bg-white border-slate-300 border-b-white text-[#1f5fa8] font-bold'
               : 'bg-[#e3e8ef] border-transparent text-slate-600 hover:bg-[#d8dee8]'
@@ -215,13 +216,13 @@ export function Segmented<K extends string>({
   onChange: (k: K) => void;
 }) {
   return (
-    <div className="inline-flex border border-slate-300 rounded-[3px] overflow-hidden divide-x divide-slate-300 bg-white">
+    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar-x border border-slate-300 rounded-[3px] divide-x divide-slate-300 bg-white">
       {options.map(({ key, label }) => (
         <button
           key={key}
           type="button"
           onClick={() => onChange(key)}
-          className={`h-7 px-3 text-[12px] cursor-pointer whitespace-nowrap ${
+          className={`shrink-0 h-7 max-md:h-8 px-3 text-[12px] cursor-pointer whitespace-nowrap ${
             value === key ? 'bg-[#1f5fa8] text-white font-semibold' : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
@@ -289,7 +290,7 @@ export const KpiBox: React.FC<{
       </p>
       {badge && <span className={`shrink-0 px-1.5 py-px rounded-[3px] border text-[11px] font-bold tabular-nums ${TONE_TEXT[tone]}`}>{badge}</span>}
     </div>
-    <p className={`px-3 h-[34px] flex items-center font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-hidden ${valueText.length > 15 ? 'text-[17px]' : 'text-[20px]'}`}>
+    <p className={`px-3 h-[34px] flex items-center font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-hidden ${valueText.length > 15 ? 'text-[17px] max-md:text-[14px]' : 'text-[20px] max-md:text-[16px]'}`}>
       {value}
     </p>
     {sub && <div className="mt-auto px-3 py-1 border-t border-slate-100 bg-slate-50/70 text-[11px] text-slate-500 tabular-nums truncate">{sub}</div>}
@@ -305,8 +306,8 @@ export const FormRow: React.FC<{ label: string; required?: boolean; error?: stri
   children,
   className = '',
 }) => (
-  <label className={`grid grid-cols-[150px_1fr] items-start gap-x-2 ${className}`}>
-    <span className="text-[12px] text-slate-600 pt-1.5 leading-tight">
+  <label className={`grid grid-cols-1 sm:grid-cols-[150px_1fr] items-start gap-x-2 gap-y-0.5 ${className}`}>
+    <span className="text-[12px] text-slate-600 sm:pt-1.5 leading-tight">
       {label} {required && <span className="text-rose-600">*</span>}
     </span>
     <span className="min-w-0">

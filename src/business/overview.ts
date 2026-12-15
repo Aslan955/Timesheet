@@ -74,6 +74,7 @@ export interface Receivable {
   b60: number; // 31-60 ngày
   b60p: number; // > 60 ngày
   /** Hạn thanh toán của khoản quá hạn lâu nhất (để tính hạn xử lý). */
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (overview.ts).
   oldestDue?: string;
 }
 export const emptyRec = (): Receivable => ({ total: 0, inTerm: 0, overdue: 0, b30: 0, b60: 0, b60p: 0 });

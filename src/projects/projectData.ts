@@ -221,6 +221,7 @@ export interface QProject {
   masterCode?: string;
   oldProjectCode?: string;
   pakdId?: string; // có ⇒ sinh từ màn Dự án kinh doanh (= id dự án kinh doanh trong prototype)
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (bizLink.ts, projectData.ts).
   bizStatus?: string; // trạng thái dự án kinh doanh hiện tại — nguồn của statusId
   jiraKey?: string; // mã Jira đã tạo
   projectName: string;
@@ -242,6 +243,7 @@ export interface QProject {
   actualCompleted: number | null;
   statusId: number; // ProjectStatusId — /Projects chỉ đọc
   closedDate?: string; // ClosedDate — dự án Closed cũ có thể trống
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (projectData.ts).
   legacyPoints?: boolean; // có dữ liệu Project point cũ ⇒ hiện tab chỉ xem
   editStatusId: number | null; // ProjectEditStatusId (không hiện trên UI thật)
   budgetStatusId: number; // ProjectBugestStatusId

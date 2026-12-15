@@ -8,6 +8,7 @@ import {
 } from './crmData';
 
 export interface CrmState {
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (crmStore.ts, salaryData.ts).
   meId: string;
   customers: Customer[];
   library: LibraryEvent[];

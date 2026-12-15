@@ -75,8 +75,6 @@ import { CrmRemindersPage } from './components/crm/CrmRemindersPage';
 import { CrmGiftsPage } from './components/crm/CrmGiftsPage';
 import { CrmAdminPage } from './components/crm/CrmAdminPage';
 import { crm as crmStore } from './crm/crmStore';
-import { BlockPlanPage } from './components/BlockPlanPage';
-import { BlockPlanProvider } from './business/BlockPlanContext';
 import { OverviewPage } from './components/OverviewPage';
 import { BusinessProjectProvider } from './business/BusinessProjectContext';
 import { OnsiteReportPage } from './components/OnsiteReportPage';
@@ -138,6 +136,7 @@ export default function App() {
     if (catalogDef) {
       return <CatalogPage catalogKey={catalogDef.key} />;
     }
+    // @an-giao-dien MÀN: Recruitment 2 (các màn ' · V2': Quản lý ứng viên, Yêu cầu tuyển dụng, Mẫu email, danh mục) — đã ẩn khỏi menu từ 16/11/2026, route vẫn giữ. Không đưa vào tài liệu.
     // Recruitment 2 (skin v2) — cùng bố cục module 1, giao diện style mới
     if (activeItem.endsWith(' · V2')) {
       const base = activeItem.slice(0, -' · V2'.length);
@@ -149,6 +148,7 @@ export default function App() {
     }
 
     // Các màn bổ sung của Project Management (khung trống, làm nội dung sau)
+    // @an-giao-dien MÀN: Dòng tiền, Nhật ký dự án — có trên menu nhưng chỉ là khung trống (chưa có nội dung, chưa có chức năng).
     if (PM_PLACEHOLDER_SCREENS[activeItem]) return <PmPlaceholderPage key={activeItem} title={PM_PLACEHOLDER_SCREENS[activeItem]} />;
 
     switch (activeItem) {
@@ -188,6 +188,7 @@ export default function App() {
         return <PmoAuditPage onNavigate={setActiveItem} />;
       case 'Overview':
         return <DashboardPage onNavigate={setActiveItem} />;
+      // @an-giao-dien MÀN: Projects — đã ẩn khỏi menu Quản trị dự án & Tài chính (không có trong PM_VISIBLE_SCREENS), code vẫn giữ.
       case 'Projects':
         return <ProjectsPage />;
       case 'QLDA · Dự án':
@@ -237,8 +238,7 @@ export default function App() {
         return <MgmtAllocPage />;
       case 'CP tài chính':
         return <FinCostPage onNavigate={setActiveItem} />;
-      case 'Lập kế hoạch khối':
-        return <BlockPlanPage />;
+      // @an-giao-dien MÀN: Thông tin tài chính dự án, Kế hoạch thu chi, Toàn cảnh thu chi — đã ẩn khỏi menu Quản trị dự án & Tài chính (không có trong PM_VISIBLE_SCREENS), code vẫn giữ.
       case 'Thông tin tài chính dự án':
         return <ProjectFinancePage />;
       case 'Kế hoạch thu chi':
@@ -256,6 +256,7 @@ export default function App() {
       case 'Timesheet V2':
         return <TimesheetV2Page />;
       case 'Bảng công dự án':
+      // @an-giao-dien MÀN: Timesheet Dự Án — không có trên menu, không có nút nào mở tới (route còn trong code).
       case 'Timesheet Dự Án':
         return <ProjectTimesheetPage />;
       case 'Duyệt Timesheet':
@@ -292,6 +293,7 @@ export default function App() {
       case 'Email tự động MarCom':
         return <MarcomEmailPage />;
       case 'Đánh giá định kỳ':
+      // @an-giao-dien MÀN: Cảnh báo đánh giá định kỳ, Danh sách đánh giá — không có trên menu, không có nút nào mở tới (route còn trong code; menu chỉ có 'Đánh giá định kỳ').
       case 'Cảnh báo đánh giá định kỳ':
       case 'Danh sách đánh giá':
         return <PeriodicEvaluationPage />;
@@ -327,6 +329,7 @@ export default function App() {
       case 'Yêu cầu tuyển dụng':
         return <RcRequestPage onNavigate={setActiveItem} />;
       case 'Quản lý ứng viên':
+      // @an-giao-dien MÀN: Ứng viên, Chi tiết ứng viên (Giao diện mới) — không có trên menu, không có nút nào mở tới (route còn trong code).
       case 'Ứng viên':
         return <RcCandidatePage onNavigate={setActiveItem} />;
       case 'Chi tiết ứng viên (Giao diện mới)':
@@ -342,6 +345,7 @@ export default function App() {
         return <OnboardingHandoffPage onNavigate={setActiveItem} />;
       case 'Thiết lập email Onboarding':
         return <OnbMailSettingsPage onNavigate={setActiveItem} />;
+      // @an-giao-dien MÀN: mục menu không có route rơi vào đây — chỉ hiện chữ 'This section is currently under development' (chưa làm). Danh sách: AN-GIAO-DIEN.md mục 2.
       default:
         return (
           <div className="flex flex-col items-center justify-center h-full text-gray-500 space-y-4">
@@ -375,15 +379,13 @@ export default function App() {
                 <OvertimeProvider>
                   <PayrollProvider>
                   <OnsiteProvider>
-                    <BlockPlanProvider>
-                      <PmoProvider>
-                        <MarcomProvider>
-                          <Layout activeItem={activeItem} onSelect={setActiveItem} user={login} onLogout={logout}>
-                            {renderContent()}
-                          </Layout>
-                        </MarcomProvider>
-                      </PmoProvider>
-                    </BlockPlanProvider>
+                    <PmoProvider>
+                      <MarcomProvider>
+                        <Layout activeItem={activeItem} onSelect={setActiveItem} user={login} onLogout={logout}>
+                          {renderContent()}
+                        </Layout>
+                      </MarcomProvider>
+                    </PmoProvider>
                   </OnsiteProvider>
                   </PayrollProvider>
                 </OvertimeProvider>

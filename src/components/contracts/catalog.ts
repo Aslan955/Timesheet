@@ -113,6 +113,7 @@ export interface TemplateDef {
   fileName: string;
   size: number;
   data: Uint8Array | null;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện — chỉ dùng trong logic (catalog.ts).
   fileUrl?: string; // file mẫu có sẵn (tải khi mở ứng dụng)
   fields: string[];
   uploadedAt: string;

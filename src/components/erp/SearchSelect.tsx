@@ -51,7 +51,8 @@ export const SearchSelect: React.FC<{
   const place = () => {
     const r = btn.current?.getBoundingClientRect();
     if (!r) return;
-    const width = Math.max(r.width, menuWidth);
+    // Không rộng quá màn hình (mobile)
+    const width = Math.min(Math.max(r.width, menuWidth), window.innerWidth - 16);
     setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: r.bottom + 2, width });
   };
   useLayoutEffect(() => {
@@ -103,7 +104,7 @@ export const SearchSelect: React.FC<{
         aria-haspopup="listbox"
         aria-expanded={open}
         title={cur ? `${cur.label}${cur.sub ? ` — ${cur.sub}` : ''}` : allLabel}
-        className={`inline-flex h-7 items-center gap-1 rounded-[3px] border bg-white pl-2 pr-1 text-left text-[12.5px] outline-none focus:border-[#1f5fa8] ${
+        className={`inline-flex h-7 max-md:h-9 items-center gap-1 rounded-[3px] border bg-white pl-2 pr-1 text-left text-[12.5px] outline-none focus:border-[#1f5fa8] ${
           value ? 'border-[#1f5fa8] bg-[#eef4fb] font-semibold text-[#1e3a5f]' : 'border-slate-300 text-slate-700'
         } ${className}`}
         data-testid={testId}

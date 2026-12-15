@@ -79,7 +79,7 @@ const pageList = (page: number, pages: number): (number | '…')[] => {
 };
 
 const BTN =
-  'h-6 min-w-6 px-1.5 inline-flex items-center justify-center border border-slate-300 rounded-[3px] bg-white text-slate-700 hover:bg-[#eaf2fc] disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer';
+  'h-6 min-w-6 max-md:h-8 max-md:min-w-8 px-1.5 inline-flex items-center justify-center border border-slate-300 rounded-[3px] bg-white text-slate-700 hover:bg-[#eaf2fc] disabled:opacity-40 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer';
 
 /** Thanh phân trang. Ẩn khi tổng số dòng ≤ 10 (cỡ trang nhỏ nhất). */
 export const TablePager: React.FC<Pick<Paging<unknown>, 'total' | 'page' | 'pages' | 'size' | 'start' | 'setPage' | 'setSize'> & { className?: string; testid?: string }> = ({

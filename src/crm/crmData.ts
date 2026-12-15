@@ -212,6 +212,7 @@ export interface Gift {
   givenBy: string;
   division: CrmDivision;
   note: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   occurrenceKey?: string;
 }
 
@@ -293,7 +294,9 @@ export interface Occurrence {
   ownerIds: string[]; // người nhận nhắc (NSK phụ trách) — GĐK khối tự nhận
   lunar?: string; // "10/3 âm lịch"
   tier?: Tier;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   externalId?: string;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   libraryId?: string;
 }
 const solarOf = (calendar: 'solar' | 'lunar', day: number, month: number, year: number) =>

@@ -213,6 +213,7 @@ export interface Wp {
   release: string;
   owner: string;
   status: WpStatus;
+  // @an-giao-dien TRƯỜNG: không hiện trên giao diện, không nơi nào đọc giá trị (chỉ khai báo / được ghi vào).
   dodPass: boolean;
   jira: string;
 }
