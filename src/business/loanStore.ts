@@ -420,6 +420,7 @@ export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: {
  *   2 hạn mức bằng nhau ⇒ cả 2 nhóm = min(hạn mức riêng − đã dùng riêng, trần chung − U1 − U2).
  *   Vd MB 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn min(17.4; 60 − 48.1) = 11.9 · BL khác còn min(34.5; 11.9 + 20) = 31.9.
  *   Vd VCB 100 / 100, đã dùng 11.83 / 0.61 ⇒ cả 2 còn 87.56. Vd MSB 3 / 10, đã dùng 0.85 / 0 ⇒ Vay 2.15 · BL khác 2.15 + 7 = 9.15.
+ *   Vd BIDV 50 / 20 (Vay cao hơn), đã dùng 32 / 12.5 ⇒ BL khác còn min(7.5; 50 − 44.5) = 5.5 · Vay còn min(18; 5.5 + 30) = 18.
  */
 export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | 'u2'>) => {
   if (!c) return { r1: 0, r2: 0, cap: 0 };
@@ -483,6 +484,7 @@ const BANKS: Bank[] = [
   { id: 'b-vtb', code: 'VTB', name: 'VietinBank' },
   { id: 'b-mb', code: 'MB', name: 'MB Bank' },
   { id: 'b-msb', code: 'MSB', name: 'MSB' },
+  { id: 'b-bidv', code: 'BIDV', name: 'BIDV' },
 ];
 const ENTITIES: Entity[] = [
   { id: 'e-aqt', code: 'AQT', name: 'Công ty CP Aequitas' },
@@ -515,6 +517,8 @@ const LINES: CreditLine[] = [
   line('cl-mb-aqt', 'b-mb', 'e-aqt', '', '', '2027-02-12', 40e9, 60e9, 0, 'Hiệu lực kể từ ngày ký (chưa nhập ngày)', 'CN Hoàng Quốc Việt'),
   line('cl-msb-aqt', 'b-msb', 'e-aqt', '', '', '', 3e9, 10e9, 0, '', 'CN Hà Nội'),
   line('cl-vtb-aqt', 'b-vtb', 'e-aqt', '', '', '', 16e9, 20e9, 0),
+  // Mẫu hạn mức Vay, BLTT, LC (50 tỷ) cao hơn BL khác (20 tỷ): trần chung = 50 tỷ
+  line('cl-bidv-aqt', 'b-bidv', 'e-aqt', '128/2026/HĐTD-BIDV', '2026-05-15', '2027-05-14', 50e9, 20e9, 0, 'Mẫu: hạn mức Vay, BLTT, LC cao hơn BL khác', 'CN Hà Thành'),
 ];
 let seq = 0;
 const loan = (bankId: string, entityId: string, rate: number, disb: string, due: string, amount: number, pays: [string, number][] = [], number = ''): Loan => {
@@ -556,6 +560,10 @@ const LOANS: Loan[] = [
   loan('b-mb', 'e-aqt', 8.71, '2026-12-09', '2027-06-09', 3_000_000_000, [], 'LD2634300006'),
   // MSB × AQT
   loan('b-msb', 'e-aqt', 10.2, '2026-10-01', '2027-03-31', 845_682_441.25),
+  // BIDV × AQT (tín chấp) — mẫu hạn mức Vay 50 tỷ > BL khác 20 tỷ
+  { ...loan('b-bidv', 'e-aqt', 7.6, '2026-07-20', '2027-01-20', 12_000_000_000, [['2026-10-20', 2_000_000_000]], 'BIDV-KU-2607-01'), id: 'ln-bidv-1' },
+  { ...loan('b-bidv', 'e-aqt', 7.9, '2026-09-10', '2027-03-10', 9_500_000_000, [], 'BIDV-KU-2609-02'), id: 'ln-bidv-2' },
+  { ...loan('b-bidv', 'e-aqt', 8.2, '2026-11-05', '2027-05-05', 8_500_000_000, [], 'BIDV-KU-2611-03'), id: 'ln-bidv-3' },
   // Đã tất toán
   loan('b-vtb', 'e-aqt', 6.3, '2025-07-25', '2026-01-26', 2_100_000_000, [['2025-10-24', 700_000_000], ['2026-01-26', 1_400_000_000]]),
   loan('b-vtb', 'e-snd', 6.6, '2025-08-05', '2026-02-02', 1_250_000_000, [['2026-02-02', 1_250_000_000]]),
@@ -633,6 +641,10 @@ const GUARANTEES: Guarantee[] = [
   bl('b-mb', 'e-aqt', 'BLTHHD', 'Thực hiện hợp đồng dự án chuyển đổi số tỉnh', '2026-08-15', '2027-09-30', 6_300_000_000, 'MD2622700107', undefined, P4),
   bl('b-mb', 'e-aqt', 'BLDT', 'Dự thầu gói thầu viễn thông', '2026-12-10', '2026-12-28', 980_000_000, 'MD2634400108'),
   bl('b-mb', 'e-aqt', 'KHAC', 'Bảo lãnh đối ứng theo yêu cầu chủ đầu tư', '2026-11-05', '2027-05-05', 120_000_000, 'MD2630900109', undefined, P3, 'Bảo lãnh đối ứng'),
+  { ...bl('b-bidv', 'e-aqt', 'LC', 'LC nhập khẩu thiết bị mạng', '2026-11-20', '2027-02-18', 4_000_000_000, 'BIDV-LC-2611-01', undefined, P3), id: 'bl-bidv-1' },
+  { ...bl('b-bidv', 'e-aqt', 'BLTU', 'Hoàn tiền tạm ứng gói thầu hạ tầng dữ liệu', '2026-09-01', '2027-06-30', 7_000_000_000, 'BIDV-BL-2609-02', undefined, P1), id: 'bl-bidv-2' },
+  { ...bl('b-bidv', 'e-aqt', 'BLTHHD', 'Thực hiện hợp đồng gói thầu hạ tầng dữ liệu', '2026-09-01', '2027-09-30', 3_500_000_000, 'BIDV-BL-2609-03', undefined, P1), id: 'bl-bidv-3' },
+  { ...bl('b-bidv', 'e-aqt', 'BLDT', 'Dự thầu gói thầu trung tâm dữ liệu', '2026-12-01', '2027-02-28', 2_000_000_000, 'BIDV-BL-2612-04'), id: 'bl-bidv-4' },
   bl('b-vtb', 'e-aqt', 'BLBH', 'Bảo hành dự án bệnh viện (mẫu)', '2025-06-20', '2026-07-20', 36_430_000, '', '2026-07-22'),
   bl('b-vtb', 'e-aqt', 'BLDT', 'Dự thầu gói thầu thuê ngoài', '2026-09-01', '2027-03-30', 50_000_000, '', '2026-11-15'),
 ];
@@ -691,6 +703,13 @@ const load = (): LoanState => {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const v = JSON.parse(raw) as LoanState;
+      if (v && Array.isArray(v.lines) && !v.banks.some((b) => b.id === 'b-bidv')) {
+        // Bổ sung mẫu BIDV (hạn mức Vay, BLTT, LC cao hơn BL khác) cho dữ liệu đã lưu trước đó
+        v.banks = [...v.banks, ...BANKS.filter((b) => b.id === 'b-bidv')];
+        v.lines = [...v.lines, ...LINES.filter((c) => c.bankId === 'b-bidv')];
+        v.loans = [...v.loans, ...LOANS.filter((l) => l.bankId === 'b-bidv')];
+        v.guarantees = [...v.guarantees, ...GUARANTEES.filter((g) => g.bankId === 'b-bidv')];
+      }
       if (v && Array.isArray(v.lines)) return { ...v, lines: v.lines.map((c) => stripUrls(c.branch ? c : { ...c, branch: LINES.find((x) => x.id === c.id)?.branch || '' })), loans: [...v.loans.map((l) => stripUrls(l.interestPays ? l : { ...l, interestPays: seedPays(l) })), ...SIM_LOANS.filter((x) => !v.loans.some((l) => l.id === x.id))], guarantees: v.guarantees.map(stripUrls), assets: v.assets.map((a) => stripUrls(a.branch !== undefined ? a : { ...a, ...(SEED_ASSET_EXTRA[a.id] || { branch: '' }), receivedDate: a.receivedDate || SEED_ASSET_EXTRA[a.id]?.receivedDate || '' })) };
     }
   } catch {

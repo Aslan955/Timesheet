@@ -303,7 +303,8 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                 {thF('Khối', 'division', 'text-center')}
                 {thF('GĐ kinh doanh', 'sales', 'text-left')}
                 <th className={`${th} text-right`}>Giá trị HĐ</th>
-                <th className={`${th} text-center`}>Thời hạn thực hiện</th>
+                <th className={`${th} text-center`}>Ngày bắt đầu</th>
+                <th className={`${th} text-center`}>Ngày kết thúc</th>
                 {thF('Thời hạn', 'term', 'text-left')}
                 {thF('Mốc tiếp theo', 'next', 'text-left')}
                 <th className={`${th} text-center`}>Mốc quá hạn</th>
@@ -340,9 +341,8 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                     <td className={`${erp.td} text-center font-semibold`}>{c.p.division || <span className="text-slate-300 font-normal">—</span>}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>{c.p.salesDirector || <span className="text-slate-300">—</span>}</td>
                     <td className={`${erp.td} ${erp.num} font-semibold`}>{fmt(c.value)}</td>
-                    <td className={`${erp.td} text-center whitespace-nowrap`}>
-                      {dmy(c.from)} – {dmy(c.to)}
-                    </td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`} data-testid="ct-from">{dmy(c.from) || <span className="text-slate-300">—</span>}</td>
+                    <td className={`${erp.td} text-center whitespace-nowrap`} data-testid="ct-to">{dmy(c.to) || <span className="text-slate-300">—</span>}</td>
                     <td className={`${erp.td} whitespace-nowrap`}>
                       <TermCell c={c} />
                     </td>
@@ -389,7 +389,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
               }} />
               {!rows.length && (
                 <tr>
-                  <td colSpan={16} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
+                  <td colSpan={17} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
                     Không có hợp đồng nào phù hợp.
                   </td>
                 </tr>
@@ -402,7 +402,7 @@ const ListScreen: React.FC<{ rows: ContractRow[]; onOpen: (id: string) => void; 
                     TỔNG ({rows.length} hợp đồng)
                   </td>
                   <td className={`${erp.td} ${erp.num}`}>{fmt(sum((c) => c.value))}</td>
-                  <td colSpan={5} className={erp.td} />
+                  <td colSpan={6} className={erp.td} />
                   <td className={`${erp.td} ${erp.num}`}>{fmt(sum((c) => col.get(c.p.id)!.invoiced))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{fmt(sum((c) => col.get(c.p.id)!.paid))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{fmt(sum((c) => col.get(c.p.id)!.remaining))}</td>
