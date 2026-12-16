@@ -1,6 +1,6 @@
 /**
  * LoanPage — "Khế ước vay" (module Quản trị dự án & Tài chính), anh Nam chốt 15/12/2026.
- * Tab: Hạn mức tín dụng · Khế ước vay · Bảo lãnh / LC · Tài sản đảm bảo · Lịch đến hạn · Danh mục.
+ * Tab: Hạn mức tín dụng · Tài sản đảm bảo · Khế ước vay · Bảo lãnh / LC · Lãi vay · Lịch đến hạn · Danh mục.
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -207,7 +207,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="ln-kpis">
         <BigBox title="Hạn mức Vay, BLTT, LC" value={live.reduce((s, r) => s + r.c.limitLoan, 0)} sub={`Đã dùng ${ty(sum((r) => r.u.u1))} · không tính HĐ đã hết hạn`} />
         <BigBox title="Hạn mức bảo lãnh khác" value={live.reduce((s, r) => s + r.c.limitBl, 0)} sub={`Đã dùng ${ty(sum((r) => r.u.u2))}`} />
-        <TwoLineBox title="Hạn mức còn lại theo hạn mức tổng" a={sum((r) => r.lim.r1)} b={sum((r) => r.lim.r2)} tone="green" title2="Hai nhóm dùng thông nhau: mỗi nhóm không vượt hạn mức riêng, tổng không vượt hạn mức lớn hơn" />
+        <TwoLineBox title="Hạn mức còn lại theo hạn mức tổng" a={sum((r) => r.lim.r1)} b={sum((r) => r.lim.r2)} tone="green" title2="Trần chung = hạn mức lớn hơn; nhóm hạn mức nhỏ còn = trần − đã dùng cả 2 nhóm; nhóm hạn mức lớn được thêm phần chênh 2 hạn mức" />
         <TwoLineBox title="Hạn mức còn lại theo tài sản bảo đảm" a={sum((r) => r.eff1)} b={sum((r) => r.eff2)} tone="purple" title2="Số được dùng thực tế = nhỏ hơn của (còn theo hạn mức, còn theo TSBĐ); hợp đồng không yêu cầu TSBĐ tính theo hạn mức" />
       </div>
       <Panel
@@ -219,7 +219,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm hạn mức
           </Btn>
         }
-        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: 2 nhóm thông nhau — mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
+        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: trần chung = hạn mức lớn hơn; nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn còn = số đó + phần chênh 2 hạn mức (không vượt hạn mức riêng). Vd 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn 11.9, BL khác còn 31.9. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả ngân hàng" options={st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-bank" />
@@ -374,11 +374,12 @@ export const LoanPage: React.FC = () => {
       />
       <FolderTabs
         tabs={[
+          // Thứ tự tab theo anh Nam 16/12/2026
           { key: 'line' as TabKey, label: 'Hạn mức tín dụng', icon: Wallet },
-          { key: 'loan' as TabKey, label: 'Khế ước vay', icon: FileSignature },
-          { key: 'int' as TabKey, label: 'Lãi vay', icon: Percent },
-          { key: 'bl' as TabKey, label: 'Bảo lãnh / LC', icon: ShieldCheck },
           { key: 'asset' as TabKey, label: 'Tài sản đảm bảo', icon: Gem },
+          { key: 'loan' as TabKey, label: 'Khế ước vay', icon: FileSignature },
+          { key: 'bl' as TabKey, label: 'Bảo lãnh / LC', icon: ShieldCheck },
+          { key: 'int' as TabKey, label: 'Lãi vay', icon: Percent },
           { key: 'schedule' as TabKey, label: 'Lịch đến hạn', icon: CalendarClock },
           { key: 'catalog' as TabKey, label: 'Danh mục', icon: Pencil },
         ]}

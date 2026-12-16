@@ -5,7 +5,7 @@
  *  - Danh mục: Ngân hàng, Đơn vị vay (pháp nhân). Quan hệ nhiều – nhiều: 1 ngân hàng cấp cho nhiều đơn vị, 1 đơn vị vay nhiều ngân hàng.
  *  - Hợp đồng hạn mức (Ngân hàng × Đơn vị, chu kỳ 12 tháng): L1 = Vay, BLTT, LC · L2 = Bảo lãnh khác (BLTU, BLDT, BLTHHĐ, BLBH).
  *    Tỷ lệ TSBĐ riêng cho Vay/BLTT/LC và cho từng loại bảo lãnh khác.
- *  - Hạn mức "thông nhau": 2 nhóm không cộng gộp, trừ lùi lẫn nhau — xem remainByLimit().
+ *  - Hạn mức: 2 nhóm dùng chung trần = hạn mức lớn hơn; nhóm có hạn mức lớn hơn được thêm phần chênh 2 hạn mức — xem remainByLimit().
  *  - Khế ước nhận nợ (khoản vay): kỳ hạn tối đa 6 tháng, trả gốc nhiều lần, đến hạn phải trả hết 100%.
  *  - Bảo lãnh / LC (16/12/2026): Bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện hợp đồng, bảo hành, Phát hành LC, Bảo lãnh khác (nhập tên).
  *    Gắn mã dự án (hoặc không có mã — vd làm quân xanh). Tỷ lệ TSBĐ lấy từ hạn mức và CỐ ĐỊNH tại lúc phát hành.
@@ -413,17 +413,35 @@ export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: {
 };
 
 /**
- * Còn được dùng theo hạn mức — 2 nhóm "thông nhau" (meeting 15/12/2026):
- *   trần chung = max(L1, L2); mỗi nhóm không vượt trần riêng, tổng 2 nhóm không vượt trần chung.
- *   còn nhóm 1 = min(L1 − U1, trần chung − U1 − U2) · còn nhóm 2 = min(L2 − U2, trần chung − U1 − U2).
- *   Vd 100/100, nhóm 1 đã dùng 87 ⇒ nhóm 2 còn 13. Vd 40/60: nhóm 2 dùng thông tới 60, nhóm 1 bị chặn ở 40.
- *   Trường hợp L1 > L2 áp cùng công thức — CHỜ anh Nam xác nhận.
+ * Còn được dùng theo hạn mức — 2 nhóm dùng chung trần (anh Nam chốt 16/12/2026):
+ *   trần chung = hạn mức lớn hơn (max(L1, L2)); tổng 2 nhóm đã dùng không vượt trần chung.
+ *   Nhóm có hạn mức NHỎ hơn: còn = min(hạn mức riêng − đã dùng riêng, trần chung − U1 − U2).
+ *   Nhóm có hạn mức LỚN hơn: còn = min(hạn mức riêng − đã dùng riêng, còn của nhóm nhỏ + (hạn mức lớn − hạn mức nhỏ)).
+ *   2 hạn mức bằng nhau ⇒ cả 2 nhóm = min(hạn mức riêng − đã dùng riêng, trần chung − U1 − U2).
+ *   Vd MB 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn min(17.4; 60 − 48.1) = 11.9 · BL khác còn min(34.5; 11.9 + 20) = 31.9.
+ *   Vd VCB 100 / 100, đã dùng 11.83 / 0.61 ⇒ cả 2 còn 87.56. Vd MSB 3 / 10, đã dùng 0.85 / 0 ⇒ Vay 2.15 · BL khác 2.15 + 7 = 9.15.
  */
 export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | 'u2'>) => {
   if (!c) return { r1: 0, r2: 0, cap: 0 };
-  const cap = Math.max(c.limitLoan, c.limitBl);
+  const L1 = c.limitLoan;
+  const L2 = c.limitBl;
+  const cap = Math.max(L1, L2);
   const common = cap - u.u1 - u.u2;
-  return { r1: Math.max(0, r2(Math.min(c.limitLoan - u.u1, common))), r2: Math.max(0, r2(Math.min(c.limitBl - u.u2, common))), cap };
+  const own1 = L1 - u.u1;
+  const own2 = L2 - u.u2;
+  let x1: number;
+  let x2: number;
+  if (L1 < L2) {
+    x1 = Math.max(0, Math.min(own1, common));
+    x2 = Math.min(own2, x1 + (L2 - L1));
+  } else if (L2 < L1) {
+    x2 = Math.max(0, Math.min(own2, common));
+    x1 = Math.min(own1, x2 + (L1 - L2));
+  } else {
+    x1 = Math.min(own1, common);
+    x2 = Math.min(own2, common);
+  }
+  return { r1: Math.max(0, r2(x1)), r2: Math.max(0, r2(x2)), cap };
 };
 /** Còn được dùng theo tài sản đảm bảo cho 1 loại: (TSBĐ đã phân bổ − TSBĐ cần có) ÷ tỷ lệ. Tỷ lệ 0 ⇒ không giới hạn (null). */
 export const remainByCollateral = (c: CreditLine | undefined, u: Usage, kind: GuaranteeKind | 'V'): number | null => {

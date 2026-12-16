@@ -331,7 +331,7 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
         {pct('ratioBlOther', 'Tỷ lệ TSBĐ bảo lãnh khác (%)')}
       </div>
       <p className="text-[11px] text-slate-500">
-        Bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện hợp đồng, bảo hành và bảo lãnh khác có tỷ lệ TSBĐ riêng và cùng sử dụng hạn mức bảo lãnh khác; LC dùng hạn mức và tỷ lệ của Vay, BLTT, LC. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Hai nhóm hạn mức dùng thông nhau: mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn.
+        Bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện hợp đồng, bảo hành và bảo lãnh khác có tỷ lệ TSBĐ riêng và cùng sử dụng hạn mức bảo lãnh khác; LC dùng hạn mức và tỷ lệ của Vay, BLTT, LC. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Hai nhóm dùng chung trần = hạn mức lớn hơn: nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn được thêm phần chênh 2 hạn mức.
       </p>
       <Field label="Ghi chú">
         <input value={d.note} onChange={(ev) => set('note', ev.target.value)} className={INP} />

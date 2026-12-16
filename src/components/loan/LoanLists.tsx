@@ -7,6 +7,7 @@ import { Btn, KpiBox, Panel, Segmented, Tag, erp } from '../erp/Erp';
 import { PagedRows } from '../erp/Paging';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import { openInterestTab } from './LoanInterest';
+import { ScheduleCharts } from './LoanScheduleCharts';
 import { DATE_PRESETS, presetRange } from '../erp/DateRangeFilter';
 import {
   Allocation,
@@ -882,7 +883,7 @@ export const ScheduleTab: React.FC = () => {
   const st = useLoans();
   const today = todayIso();
   const [range, setRange] = useState('60');
-  const [view, setView] = useState<'day' | 'month'>('day');
+  const [view, setView] = useState<'day' | 'month' | 'chart'>('day');
   const [fKind, setFKind] = useState('');
   const [fEnt, setFEnt] = useState('');
   const o = useCatalogOpts();
@@ -978,7 +979,15 @@ export const ScheduleTab: React.FC = () => {
       </div>
       <Panel title="Lịch đến hạn" icon={CalendarClock} noPad footer="Gồm: khế ước đến hạn (trả hết dư nợ), trả lãi theo từng khế ước (kỳ 25 → 25 hoặc ngày tất toán; lãi kỳ chưa kết thúc là dự kiến; kỳ đã qua chưa ghi trả lãi hiện đỏ ở đầu bảng), bảo lãnh đến hạn (chờ tất toán ở tab Bảo lãnh / LC; quá hạn chưa tất toán hiện đỏ ở đầu bảng), hợp đồng hạn mức hết hạn, tài sản thế chấp đến hạn (sổ tiết kiệm đáo hạn…). Dashboard làm sau khi bảng chuẩn hoá. ĐVT: VNĐ.">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
-          <Segmented options={[{ key: 'day' as const, label: 'Theo ngày' }, { key: 'month' as const, label: 'Theo tháng' }]} value={view} onChange={(k) => setView(k as "day" | "month")} />
+          <Segmented
+            options={[
+              { key: 'day' as const, label: 'Theo ngày' },
+              { key: 'month' as const, label: 'Theo tháng' },
+              { key: 'chart' as const, label: 'Biểu đồ' },
+            ]}
+            value={view}
+            onChange={(k) => setView(k as 'day' | 'month' | 'chart')}
+          />
           <Filter label="Khoảng" value={range} onChange={(v) => setRange(v || 'all')} all="Tất cả sắp tới" options={[...DATE_PRESETS.map((p) => ({ value: p.key, label: p.label })), { value: '7', label: '7 ngày tới' }, { value: '30', label: '30 ngày tới' }, { value: '60', label: '60 ngày tới' }, { value: '90', label: '90 ngày tới' }]} testid="ln-sch-range" />
           <Filter label="Loại" value={fKind} onChange={setFKind} all="Tất cả" options={kinds.map((k) => ({ value: k, label: k }))} />
           <Filter label="Đơn vị" value={fEnt} onChange={setFEnt} all="Tất cả" options={o.ents} />
@@ -986,7 +995,9 @@ export const ScheduleTab: React.FC = () => {
           {view === 'day' && grid.chooser}
         </div>
         {grid.bar}
-        {view === 'day' ? (
+        {view === 'chart' ? (
+          <ScheduleCharts events={[...overdueF, ...restF]} today={today} />
+        ) : view === 'day' ? (
           <div className="overflow-auto">
             <GridTable
               grid={grid}
