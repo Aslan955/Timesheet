@@ -1,14 +1,15 @@
 /**
- * Các tab danh sách của màn Khế ước vay: Khế ước vay · Bảo lãnh / LC (tổng hợp, tất toán) · Tài sản đảm bảo · Lịch đến hạn.
+ * Các tab danh sách của màn Khế ước vay: Khế ước vay · Bảo lãnh / LC (tất toán) · Tài sản đảm bảo · Lịch đến hạn.
  */
 import React, { useMemo, useState } from 'react';
 import { CalendarClock, CheckCheck, FileSignature, Gem, HandCoins, History, Pencil, Plus, Search, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import { Btn, KpiBox, Panel, Segmented, Tag, erp } from '../erp/Erp';
 import { PagedRows } from '../erp/Paging';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
-import { InterestSection } from './LoanInterest';
+import { openInterestTab } from './LoanInterest';
 import { DATE_PRESETS, presetRange } from '../erp/DateRangeFilter';
 import {
+  Allocation,
   Asset,
   GUARANTEE_KINDS,
   Guarantee,
@@ -63,15 +64,16 @@ const BL_CLS: Record<GuaranteeState, string> = {
 /** 2 ô riêng: Ngân hàng (mã) · Đơn vị (mã, rê chuột xem tên) — anh Nam 16/12/2026 tách cột. */
 const BankEntTds: React.FC<{ bankId: string; entityId: string; first?: boolean }> = ({ bankId, entityId, first }) => (
   <>
-    <td className={`${erp.td} whitespace-nowrap ${first ? 'border-l-0' : ''}`} title={bankName(bankId)}>
-      <span className="px-1.5 py-px rounded-[3px] bg-[#eaf2fc] border border-[#c9dcf3] font-bold text-[#1f5fa8] text-[11.5px]">{bankCode(bankId)}</span>
+    <td className={`${erp.td} text-center whitespace-nowrap ${first ? 'border-l-0' : ''}`} title={bankName(bankId)}>
+      <BankTag id={bankId} />
     </td>
-    <td className={`${erp.td} whitespace-nowrap font-semibold text-slate-700`} title={entityId ? entityName(entityId) : ''}>
+    <td className={`${erp.td} text-center whitespace-nowrap font-semibold text-slate-700`} title={entityId ? entityName(entityId) : ''}>
       {entityId ? entityCode(entityId) : <span className="text-slate-300 font-normal">—</span>}
     </td>
   </>
 );
-const BankTag: React.FC<{ id: string }> = ({ id }) => <span className="px-1.5 py-px rounded-[3px] bg-[#eaf2fc] border border-[#c9dcf3] font-bold text-[#1f5fa8] text-[11.5px]">{bankCode(id)}</span>;
+/** Mã ngân hàng — cùng màu, kiểu chữ với mã đơn vị (anh Nam 16/12/2026). */
+const BankTag: React.FC<{ id: string }> = ({ id }) => <span className="font-semibold text-slate-700">{bankCode(id)}</span>;
 const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; placeholder: string }> = ({ value, onChange, placeholder }) => (
   <span className="relative max-md:w-full">
     <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -138,13 +140,6 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
         <p>
           <span className="text-slate-500">TSBĐ cần có (theo dư nợ):</span> <b className="tabular-nums">{money((rest * ratioOf(line, 'V')) / 100)}</b>
         </p>
-        <p>
-          <span className="text-slate-500">Lãi đến hạn chưa trả:</span>{' '}
-          {(() => {
-            const sm = interestSummary(l);
-            return sm.dueUnpaid ? <b className="tabular-nums text-rose-700">{money(sm.dueUnpaid)} ({sm.dueCount} kỳ)</b> : <b className="text-emerald-700">Không có</b>;
-          })()}
-        </p>
         {l.note && (
           <p className="sm:col-span-2">
             <span className="text-slate-500">Ghi chú:</span> {l.note}
@@ -202,7 +197,39 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
           </tbody>
         </table>
       </div>
-      <InterestSection loan={l} flash={flash} />
+      {(() => {
+        // Lãi vay quản lý ở tab riêng "Lãi vay" (anh Nam 16/12/2026) — ở đây chỉ tóm tắt
+        const sm = interestSummary(l);
+        return (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-[#f7f9fc] border border-slate-200 rounded-[3px] px-3 py-2 text-[12px]" data-testid="ln-detail-interest">
+            <span className="font-bold text-[#1e3a5f]">Lãi vay</span>
+            <span>
+              Tổng lãi <b className="tabular-nums">{money(sm.total)}</b>
+            </span>
+            <span>
+              Đã trả <b className="tabular-nums text-emerald-700">{money(sm.paid)}</b>
+            </span>
+            <span>
+              Đến hạn chưa trả <b className={`tabular-nums ${sm.dueUnpaid ? 'text-rose-700' : ''}`}>{money(sm.dueUnpaid)}</b>
+            </span>
+            {sm.next && (
+              <span>
+                Kỳ tới <b className="tabular-nums">{money(sm.next.interest)}</b> trả {dmy(sm.next.to)}
+              </span>
+            )}
+            <Btn
+              className="!h-6 !px-2 text-[11.5px] ml-auto"
+              onClick={() => {
+                onClose();
+                openInterestTab(l.id);
+              }}
+              data-testid="ln-detail-open-int"
+            >
+              Xem ở tab Lãi vay
+            </Btn>
+          </div>
+        );
+      })()}
       <div>
         <p className="font-bold text-[#1e3a5f] text-[12px] mb-1 flex items-center gap-1">
           <History size={13} /> Lịch sử
@@ -260,8 +287,8 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const sumO = (ls: Loan[]) => ls.reduce((s, l) => s + outstanding(l), 0);
   const cols: GridCol<Loan>[] = [
     { key: 'number', label: 'Số khế ước', td: `${erp.code} whitespace-nowrap`, cell: (l) => l.number || <span className="font-sans text-slate-400">Chưa có số</span>, filter: (l) => l.number || 'Chưa có số' },
-    { key: 'bank', label: 'Ngân hàng', td: 'whitespace-nowrap', tdProps: (l) => ({ title: bankName(l.bankId) }), cell: (l) => <BankTag id={l.bankId} />, filter: (l) => bankCode(l.bankId) },
-    { key: 'entity', label: 'Đơn vị', td: 'whitespace-nowrap font-semibold text-slate-700', tdProps: (l) => ({ title: entityName(l.entityId) }), cell: (l) => entityCode(l.entityId), filter: (l) => entityCode(l.entityId) },
+    { key: 'bank', label: 'Ngân hàng', align: 'center', td: 'text-center whitespace-nowrap', tdProps: (l) => ({ title: bankName(l.bankId) }), cell: (l) => <BankTag id={l.bankId} />, filter: (l) => bankCode(l.bankId) },
+    { key: 'entity', label: 'Đơn vị', align: 'center', td: 'text-center whitespace-nowrap font-semibold text-slate-700', tdProps: (l) => ({ title: entityName(l.entityId) }), cell: (l) => entityCode(l.entityId), filter: (l) => entityCode(l.entityId) },
     { key: 'purpose', label: 'Mục đích', td: 'min-w-[160px]', cell: (l) => l.purpose, filter: (l) => l.purpose },
     { key: 'disb', label: 'Ngày giải ngân', td: 'text-center whitespace-nowrap', cell: (l) => dmy(l.disburseDate), date: (l) => l.disburseDate },
     {
@@ -281,16 +308,6 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     { key: 'paid', label: 'Đã trả gốc', align: 'right', td: `${erp.num} text-emerald-700`, cell: (l) => money(principalPaid(l)), foot: (rs) => money(rs.reduce((s, l) => s + principalPaid(l), 0)) },
     { key: 'rest', label: 'Dư nợ', align: 'right', td: (l) => `${erp.num} font-semibold ${outstanding(l) ? 'text-rose-700' : 'text-slate-400'}`, cell: (l) => money(outstanding(l)), foot: (rs) => money(sumO(rs)) },
     {
-      key: 'tsbd',
-      label: 'TSBĐ cần có',
-      align: 'right',
-      td: erp.num,
-      cell: (l) => {
-        const r = ratioOf(lineFor(st.lines, l.bankId, l.entityId, l.disburseDate), 'V');
-        return r ? money((outstanding(l) * r) / 100) : <span className="text-slate-300">—</span>;
-      },
-    },
-    {
       key: 'interest',
       label: 'Lãi kỳ này',
       align: 'right',
@@ -307,33 +324,6 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         );
       },
       foot: (rs) => money(rs.reduce((s, l) => s + (interestSummary(l, today).next?.interest || 0), 0)),
-    },
-    {
-      key: 'interestDue',
-      label: 'Lãi đến hạn chưa trả',
-      align: 'right',
-      td: `${erp.num} whitespace-nowrap`,
-      cell: (l) => {
-        const sm = interestSummary(l, today);
-        return sm.dueUnpaid ? (
-          <span className="font-semibold text-rose-700">
-            {money(sm.dueUnpaid)}
-            <span className="block text-[11px] font-normal">{sm.dueCount} kỳ</span>
-          </span>
-        ) : (
-          <span className="text-slate-300">—</span>
-        );
-      },
-      foot: (rs) => money(rs.reduce((s, l) => s + interestSummary(l, today).dueUnpaid, 0)),
-    },
-    {
-      key: 'state',
-      label: 'Trạng thái',
-      cell: (l) => {
-        const s = loanStateOf(l, today);
-        return <Tag cls={LOAN_CLS[s]}>{s}</Tag>;
-      },
-      filter: (l) => loanStateOf(l, today),
     },
     {
       key: 'act',
@@ -373,7 +363,7 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm khế ước
           </Btn>
         }
-        footer="Dư nợ = Giá trị vay − Σ các lần trả gốc. Kỳ hạn tối đa 6 tháng; đến hạn phải trả hết 100% dư nợ. TSBĐ cần có = Dư nợ × Tỷ lệ TSBĐ Vay theo hạn mức. Lãi = Dư nợ × lãi suất × số ngày ÷ 365, kỳ 25 → 25 (kỳ đầu từ ngày giải ngân, tất toán giữa kỳ chốt tại ngày tất toán), làm tròn đến đồng theo kỳ, trả theo từng khế ước. Lãi kỳ này của kỳ chưa kết thúc là dự kiến theo dư nợ hiện tại. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+        footer="Dư nợ = Giá trị vay − Σ các lần trả gốc. Kỳ hạn tối đa 6 tháng; đến hạn phải trả hết 100% dư nợ. Lãi = Dư nợ × lãi suất × số ngày ÷ 365, kỳ 25 → 25 (kỳ đầu từ ngày giải ngân, tất toán giữa kỳ chốt tại ngày tất toán), làm tròn đến đồng theo kỳ, trả theo từng khế ước. Lãi kỳ này của kỳ chưa kết thúc là dự kiến theo dư nợ hiện tại. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <SearchBox value={q} onChange={setQ} placeholder="Tìm số khế ước, mục đích…" />
@@ -432,94 +422,6 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
 // Tab Bảo lãnh / LC
 // ==========================================================================
 const projLabel = (g: Guarantee) => (g.projectCode ? g.projectCode : 'Không có mã dự án');
-type SumBy = 'kind' | 'bank' | 'project';
-/** Bảng tổng hợp bảo lãnh (anh Nam 16/12/2026): theo loại / ngân hàng / dự án — số thư, giá trị chưa tất toán, đến hạn chờ tất toán, đã tất toán. */
-const GuaranteeSummary: React.FC<{ list: Guarantee[]; today: string; onPick: (by: SumBy, key: string) => void; picked: { by: SumBy; key: string } | null }> = ({ list, today, onPick, picked }) => {
-  const [by, setBy] = useState<SumBy>('kind');
-  const keyOf = (g: Guarantee) => (by === 'kind' ? g.kind : by === 'bank' ? g.bankId : g.projectCode || '');
-  const groups = new Map<string, Guarantee[]>();
-  if (by === 'kind') GUARANTEE_KINDS.forEach((k) => groups.set(k.code, []));
-  list.forEach((g) => {
-    const k = keyOf(g);
-    groups.set(k, [...(groups.get(k) || []), g]);
-  });
-  const label = (k: string, gs: Guarantee[]) =>
-    by === 'kind' ? `${GUARANTEE_KINDS.findIndex((x) => x.code === k) + 1}. ${kindInfo(k as Guarantee['kind']).label}` : by === 'bank' ? bankCode(k) : k ? `${k} — ${gs[0]?.projectName || ''}` : 'Không có mã dự án (quân xanh…)';
-  const calc = (gs: Guarantee[]) => {
-    const open = gs.filter((g) => guaranteeActive(g, today));
-    const due = open.filter((g) => guaranteeStateOf(g, today) === 'Đến hạn – chờ tất toán');
-    const done = gs.filter((g) => !guaranteeActive(g, today));
-    const s = (x: Guarantee[]) => x.reduce((t, g) => t + g.amount, 0);
-    return { n: gs.length, open: open.length, openV: s(open), due: due.length, dueV: s(due), done: done.length, doneV: s(done) };
-  };
-  const rows = [...groups.entries()].map(([k, gs]) => ({ k, gs, c: calc(gs) })).filter((r) => by === 'kind' || r.gs.length);
-  if (by !== 'kind') rows.sort((a, b) => b.c.openV - a.c.openV);
-  const tot = calc(list);
-  const H = ['Nhóm', 'Tổng số thư', 'Chưa tất toán (thư)', 'Giá trị chưa tất toán', 'Đến hạn chờ tất toán (thư)', 'Giá trị đến hạn', 'Đã tất toán (thư)', 'Giá trị đã tất toán'];
-  return (
-    <Panel
-      title="Tổng hợp bảo lãnh"
-      icon={ShieldCheck}
-      noPad
-      actions={
-        <Segmented
-          options={[
-            { key: 'kind' as const, label: 'Theo loại' },
-            { key: 'bank' as const, label: 'Theo ngân hàng' },
-            { key: 'project' as const, label: 'Theo dự án' },
-          ]}
-          value={by}
-          onChange={(k) => setBy(k as SumBy)}
-        />
-      }
-      footer="Bấm 1 dòng để lọc danh sách bên dưới. Bảo lãnh đến hạn vẫn chiếm hạn mức cho tới khi tất toán. ĐVT: VNĐ."
-    >
-      <div className="overflow-auto">
-        <table className={erp.table} data-testid="ln-bl-summary">
-          <thead>
-            <tr>
-              {H.map((h, i) => (
-                <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0 text-left' : 'text-right'} ${i === H.length - 1 ? 'border-r-0' : ''}`}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ k, gs, c }) => {
-              const on = picked?.by === by && picked.key === k;
-              return (
-                <tr key={k || '_'} className={`${erp.tr} cursor-pointer ${on ? '!bg-[#eef4fb]' : ''} ${c.n ? '' : 'text-slate-400'}`} onClick={() => onPick(by, k)} data-testid={`ln-bl-sum-${k || 'none'}`}>
-                  <td className={`${erp.td} border-l-0 font-semibold`}>{label(k, gs)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{c.n}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{c.open}</td>
-                  <td className={`${erp.td} ${erp.num} font-semibold`}>{money(c.openV)}</td>
-                  <td className={`${erp.td} ${erp.num} ${c.due ? 'text-rose-600 font-bold' : ''}`}>{c.due}</td>
-                  <td className={`${erp.td} ${erp.num} ${c.due ? 'text-rose-600' : ''}`}>{money(c.dueV)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{c.done}</td>
-                  <td className={`${erp.td} ${erp.num} border-r-0`}>{money(c.doneV)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr className={erp.totalRow}>
-              <td className={`${erp.td} border-l-0`}>TỔNG</td>
-              <td className={`${erp.td} ${erp.num}`}>{tot.n}</td>
-              <td className={`${erp.td} ${erp.num}`}>{tot.open}</td>
-              <td className={`${erp.td} ${erp.num}`}>{money(tot.openV)}</td>
-              <td className={`${erp.td} ${erp.num}`}>{tot.due}</td>
-              <td className={`${erp.td} ${erp.num}`}>{money(tot.dueV)}</td>
-              <td className={`${erp.td} ${erp.num}`}>{tot.done}</td>
-              <td className={`${erp.td} ${erp.num} border-r-0`}>{money(tot.doneV)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </Panel>
-  );
-};
-
 export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const st = useLoans();
   const o = useCatalogOpts();
@@ -551,7 +453,6 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const due = act.filter((g) => guaranteeStateOf(g, today) === 'Đến hạn – chờ tất toán');
   const soon = act.filter((g) => guaranteeStateOf(g, today) === 'Sắp hết hạn');
   const sum = (gs: Guarantee[]) => gs.reduce((s, g) => s + g.amount, 0);
-  const groupLabel = (g: Guarantee) => (kindInfo(g.kind).group === 1 ? 'Vay, BLTT, LC' : 'BL khác');
   const cols: GridCol<Guarantee>[] = [
     {
       key: 'sel',
@@ -576,8 +477,8 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       filter: (g) => guaranteeName(g),
     },
     { key: 'number', label: 'Số thư', td: `${erp.code} whitespace-nowrap`, cell: (g) => g.number || <span className="font-sans text-slate-400">—</span>, filter: (g) => g.number || 'Chưa có số' },
-    { key: 'bank', label: 'Ngân hàng', td: 'whitespace-nowrap', tdProps: (g) => ({ title: bankName(g.bankId) }), cell: (g) => <BankTag id={g.bankId} />, filter: (g) => bankCode(g.bankId) },
-    { key: 'entity', label: 'Đơn vị', td: 'whitespace-nowrap font-semibold text-slate-700', tdProps: (g) => ({ title: entityName(g.entityId) }), cell: (g) => entityCode(g.entityId), filter: (g) => entityCode(g.entityId) },
+    { key: 'bank', label: 'Ngân hàng', align: 'center', td: 'text-center whitespace-nowrap', tdProps: (g) => ({ title: bankName(g.bankId) }), cell: (g) => <BankTag id={g.bankId} />, filter: (g) => bankCode(g.bankId) },
+    { key: 'entity', label: 'Đơn vị', align: 'center', td: 'text-center whitespace-nowrap font-semibold text-slate-700', tdProps: (g) => ({ title: entityName(g.entityId) }), cell: (g) => entityCode(g.entityId), filter: (g) => entityCode(g.entityId) },
     {
       key: 'project',
       label: 'Dự án',
@@ -609,25 +510,6 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       date: (g) => g.to,
     },
     { key: 'amount', label: 'Giá trị', align: 'right', td: `${erp.num} font-semibold`, cell: (g) => money(g.amount), foot: (rs) => money(sum(rs)) },
-    { key: 'group', label: 'Nhóm hạn mức', td: 'whitespace-nowrap text-[11.5px]', cell: (g) => groupLabel(g), filter: (g) => groupLabel(g) },
-    { key: 'ratio', label: 'Tỷ lệ TSBĐ', align: 'right', td: erp.num, cell: (g) => `${g.ratio || 0}%`, filter: (g) => `${g.ratio || 0}%` },
-    {
-      key: 'tsbd',
-      label: 'TSBĐ cần có',
-      align: 'right',
-      td: erp.num,
-      cell: (g) => (guaranteeActive(g, today) && g.ratio ? money((g.amount * g.ratio) / 100) : <span className="text-slate-300">—</span>),
-      foot: (rs) => money(rs.filter((g) => guaranteeActive(g, today)).reduce((t, g) => t + (g.amount * (g.ratio || 0)) / 100, 0)),
-    },
-    {
-      key: 'state',
-      label: 'Trạng thái',
-      cell: (g) => {
-        const s = guaranteeStateOf(g, today);
-        return <Tag cls={BL_CLS[s]}>{s}</Tag>;
-      },
-      filter: (g) => guaranteeStateOf(g, today),
-    },
     {
       key: 'act',
       label: 'Thao tác',
@@ -671,13 +553,6 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const picked = selectable.filter((g) => sel.includes(g.id));
   const allOn = selectable.length > 0 && picked.length === selectable.length;
   const toggle = (id: string) => setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const pickSummary = (by: SumBy, key: string) => {
-    setFBank(by === 'bank' ? key : '');
-    setFKind(by === 'kind' ? key : '');
-    setFProj(by === 'project' ? key || '__none__' : '');
-    setSel([]);
-  };
-  const summaryPicked = fKind ? { by: 'kind' as const, key: fKind } : fBank ? { by: 'bank' as const, key: fBank } : fProj ? { by: 'project' as const, key: fProj === '__none__' ? '' : fProj } : null;
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -694,7 +569,6 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           active={fState === 'Đến hạn – chờ tất toán'}
         />
       </div>
-      <GuaranteeSummary list={live} today={today} onPick={pickSummary} picked={summaryPicked} />
       <Panel
         title="Danh sách bảo lãnh"
         icon={ShieldCheck}
@@ -787,83 +661,95 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const pledged = live.filter((a) => a.status === 'Đang thế chấp');
   const maturing = pledged.filter((a) => a.maturityDate && daysBetween(today, a.maturityDate) <= 30);
   const ASSET_CLS = (s: string) => (s === 'Đang thế chấp' ? 'bg-sky-50 text-sky-800 border-sky-300' : s === 'Dự kiến' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-300');
-  const allocEnts = (a: Asset) => [...new Set(a.allocations.map((x) => x.entityId).filter(Boolean))];
+  // 1 tài sản thế chấp cho nhiều đơn vị ⇒ mỗi đơn vị 1 dòng; Ngân hàng, Chi nhánh, Tài sản, Thao tác gộp dọc (anh Nam 16/12/2026).
+  // Giá trị định giá, Giá trị TSBĐ ở từng dòng = phần phân bổ cho đơn vị đó (dòng TỔNG không đếm trùng).
+  type ARow = { a: Asset; x: Allocation | null; k: number };
+  const arows: ARow[] = rows.flatMap((a) => (a.allocations.length ? a.allocations.map((x, k) => ({ a, x, k })) : [{ a, x: null, k: 0 }]));
+  const pctOf = (r: ARow) => (r.x ? allocPct(r.a, r.x) : 0);
+  const valueOf = (r: ARow) => (r.x ? (r.a.value * pctOf(r)) / 100 : r.a.value);
+  const creditOf = (r: ARow) => (r.x ? allocAmount(r.a, r.x) : assetCredit(r.a));
   // Thứ tự cột theo anh Nam 16/12/2026: Ngân hàng, Chi nhánh, Đơn vị, Tài sản, Loại, Chủ sở hữu, Giá trị định giá, Tỷ lệ, Giá trị TSBĐ,
   // Ngày nhận, Ngày đến hạn, Lãi suất, Phân bổ, Trạng thái, Thao tác.
-  const cols: GridCol<Asset>[] = [
-    { key: 'bank', label: 'Ngân hàng', td: 'whitespace-nowrap', tdProps: (a) => ({ title: bankName(a.bankId) }), cell: (a) => <BankTag id={a.bankId} />, filter: (a) => bankCode(a.bankId) },
-    { key: 'branch', label: 'Chi nhánh', td: 'min-w-[110px]', cell: (a) => (a.branch ? a.branch : <span className="text-slate-400 text-[11.5px]">Chưa nhập</span>), filter: (a) => a.branch || 'Chưa nhập' },
+  const cols: GridCol<ARow>[] = [
+    { key: 'bank', label: 'Ngân hàng', merge: true, align: 'center', td: 'text-center whitespace-nowrap', tdProps: (r) => ({ title: bankName(r.a.bankId) }), cell: (r) => <BankTag id={r.a.bankId} />, filter: (r) => bankCode(r.a.bankId) },
+    { key: 'branch', label: 'Chi nhánh', merge: true, td: 'min-w-[110px]', cell: (r) => (r.a.branch ? r.a.branch : <span className="text-slate-400 text-[11.5px]">Chưa nhập</span>), filter: (r) => r.a.branch || 'Chưa nhập' },
     {
       key: 'entity',
       label: 'Đơn vị',
-      td: 'whitespace-nowrap font-semibold text-slate-700',
-      tdProps: (a) => ({ title: allocEnts(a).map((e) => entityName(e)).join(', ') }),
-      cell: (a) => allocEnts(a).map((e) => entityCode(e)).join(', ') || <span className="text-slate-300 font-normal">—</span>,
-      filter: (a) => allocEnts(a).map((e) => entityCode(e)),
+      align: 'center',
+      td: 'text-center whitespace-nowrap font-semibold text-slate-700',
+      tdProps: (r) => ({ title: r.x ? entityName(r.x.entityId) : '' }),
+      cell: (r) => (r.x?.entityId ? entityCode(r.x.entityId) : <span className="text-slate-300 font-normal">—</span>),
+      filter: (r) => (r.x?.entityId ? entityCode(r.x.entityId) : ''),
     },
     {
       key: 'name',
       label: 'Tài sản',
+      merge: true,
       td: 'min-w-[200px] font-semibold',
-      cell: (a) => (
+      cell: (r) => (
         <>
-          {a.name}
-          {a.purpose && <span className="block text-[11px] font-normal text-slate-500">{a.purpose}</span>}
+          {r.a.name}
+          {r.a.purpose && <span className="block text-[11px] font-normal text-slate-500">{r.a.purpose}</span>}
         </>
       ),
-      filter: (a) => a.name,
+      filter: (r) => r.a.name,
     },
-    { key: 'type', label: 'Loại tài sản', td: 'whitespace-nowrap', cell: (a) => a.type, filter: (a) => a.type },
-    { key: 'owner', label: 'Chủ sở hữu', td: 'min-w-[130px]', cell: (a) => a.owner, filter: (a) => a.owner },
-    { key: 'value', label: 'Giá trị định giá', align: 'right', td: erp.num, cell: (a) => money(a.value), foot: (rs) => money(rs.reduce((s, a) => s + a.value, 0)) },
-    { key: 'ratio', label: 'Tỷ lệ', align: 'right', td: erp.num, cell: (a) => `${a.ratio}%`, filter: (a) => `${a.ratio}%` },
-    { key: 'credit', label: 'Giá trị TSBĐ', align: 'right', td: `${erp.num} font-semibold`, cell: (a) => money(assetCredit(a)), foot: (rs) => money(rs.reduce((s, a) => s + assetCredit(a), 0)) },
-    { key: 'received', label: 'Ngày nhận', td: 'text-center whitespace-nowrap', cell: (a) => dmy(a.receivedDate) || <span className="text-slate-300">—</span>, date: (a) => a.receivedDate },
+    { key: 'type', label: 'Loại tài sản', td: 'whitespace-nowrap', cell: (r) => r.a.type, filter: (r) => r.a.type },
+    { key: 'owner', label: 'Chủ sở hữu', td: 'min-w-[130px]', cell: (r) => r.a.owner, filter: (r) => r.a.owner },
+    { key: 'value', label: 'Giá trị định giá', align: 'right', td: erp.num, cell: (r) => money(valueOf(r)), foot: (rs) => money(rs.reduce((s, r) => s + valueOf(r), 0)) },
+    { key: 'ratio', label: 'Tỷ lệ', align: 'right', td: erp.num, cell: (r) => `${r.a.ratio}%`, filter: (r) => `${r.a.ratio}%` },
+    { key: 'credit', label: 'Giá trị TSBĐ', align: 'right', td: `${erp.num} font-semibold`, cell: (r) => money(creditOf(r)), foot: (rs) => money(rs.reduce((s, r) => s + creditOf(r), 0)) },
+    { key: 'received', label: 'Ngày nhận', td: 'text-center whitespace-nowrap', cell: (r) => dmy(r.a.receivedDate) || <span className="text-slate-300">—</span>, date: (r) => r.a.receivedDate },
     {
       key: 'maturity',
       label: 'Ngày đến hạn',
       td: 'text-center whitespace-nowrap',
-      cell: (a) =>
-        a.maturityDate ? (
+      cell: (r) =>
+        r.a.maturityDate ? (
           <>
-            {dmy(a.maturityDate)}
-            <span className="block text-[11px]">{left(a.maturityDate, today)}</span>
+            {dmy(r.a.maturityDate)}
+            <span className="block text-[11px]">{left(r.a.maturityDate, today)}</span>
           </>
         ) : (
           <span className="text-slate-300">—</span>
         ),
-      date: (a) => a.maturityDate,
+      date: (r) => r.a.maturityDate,
     },
-    { key: 'rate', label: 'Lãi suất', align: 'right', td: erp.num, cell: (a) => (a.rate ? `${a.rate}%` : <span className="text-slate-300">—</span>), filter: (a) => (a.rate ? `${a.rate}%` : '') },
+    { key: 'rate', label: 'Lãi suất', align: 'right', td: erp.num, cell: (r) => (r.a.rate ? `${r.a.rate}%` : <span className="text-slate-300">—</span>), filter: (r) => (r.a.rate ? `${r.a.rate}%` : '') },
     {
       key: 'alloc',
       label: 'Phân bổ',
-      td: 'min-w-[190px]',
-      cell: (a) =>
-        a.allocations.map((x) => (
-          <span key={x.id} className="block text-[11.5px] tabular-nums">
-            <b>{entityCode(x.entityId)}</b> {allocPct(a, x)}% · {money(allocAmount(a, x))}
-            <span className="text-slate-400"> ({x.mode === 'pct' ? 'theo %' : 'theo giá trị'})</span>
-          </span>
-        )),
+      td: 'whitespace-nowrap text-[11.5px] tabular-nums',
+      cell: (r) =>
+        r.x ? (
+          <>
+            {pctOf(r)}% · {money(creditOf(r))}
+            <span className="text-slate-400"> ({r.x.mode === 'pct' ? 'theo %' : 'theo giá trị'})</span>
+          </>
+        ) : (
+          <span className="text-slate-300">Chưa phân bổ</span>
+        ),
     },
-    { key: 'status', label: 'Trạng thái', cell: (a) => <Tag cls={ASSET_CLS(a.status)}>{a.status}</Tag>, filter: (a) => a.status },
+    { key: 'status', label: 'Trạng thái', cell: (r) => <Tag cls={ASSET_CLS(r.a.status)}>{r.a.status}</Tag>, filter: (r) => r.a.status },
     {
       key: 'act',
       label: 'Thao tác',
       fixed: true,
+      merge: true,
       td: 'whitespace-nowrap',
-      cell: (a) => (
+      cell: (r) => (
         <span className="flex gap-1">
-          <Btn icon={Pencil} className="!h-6 !px-2 text-[11.5px]" onClick={() => setEdit(a)} data-testid={`ln-asset-edit-${a.id}`}>
+          <Btn icon={Pencil} className="!h-6 !px-2 text-[11.5px]" onClick={() => setEdit(r.a)} data-testid={`ln-asset-edit-${r.a.id}`}>
             Sửa
           </Btn>
-          <Btn variant="danger" icon={Trash2} className="!h-6 !px-2 text-[11.5px]" onClick={() => setDel(a)} title="Xoá" />
+          <Btn variant="danger" icon={Trash2} className="!h-6 !px-2 text-[11.5px]" onClick={() => setDel(r.a)} title="Xoá" />
         </span>
       ),
     },
   ];
-  const grid = useGrid('asset', cols, rows);
+  const grid = useGrid('asset', cols, arows);
+  const assetCount = new Set(grid.rows.map((r) => r.a.id)).size;
 
   // Tổng hợp theo cặp ngân hàng × đơn vị (thay sheet VCB-AQT, VCB-SND)
   const pairs = useMemo(() => {
@@ -898,12 +784,20 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả" options={o.banks} />
           <Filter label="Loại" value={fType} onChange={setFType} all="Tất cả" options={['Sổ tiết kiệm', 'Bất động sản', 'Phương tiện', 'Khác'].map((s) => ({ value: s, label: s }))} />
           <Filter label="Trạng thái" value={fState} onChange={setFState} all="Tất cả" options={['Đang thế chấp', 'Dự kiến', 'Đã giải chấp'].map((s) => ({ value: s, label: s }))} />
-          <span className="ml-auto text-slate-500">{grid.rows.length} tài sản</span>
+          <span className="ml-auto text-slate-500">{assetCount} tài sản</span>
           {grid.chooser}
         </div>
         {grid.bar}
         <div className="overflow-auto">
-          <GridTable grid={grid} testid="ln-asset-table" rowKey={(a) => a.id} rowProps={(a) => ({ testid: `ln-asset-row-${a.id}` })} empty="Chưa có tài sản." footLabel={(rs) => `TỔNG (${rs.length} tài sản)`} />
+          <GridTable
+            grid={grid}
+            testid="ln-asset-table"
+            groupBy={(r) => r.a.id}
+            rowKey={(r) => `${r.a.id}-${r.x?.id || 0}`}
+            rowProps={(r) => ({ testid: r.k === 0 ? `ln-asset-row-${r.a.id}` : `ln-asset-row-${r.a.id}-${r.k}` })}
+            empty="Chưa có tài sản."
+            footLabel={(rs) => `TỔNG (${new Set(rs.map((r) => r.a.id)).size} tài sản)`}
+          />
         </div>
       </Panel>
       <Panel title="Tổng hợp tài sản đảm bảo theo ngân hàng – đơn vị" icon={Gem} noPad footer="TSBĐ cần có = Σ dư nợ vay, bảo lãnh đang hiệu lực × tỷ lệ TSBĐ từng loại trên hợp đồng hạn mức. Còn lại âm = thiếu tài sản, cần bổ sung.">
@@ -912,7 +806,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             <thead>
               <tr>
                 {['Ngân hàng', 'Đơn vị', 'Hạn mức', 'Tỷ lệ TSBĐ Vay / BL khác', 'TSBĐ đã phân bổ', 'TSBĐ cần có', 'Còn lại', 'Đánh giá'].map((h, i) => (
-                  <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 7 ? 'border-r-0' : ''} ${i >= 4 && i <= 6 ? 'text-right' : 'text-left'}`}>
+                  <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 7 ? 'border-r-0' : ''} ${i <= 1 ? 'text-center' : i >= 4 && i <= 6 ? 'text-right' : 'text-left'}`}>
                     {h}
                   </th>
                 ))}
@@ -1045,8 +939,8 @@ export const ScheduleTab: React.FC = () => {
     },
     { key: 'left', label: 'Còn', td: 'whitespace-nowrap', cell: (e) => left(e.date, today) },
     { key: 'kind', label: 'Loại', cell: (e) => <Tag cls={EV_CLS[e.kind]}>{e.kind}</Tag>, filter: (e) => e.kind },
-    { key: 'bank', label: 'Ngân hàng', td: 'whitespace-nowrap', tdProps: (e) => ({ title: bankName(e.bankId) }), cell: (e) => <BankTag id={e.bankId} />, filter: (e) => bankCode(e.bankId) },
-    { key: 'entity', label: 'Đơn vị', td: 'whitespace-nowrap font-semibold text-slate-700', tdProps: (e) => ({ title: e.entityId ? entityName(e.entityId) : '' }), cell: (e) => (e.entityId ? entityCode(e.entityId) : <span className="text-slate-300 font-normal">—</span>), filter: (e) => (e.entityId ? entityCode(e.entityId) : '') },
+    { key: 'bank', label: 'Ngân hàng', align: 'center', td: 'text-center whitespace-nowrap', tdProps: (e) => ({ title: bankName(e.bankId) }), cell: (e) => <BankTag id={e.bankId} />, filter: (e) => bankCode(e.bankId) },
+    { key: 'entity', label: 'Đơn vị', align: 'center', td: 'text-center whitespace-nowrap font-semibold text-slate-700', tdProps: (e) => ({ title: e.entityId ? entityName(e.entityId) : '' }), cell: (e) => (e.entityId ? entityCode(e.entityId) : <span className="text-slate-300 font-normal">—</span>), filter: (e) => (e.entityId ? entityCode(e.entityId) : '') },
     { key: 'title', label: 'Nội dung', td: 'min-w-[260px]', cell: (e) => e.title },
     {
       key: 'amount',

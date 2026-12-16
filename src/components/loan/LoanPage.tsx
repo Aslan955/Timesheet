@@ -3,8 +3,8 @@
  * Tab: Hạn mức tín dụng · Khế ước vay · Bảo lãnh / LC · Tài sản đảm bảo · Lịch đến hạn · Danh mục.
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
-import React, { useMemo, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, FileSignature, Landmark, ListTree, Pencil, Plus, RotateCcw, ShieldCheck, Wallet, Gem } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import {
@@ -13,7 +13,6 @@ import {
   allowedFor,
   bankCode,
   bankName,
-  blGroupRatio,
   dmy,
   entityCode,
   entityName,
@@ -28,10 +27,10 @@ import {
   ty,
   useLoans,
   usageOf,
-  guaranteeActive,
 } from '../../business/loanStore';
 import { Filter, LineModal } from './LoanForms';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
+import { InterestTab, LOAN_TAB_EVENT } from './LoanInterest';
 
 export type { Flash } from './LoanForms';
 import type { Flash } from './LoanForms';
@@ -76,7 +75,6 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [fEnt, setFEnt] = useState('');
   const [fState, setFState] = useState('');
   const [edit, setEdit] = useState<CreditLine | null | 'new'>(null);
-  const [open, setOpen] = useState<string>('');
   const rows = useMemo(() => {
     const order: Record<LineState, number> = { 'Còn hiệu lực': 0, 'Sắp hết hạn': 1, 'Thiếu ngày hiệu lực': 2, 'Chưa hiệu lực': 3, 'Đã hết hạn': 4 };
     return st.lines
@@ -111,15 +109,11 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     {
       key: 'bank',
       label: 'Ngân hàng',
-      td: 'whitespace-nowrap',
+      align: 'center',
+      td: 'text-center whitespace-nowrap',
+      tdProps: (r) => ({ title: bankName(r.c.bankId) }),
       cell: (r) => (
-        <>
-          <span className="inline-flex items-center gap-1">
-            {open === r.c.id ? <ChevronDown size={13} className="text-slate-400" /> : <ChevronRight size={13} className="text-slate-400" />}
-            <span className="px-1.5 py-px rounded-[3px] bg-[#eaf2fc] border border-[#c9dcf3] font-bold text-[#1f5fa8]">{bankCode(r.c.bankId)}</span>
-          </span>
-          <span className="block text-[11px] text-slate-500 mt-0.5 pl-4">{bankName(r.c.bankId)}</span>
-        </>
+        <span className="font-semibold text-slate-700">{bankCode(r.c.bankId)}</span>
       ),
       filter: (r) => bankCode(r.c.bankId),
     },
@@ -134,16 +128,10 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     {
       key: 'entity',
       label: 'Đơn vị',
-      td: 'whitespace-nowrap',
-      tdProps: (r) => ({ 'data-testid': `ln-line-ent-${r.c.id}` }),
-      cell: (r) => (
-        <>
-          <span className="font-semibold text-slate-700">{entityCode(r.c.entityId)}</span>
-          <span className="block text-[11px] text-slate-500 mt-0.5 max-w-[170px] truncate" title={entityName(r.c.entityId)}>
-            {entityName(r.c.entityId)}
-          </span>
-        </>
-      ),
+      align: 'center',
+      td: 'text-center whitespace-nowrap',
+      tdProps: (r) => ({ 'data-testid': `ln-line-ent-${r.c.id}`, title: entityName(r.c.entityId) }),
+      cell: (r) => <span className="font-semibold text-slate-700">{entityCode(r.c.entityId)}</span>,
       filter: (r) => entityCode(r.c.entityId),
     },
     {
@@ -154,7 +142,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       cell: ({ c, cur, state }) => (
         <>
           <span className={c.number ? 'font-semibold text-slate-800' : 'font-semibold text-slate-400'}>{c.number || 'Chưa nhập số HĐ'}</span>
-          <span className="block text-[11px] text-slate-500">{cur ? 'Số tổng hợp' : 'HĐ cũ — đã cấp lại'}</span>
+          {!cur && <span className="block text-[11px] text-slate-500">HĐ cũ — đã cấp lại</span>}
           <span className="flex flex-wrap items-center gap-1 mt-0.5">
             <Tag cls={LINE_CLS[state]}>{state}</Tag>
             <button type="button" className="px-1.5 py-px rounded-[3px] border border-slate-300 text-[11px] text-slate-600 hover:bg-slate-50 cursor-pointer" onClick={() => setEdit(c)} data-testid={`ln-line-edit-${c.id}`}>
@@ -231,7 +219,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm hạn mức
           </Btn>
         }
-        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: 2 nhóm thông nhau — mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. Bấm 1 dòng để xem cách tính. ĐVT: VNĐ."
+        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: 2 nhóm thông nhau — mỗi nhóm không vượt hạn mức riêng, tổng 2 nhóm không vượt hạn mức lớn hơn. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ). Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả ngân hàng" options={st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-bank" />
@@ -247,65 +235,9 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             testid="ln-line-table"
             rowKey={(r) => r.c.id}
             rowProps={(r) => ({
-              className: `cursor-pointer ${r.cur ? '' : 'opacity-60'}`,
-              onClick: () => setOpen(open === r.c.id ? '' : r.c.id),
+              className: r.cur ? '' : 'opacity-60',
               testid: `ln-line-${bankCode(r.c.bankId)}-${entityCode(r.c.entityId)}${r.cur ? '' : '-old'}`,
             })}
-            after={(r, span) => {
-              const c = r.c;
-              if (open !== c.id || !r.cur) return null;
-              return (
-<tr data-testid={`ln-line-detail-${c.id}`}>
-                          <td colSpan={span} className="border border-slate-200 bg-[#f7f9fc] px-4 py-2.5">
-                            <div className="grid md:grid-cols-3 gap-4 text-[12px]">
-                              <div>
-                                <p className="font-bold text-[#1e3a5f] mb-1">Đã sử dụng</p>
-                                {(() => {
-                                  const ls = st.loans.filter((l) => !l.deletedAt && l.bankId === c.bankId && l.entityId === c.entityId && outstanding(l) > 0);
-                                  const gs = st.guarantees.filter((g) => !g.deletedAt && g.bankId === c.bankId && g.entityId === c.entityId);
-                                  const act = gs.filter((g) => guaranteeActive(g));
-                                  const g1 = act.filter((g) => g.kind === 'LC');
-                                  const g2 = act.filter((g) => g.kind !== 'LC');
-                                  return (
-                                    <ul className="space-y-0.5">
-                                      <li>Dư nợ khế ước: <b className="tabular-nums">{money(ls.reduce((s, l) => s + outstanding(l), 0))}</b> ({ls.length} khế ước)</li>
-                                      <li>LC chưa tất toán: <b className="tabular-nums">{money(g1.reduce((s, g) => s + g.amount, 0))}</b> ({g1.length})</li>
-                                      <li>Bảo lãnh khác chưa tất toán: <b className="tabular-nums">{money(g2.reduce((s, g) => s + g.amount, 0))}</b> ({g2.length})</li>
-                                    </ul>
-                                  );
-                                })()}
-                              </div>
-                              <div>
-                                <p className="font-bold text-[#1e3a5f] mb-1">Còn theo hạn mức (thông nhau)</p>
-                                <ul className="space-y-0.5">
-                                  <li>Trần chung = max({ty(c.limitLoan)}, {ty(c.limitBl)}) = <b>{ty(r.lim.cap)}</b></li>
-                                  <li>Vay, BLTT, LC = min({ty(c.limitLoan)} − {ty(r.u.u1)}, {ty(r.lim.cap)} − {ty(r.u.u1 + r.u.u2)}) = <b>{ty(r.lim.r1)}</b></li>
-                                  <li>BL khác = min({ty(c.limitBl)} − {ty(r.u.u2)}, {ty(r.lim.cap)} − {ty(r.u.u1 + r.u.u2)}) = <b>{ty(r.lim.r2)}</b></li>
-                                </ul>
-                              </div>
-                              <div>
-                                <p className="font-bold text-[#1e3a5f] mb-1">Theo tài sản đảm bảo</p>
-                                {c.ratioLoan || blGroupRatio(c) ? (
-                                  <ul className="space-y-0.5">
-                                    <li>TSBĐ phân bổ cho {entityCode(c.entityId)} tại {bankCode(c.bankId)}: <b className="tabular-nums">{money(r.u.pledged)}</b></li>
-                                    <li>TSBĐ cần có (dư nợ × tỷ lệ): <b className="tabular-nums">{money(r.u.required)}</b></li>
-                                    <li>
-                                      Còn lại: <b className={`tabular-nums ${r.u.pledged - r.u.required < 0 ? 'text-rose-700' : ''}`}>{money(r.u.pledged - r.u.required)}</b> · tỷ lệ Vay {c.ratioLoan}% · BL khác (cao nhất) {blGroupRatio(c)}%
-                                    </li>
-                                    <li>
-                                      Được dùng thực tế: Vay <b>{ty(r.eff1)}</b> · BL khác <b>{ty(r.eff2)}</b>
-                                    </li>
-                                  </ul>
-                                ) : (
-                                  <p className="text-slate-500">Hợp đồng không yêu cầu tài sản đảm bảo (tỷ lệ 0%) — chỉ giới hạn theo hạn mức.</p>
-                                )}
-                              </div>
-                            </div>
-                            {c.note && <p className="mt-1.5 text-[11.5px] text-slate-500">Ghi chú: {c.note}</p>}
-                          </td>
-                        </tr>
-              );
-            }}
             empty="Chưa có hợp đồng hạn mức."
             footLabel={() => `Tổng theo bộ lọc (${cur.length} hợp đồng đang áp dụng; hạn mức không cộng HĐ đã hết hạn)`}
             footRowCls="bg-[#1e3a5f] text-white font-bold [&>td]:border-[#2c4d77]"
@@ -398,9 +330,15 @@ const CatalogTab: React.FC<{ flash: Flash }> = ({ flash }) => {
 // ==========================================================================
 // Trang
 // ==========================================================================
-type TabKey = 'line' | 'loan' | 'bl' | 'asset' | 'schedule' | 'catalog';
+type TabKey = 'line' | 'loan' | 'int' | 'bl' | 'asset' | 'schedule' | 'catalog';
 export const LoanPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('line');
+  // Mở tab từ nơi khác (vd nút "Xem lãi" trong chi tiết khế ước)
+  useEffect(() => {
+    const h = (e: Event) => setTab(((e as CustomEvent).detail?.tab as TabKey) || 'line');
+    window.addEventListener(LOAN_TAB_EVENT, h);
+    return () => window.removeEventListener(LOAN_TAB_EVENT, h);
+  }, []);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
@@ -438,6 +376,7 @@ export const LoanPage: React.FC = () => {
         tabs={[
           { key: 'line' as TabKey, label: 'Hạn mức tín dụng', icon: Wallet },
           { key: 'loan' as TabKey, label: 'Khế ước vay', icon: FileSignature },
+          { key: 'int' as TabKey, label: 'Lãi vay', icon: Percent },
           { key: 'bl' as TabKey, label: 'Bảo lãnh / LC', icon: ShieldCheck },
           { key: 'asset' as TabKey, label: 'Tài sản đảm bảo', icon: Gem },
           { key: 'schedule' as TabKey, label: 'Lịch đến hạn', icon: CalendarClock },
@@ -448,6 +387,7 @@ export const LoanPage: React.FC = () => {
       />
       {tab === 'line' && <LineTab flash={flash} />}
       {tab === 'loan' && <LoanTab flash={flash} />}
+      {tab === 'int' && <InterestTab flash={flash} />}
       {tab === 'bl' && <GuaranteeTab flash={flash} />}
       {tab === 'asset' && <AssetTab flash={flash} />}
       {tab === 'schedule' && <ScheduleTab />}

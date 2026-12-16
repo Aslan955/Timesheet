@@ -35,6 +35,8 @@ export interface GridCol<T> {
   footCls?: string;
   /** Luôn hiện, không có trong danh sách chọn cột. */
   fixed?: boolean;
+  /** Bảng có nhóm dòng (groupBy): ô này gộp dọc (rowSpan) cho cả nhóm. */
+  merge?: boolean;
   hiddenByDefault?: boolean;
 }
 
@@ -108,6 +110,16 @@ export function useGrid<T>(id: string, cols: GridCol<T>[], base: T[]) {
 }
 export type Grid<T> = ReturnType<typeof useGrid<T>>;
 
+/** Gom các dòng liền nhau có cùng khoá. */
+const groupsOf = <T,>(rows: T[], key: (r: T) => string): T[][] => {
+  const out: T[][] = [];
+  rows.forEach((r) => {
+    const last = out[out.length - 1];
+    if (last && key(last[0]) === key(r)) last.push(r);
+    else out.push([r]);
+  });
+  return out;
+};
 type RowProps = { className?: string; onClick?: () => void; testid?: string };
 const alignCls = (a?: string) => (a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left');
 
@@ -123,6 +135,7 @@ export function GridTable<T>({
   footRowCls,
   testid,
   initialSize,
+  groupBy,
 }: {
   grid: Grid<T>;
   /** Thay danh sách dòng đã lọc (vd tách phần ghim lên đầu). */
@@ -138,6 +151,8 @@ export function GridTable<T>({
   footRowCls?: string;
   testid?: string;
   initialSize?: number;
+  /** Gom các dòng liền nhau cùng khoá thành 1 nhóm: cột merge gộp dọc, phân trang theo nhóm. */
+  groupBy?: (r: T) => string;
 }) {
   const { visible, colF, ranges, setRange } = grid;
   const rows = rowsOverride ?? grid.rows;
@@ -181,14 +196,16 @@ export function GridTable<T>({
       i = j;
     }
   }
-  const renderRow = (r: T) => {
+  const renderRow = (r: T, g?: { first: boolean; size: number }) => {
     const p = rowProps?.(r) || {};
     const tr = (
       <tr key={rowKey(r)} className={`${erp.tr} ${p.className || ''}`} onClick={p.onClick} data-testid={p.testid}>
         {visible.map((c, i) => {
+          if (g && c.merge && !g.first) return null;
           const extra = c.tdProps?.(r) || {};
+          const span = g && c.merge && g.size > 1 ? { rowSpan: g.size } : {};
           return (
-            <td key={c.key} {...extra} className={`${erp.td} ${edge(i)} ${typeof c.td === 'function' ? c.td(r) : c.td || ''}`}>
+            <td key={c.key} {...extra} {...span} className={`${erp.td} ${edge(i)} ${span.rowSpan ? 'align-middle bg-white' : ''} ${typeof c.td === 'function' ? c.td(r) : c.td || ''}`}>
               {c.cell(r)}
             </td>
           );
@@ -234,8 +251,18 @@ export function GridTable<T>({
         )}
       </thead>
       <tbody>
-        {(pinned || []).map(renderRow)}
-        <PagedRows rows={rows} initialSize={initialSize} render={(r) => renderRow(r)} />
+        {(pinned || []).map((r) => renderRow(r))}
+        {groupBy ? (
+          <PagedRows
+            rows={groupsOf(rows, groupBy)}
+            initialSize={initialSize}
+            render={(gr) => (
+              <React.Fragment key={`g-${rowKey(gr[0])}`}>{gr.map((r, k) => renderRow(r, { first: k === 0, size: gr.length }))}</React.Fragment>
+            )}
+          />
+        ) : (
+          <PagedRows rows={rows} initialSize={initialSize} render={(r) => renderRow(r)} />
+        )}
         {!all.length && (
           <tr>
             <td colSpan={n} className={`${erp.td} border-x-0 text-center text-slate-400 py-6`}>
