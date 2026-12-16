@@ -349,12 +349,6 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const grid = useGrid('loan', cols, rows);
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Dư nợ vay hiện tại" value={ty(sumO(open))} badge={`${open.length} khế ước`} sub={`Giá trị giải ngân ${ty(open.reduce((s, l) => s + l.amount, 0))}`} onClick={() => setFState('open')} active={fState === 'open'} />
-        <KpiBox label={`Đến hạn trong 7 ngày`} value={ty(sumO(soon))} badge={`${soon.length} khế ước`} tone={soon.length ? 'bad' : 'good'} sub="Phải trả hết dư nợ khi đến hạn" onClick={() => setFState('Sắp đến hạn')} active={fState === 'Sắp đến hạn'} />
-        <KpiBox label="Quá hạn chưa trả hết" value={ty(sumO(over))} badge={`${over.length} khế ước`} tone={over.length ? 'bad' : 'good'} sub={over.length ? 'Cần tất toán ngay' : 'Không có khế ước quá hạn'} onClick={() => setFState('Quá hạn')} active={fState === 'Quá hạn'} />
-        <KpiBox label={`Đã tất toán năm ${today.slice(0, 4)}`} value={settledYear.length} tone="good" sub={`Tổng giải ngân ${ty(settledYear.reduce((s, l) => s + l.amount, 0))}`} onClick={() => setFState('Đã tất toán')} active={fState === 'Đã tất toán'} />
-      </div>
       <Panel
         title="Khế ước nhận nợ"
         icon={FileSignature}
@@ -556,20 +550,6 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const toggle = (id: string) => setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <KpiBox label="Bảo lãnh chưa tất toán" value={ty(sum(act))} badge={`${act.length} thư`} sub="Chiếm hạn mức đến khi tất toán" onClick={() => setFState('active')} active={fState === 'active'} />
-        <KpiBox label="LC (hạn mức Vay)" value={ty(sum(g1))} badge={`${g1.length}`} sub="Dùng hạn mức Vay, BLTT, LC" />
-        <KpiBox label="Bảo lãnh khác" value={ty(sum(g2))} badge={`${g2.length}`} sub="Dự thầu, tạm ứng, thực hiện HĐ, bảo hành, khác" />
-        <KpiBox label="Sắp hết hạn (≤ 30 ngày)" value={soon.length} tone={soon.length ? 'bad' : 'good'} sub={soon.length ? `${ty(sum(soon))} — bấm để lọc` : 'Không có'} onClick={() => setFState('Sắp hết hạn')} active={fState === 'Sắp hết hạn'} />
-        <KpiBox
-          label="Đến hạn – chờ tất toán"
-          value={due.length}
-          tone={due.length ? 'bad' : 'good'}
-          sub={due.length ? `${ty(sum(due))} — bấm để lọc và tất toán` : 'Không có'}
-          onClick={() => setFState('Đến hạn – chờ tất toán')}
-          active={fState === 'Đến hạn – chờ tất toán'}
-        />
-      </div>
       <Panel
         title="Danh sách bảo lãnh"
         icon={ShieldCheck}
@@ -764,12 +744,6 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   }, [st]);
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Tổng giá trị định giá" value={ty(pledged.reduce((s, a) => s + a.value, 0))} badge={`${pledged.length} tài sản`} sub="Tài sản đang thế chấp" />
-        <KpiBox label="Tổng giá trị TSBĐ" value={ty(pledged.reduce((s, a) => s + assetCredit(a), 0))} sub="= định giá × tỷ lệ nhận thế chấp" />
-        <KpiBox label="Tài sản đến hạn ≤ 30 ngày" value={maturing.length} tone={maturing.length ? 'bad' : 'good'} sub={maturing.length ? 'Cần tái tục hoặc thay tài sản' : 'Không có'} />
-        <KpiBox label="Tài sản dự kiến đưa vào" value={live.filter((a) => a.status === 'Dự kiến').length} sub="Chưa tính vào hạn mức" onClick={() => setFState(fState === 'Dự kiến' ? '' : 'Dự kiến')} active={fState === 'Dự kiến'} />
-      </div>
       <Panel
         title="Tài sản đảm bảo"
         icon={Gem}
@@ -971,12 +945,6 @@ export const ScheduleTab: React.FC = () => {
   const kinds = Object.keys(EV_CLS) as EvKind[];
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Quá hạn chưa xử lý" value={overdue.length} tone={overdue.length ? 'bad' : 'good'} sub={overdue.length ? ty(overdue.reduce((s, e) => s + (e.amount || 0), 0)) : "Khế ước, lãi chưa trả, bảo lãnh chưa tất toán"} />
-        <KpiBox label="Khế ước đến hạn 7 ngày tới" value={events.filter((e) => e.kind === 'Khế ước đến hạn' && e.date >= today && daysBetween(today, e.date) <= 7).length} sub={ty(events.filter((e) => e.kind === 'Khế ước đến hạn' && e.date >= today && daysBetween(today, e.date) <= 7).reduce((s, e) => s + (e.amount || 0), 0))} tone="bad" />
-        <KpiBox label="Khế ước đến hạn trong tháng" value={events.filter((e) => e.kind === 'Khế ước đến hạn' && e.date >= today && e.date.startsWith(today.slice(0, 7))).length} sub={ty(events.filter((e) => e.kind === 'Khế ước đến hạn' && e.date >= today && e.date.startsWith(today.slice(0, 7))).reduce((s, e) => s + (e.amount || 0), 0))} />
-        <KpiBox label="Hạn mức hết hạn ≤ 60 ngày" value={events.filter((e) => e.kind === 'Hạn mức hết hạn' && e.date >= today && daysBetween(today, e.date) <= 60).length} sub="Chuẩn bị hồ sơ cấp lại" />
-      </div>
       <Panel title="Lịch đến hạn" icon={CalendarClock} noPad footer="Gồm: khế ước đến hạn (trả hết dư nợ), trả lãi theo từng khế ước (kỳ 25 → 25 hoặc ngày tất toán; lãi kỳ chưa kết thúc là dự kiến; kỳ đã qua chưa ghi trả lãi hiện đỏ ở đầu bảng), bảo lãnh đến hạn (chờ tất toán ở tab Bảo lãnh / LC; quá hạn chưa tất toán hiện đỏ ở đầu bảng), hợp đồng hạn mức hết hạn, tài sản thế chấp đến hạn (sổ tiết kiệm đáo hạn…). Dashboard làm sau khi bảng chuẩn hoá. ĐVT: VNĐ.">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Segmented

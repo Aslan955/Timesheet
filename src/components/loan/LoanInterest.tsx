@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { CalendarRange, Percent, Plus, Receipt, Search, Trash2, Undo2, X } from 'lucide-react';
-import { Btn, KpiBox, Panel, Tag, erp } from '../erp/Erp';
+import { Btn, Panel, Tag, erp } from '../erp/Erp';
 import {
   InterestPeriod,
   InterestState,
@@ -529,12 +529,6 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const picked = payable.filter((r) => sel.includes(rowKey(r)));
   const allOn = payable.length > 0 && picked.length === payable.length;
   const toggle = (k: string) => setSel((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-  // Ô tổng hợp (toàn bộ khế ước, không theo bộ lọc)
-  const due = all.filter((r) => r.p.state === 'Đến hạn trả');
-  const cur = all.filter((r) => r.p.state === 'Kỳ hiện tại');
-  const yr = today.slice(0, 4);
-  const paidYear = all.filter((r) => r.p.paid && r.p.paid.date.startsWith(yr));
-  const s = (rs: IRow[]) => rs.reduce((t, r) => t + r.p.interest, 0);
   const changes = live
     .filter((l) => (!fBank || l.bankId === fBank) && (!fEnt || l.entityId === fEnt) && (!fLoan || l.id === fLoan))
     .flatMap((l) => (l.rateChanges || []).map((c, i) => ({ l, c, prev: i === 0 ? l.rate : (l.rateChanges || [])[i - 1].rate })))
@@ -546,12 +540,6 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   };
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="ln-int-kpis">
-        <KpiBox label="Lãi đến hạn chưa trả" value={money(s(due))} badge={`${due.length} kỳ`} tone={due.length ? 'bad' : 'good'} sub={due.length ? 'Bấm để lọc và trả lãi' : 'Không có'} onClick={() => setFState('Đến hạn trả')} active={fState === 'Đến hạn trả'} />
-        <KpiBox label="Lãi kỳ này" value={money(s(cur))} badge={`${cur.length} kỳ`} sub={`Trả ngày ${dmy(cur.map((r) => r.p.to).sort()[0] || '')} · dự kiến theo dư nợ hiện tại`} onClick={() => setFState('Kỳ hiện tại')} active={fState === 'Kỳ hiện tại'} />
-        <KpiBox label="Lãi tạm tính đến hôm nay" value={money(cur.reduce((t, r) => t + r.p.accrued, 0))} sub="Của các kỳ đang chạy" />
-        <KpiBox label={`Đã trả lãi năm ${yr}`} value={money(paidYear.reduce((t, r) => t + (r.p.paid?.amount || 0), 0))} badge={`${paidYear.length} kỳ`} tone="good" sub="Theo ngày trả" onClick={() => setFState('Đã trả')} active={fState === 'Đã trả'} />
-      </div>
       <Panel
         title="Lịch trả lãi theo kỳ"
         icon={Receipt}

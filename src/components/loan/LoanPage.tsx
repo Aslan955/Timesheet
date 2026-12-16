@@ -42,29 +42,6 @@ export const LINE_CLS: Record<LineState, string> = {
   'Chưa hiệu lực': 'bg-slate-100 text-slate-600 border-slate-300',
   'Thiếu ngày hiệu lực': 'bg-orange-50 text-orange-700 border-orange-300',
 };
-/** Ô số liệu 2 dòng (Vay, BLTT, LC · Bảo lãnh khác) theo mẫu. */
-const TwoLineBox: React.FC<{ title: string; a: number; b: number; tone: 'green' | 'purple'; title2?: string }> = ({ title, a, b, tone, title2 }) => (
-  <div className={`bg-white border border-slate-300 border-t-[3px] ${tone === 'green' ? 'border-t-emerald-600' : 'border-t-violet-600'} rounded-[6px] px-3 py-2 min-w-0`} title={title2}>
-    <p className="text-[11.5px] font-semibold text-slate-600">{title}</p>
-    <div className="mt-1.5 space-y-1 text-[12px]">
-      <div className="flex justify-between gap-2">
-        <span className="text-slate-500">Vay, BLTT, LC</span>
-        <b className="tabular-nums text-[13px]">{ty(a)}</b>
-      </div>
-      <div className="flex justify-between gap-2">
-        <span className="text-slate-500">Bảo lãnh khác</span>
-        <b className="tabular-nums text-[13px]">{ty(b)}</b>
-      </div>
-    </div>
-  </div>
-);
-const BigBox: React.FC<{ title: string; value: number; sub: string; tone?: string }> = ({ title, value, sub, tone = 'border-t-[#1f5fa8]' }) => (
-  <div className={`bg-white border border-slate-300 border-t-[3px] ${tone} rounded-[6px] px-3 py-2 min-w-0`}>
-    <p className="text-[11.5px] font-semibold text-slate-600">{title}</p>
-    <p className="text-[24px] max-md:text-[19px] font-bold text-slate-900 tabular-nums leading-tight mt-1">{ty(value)}</p>
-    <p className="text-[11px] text-slate-500 tabular-nums">{sub}</p>
-  </div>
-);
 
 // ==========================================================================
 // Tab Hạn mức tín dụng
@@ -204,12 +181,6 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const sum = (f: (r: LineRow) => number) => cur.reduce((s, r) => s + f(r), 0);
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="ln-kpis">
-        <BigBox title="Hạn mức Vay, BLTT, LC" value={live.reduce((s, r) => s + r.c.limitLoan, 0)} sub={`Đã dùng ${ty(sum((r) => r.u.u1))} · không tính HĐ đã hết hạn`} />
-        <BigBox title="Hạn mức bảo lãnh khác" value={live.reduce((s, r) => s + r.c.limitBl, 0)} sub={`Đã dùng ${ty(sum((r) => r.u.u2))}`} />
-        <TwoLineBox title="Hạn mức còn lại theo hạn mức tổng" a={sum((r) => r.lim.r1)} b={sum((r) => r.lim.r2)} tone="green" title2="Trần chung = hạn mức lớn hơn; nhóm hạn mức nhỏ còn = trần − đã dùng cả 2 nhóm; nhóm hạn mức lớn được thêm phần chênh 2 hạn mức" />
-        <TwoLineBox title="Hạn mức còn lại theo tài sản bảo đảm" a={sum((r) => r.eff1)} b={sum((r) => r.eff2)} tone="purple" title2="Số được dùng thực tế = nhỏ hơn của (còn theo hạn mức, còn theo TSBĐ); hợp đồng không yêu cầu TSBĐ tính theo hạn mức" />
-      </div>
       <Panel
         title="Hợp đồng cấp tín dụng"
         icon={FileSignature}
