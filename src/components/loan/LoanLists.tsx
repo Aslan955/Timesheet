@@ -753,7 +753,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm tài sản
           </Btn>
         }
-        footer="Giá trị TSBĐ = Giá trị định giá × Tỷ lệ nhận thế chấp. 1 tài sản có thể bảo đảm cho nhiều đơn vị vay tại ngân hàng nhận thế chấp (phân bổ theo % hoặc theo giá trị). Chỉ tài sản Đang thế chấp được tính vào hạn mức. ĐVT: VNĐ."
+        footer="Giá trị TSBĐ = Giá trị định giá × Tỷ lệ nhận thế chấp. 1 tài sản có thể bảo đảm cho nhiều đơn vị vay tại ngân hàng nhận thế chấp (phân bổ theo % hoặc theo giá trị). Tài sản Đang thế chấp và Dự kiến được cộng vào Hạn mức còn được vay theo TSBĐ phần Vay, BLTT, LC; phần BL khác chỉ tính tài sản Đang thế chấp. Đã giải chấp không tính. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả" options={o.banks} />

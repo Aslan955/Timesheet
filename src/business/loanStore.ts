@@ -385,6 +385,8 @@ export interface Usage {
   required: number;
   /** Giá trị TSBĐ được phân bổ cho đơn vị tại ngân hàng (tài sản Đang thế chấp). */
   pledged: number;
+  /** Giá trị TSBĐ của tài sản Dự kiến phân bổ cho đơn vị — chỉ cộng vào "còn được vay theo TSBĐ" nhóm Vay, BLTT, LC (anh Nam chốt 17/12/2026). */
+  planned: number;
 }
 export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: { exceptLoan?: string; exceptGuarantee?: string } = {}, today = todayIso()): Usage => {
   const c = lineFor(st.lines, bankId, entityId);
@@ -406,10 +408,11 @@ export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: {
       // Tỷ lệ TSBĐ cố định tại lúc phát hành
       required += (g.amount * (g.ratio ?? ratioOf(c, g.kind))) / 100;
     });
-  const pledged = st.assets
-    .filter((a) => !a.deletedAt && a.status === 'Đang thế chấp' && a.bankId === bankId)
-    .reduce((s, a) => s + a.allocations.filter((x) => x.entityId === entityId).reduce((t, x) => t + allocAmount(a, x), 0), 0);
-  return { u1: r2(u1), u2: r2(u2), required: r2(required), pledged: r2(pledged) };
+  const allocOf = (status: AssetStatus) =>
+    st.assets
+      .filter((a) => !a.deletedAt && a.status === status && a.bankId === bankId)
+      .reduce((s, a) => s + a.allocations.filter((x) => x.entityId === entityId).reduce((t, x) => t + allocAmount(a, x), 0), 0);
+  return { u1: r2(u1), u2: r2(u2), required: r2(required), pledged: r2(allocOf('Đang thế chấp')), planned: r2(allocOf('Dự kiến')) };
 };
 
 /**
@@ -448,7 +451,9 @@ export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | '
 export const remainByCollateral = (c: CreditLine | undefined, u: Usage, kind: GuaranteeKind | 'V'): number | null => {
   const ratio = ratioOf(c, kind);
   if (!ratio) return null;
-  return Math.max(0, r2(((u.pledged - u.required) * 100) / ratio));
+  // Nhóm Vay, BLTT, LC: tính cả tài sản Dự kiến; nhóm BL khác chỉ tính tài sản Đang thế chấp (anh Nam chốt 17/12/2026)
+  const g1 = kind === 'V' || kindInfo(kind).group === 1;
+  return Math.max(0, r2(((u.pledged + (g1 ? u.planned : 0) - u.required) * 100) / ratio));
 };
 /** Tỷ lệ TSBĐ đại diện của nhóm bảo lãnh khác (cao nhất ⇒ số còn được dùng thận trọng nhất). */
 export const blGroupRatio = (c: CreditLine | undefined) => (c ? Math.max(c.ratioBltu || 0, c.ratioBldt || 0, c.ratioBlthhd || 0, c.ratioBlbh || 0, c.ratioBlOther || 0) : 0);

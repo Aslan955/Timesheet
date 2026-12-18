@@ -808,13 +808,23 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
           </select>
         </Field>
         <Field label="Ngày định giá">
-          <input type="date" value={d.valuationDate} onChange={(ev) => set('valuationDate', ev.target.value)} className={INP} />
+          <input
+            type="date"
+            value={d.valuationDate}
+            // Ngày nhận tự lấy theo ngày định giá khi đang trống hoặc chưa sửa tay (vẫn sửa được) — anh Nam chốt 17/12/2026
+            onChange={(ev) => {
+              const v = ev.target.value;
+              setD((p) => ({ ...p, valuationDate: v, receivedDate: !p.receivedDate || p.receivedDate === p.valuationDate ? v : p.receivedDate }));
+            }}
+            className={INP}
+            data-testid="ln-asset-valdate"
+          />
         </Field>
         <Field label="File đính kèm">
           <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact />
         </Field>
-        <Field label="Ngày nhận">
-          <input type="date" value={d.receivedDate} onChange={(ev) => set('receivedDate', ev.target.value)} className={INP} />
+        <Field label="Ngày nhận" hint="Tự lấy theo Ngày định giá, sửa được">
+          <input type="date" value={d.receivedDate} onChange={(ev) => set('receivedDate', ev.target.value)} className={INP} data-testid="ln-asset-recdate" />
         </Field>
         <Field label="Lãi suất (%/năm)" hint={d.type === 'Sổ tiết kiệm' ? 'Lãi suất sổ tiết kiệm' : undefined}>
           <input inputMode="decimal" defaultValue={d.rate || ''} onChange={(ev) => set('rate', parseNum(ev.target.value))} className={`${INP} text-right`} />
@@ -825,7 +835,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
         <Field label="Mục đích" className="sm:col-span-3">
           <input value={d.purpose} onChange={(ev) => set('purpose', ev.target.value)} className={INP} />
         </Field>
-        <Field label="Trạng thái" hint="Chỉ tài sản Đang thế chấp được tính vào hạn mức">
+        <Field label="Trạng thái" hint="Đang thế chấp và Dự kiến được tính vào Hạn mức còn được vay theo TSBĐ (Vay, BLTT, LC); BL khác chỉ tính Đang thế chấp">
           <select value={d.status} onChange={(ev) => set('status', ev.target.value as AssetDraft['status'])} className={INP} data-testid="ln-asset-status">
             {ASSET_STATUSES.map((t) => (
               <option key={t}>{t}</option>
