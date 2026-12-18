@@ -1,6 +1,6 @@
 # Phần đã ẩn / không có trên giao diện — đọc trước khi viết tài liệu
 
-Cập nhật 14/12/2026. Mục đích: AI / người viết tài liệu (SRS, HDSD, mô tả màn hình) **không mô tả nhầm** các màn, khối, trường, logic
+Cập nhật 16/12/2026. Mục đích: AI / người viết tài liệu (SRS, HDSD, mô tả màn hình) **không mô tả nhầm** các màn, khối, trường, logic
 đang có trong code nhưng **người dùng không thấy trên giao diện**, hoặc chỉ là công cụ thử của prototype.
 
 ## 0. Quy ước đánh dấu trong code
@@ -50,6 +50,8 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | MarCom (Sinh nhật / Email tự động) | Kênh đăng bài Microsoft Teams (bật đăng, giờ đăng, khoá ảnh) — `TEAMS_POST_ENABLED = false` | `src/marcom/marcomData.ts`, `src/components/marcom/MarcomEmailPage.tsx` |
 | Overtime | Tab "OT vào lương" và "Quy tắc tính" — CHỈ-PROTOTYPE (minh hoạ logic, không có trên màn thật) | `src/components/OvertimePage.tsx` |
 | Khế ước vay | Nút "Nạp lại dữ liệu mẫu" — CHỈ-PROTOTYPE | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
+| Công nợ phải thu › Phân quyền | Khung "Email thông báo đã gửi trong phiên" (hộp thư giả lập email Đã điều chỉnh lịch TT / Phát sinh khoản thu) — CHỈ-PROTOTYPE; hệ thống thật chỉ gửi email, không có danh sách trên màn (16/12/2026, CR-20261216-002) | `src/components/ReceivablePermissionPage.tsx`, `src/business/ReceivableContext.tsx` (`outbox`) |
+| Tuyển dụng › Dashboard team TA | Khối "Phân quyền — Dashboard team TA" (ma trận quyền View / Export / EditRp) — CHỈ-PROTOTYPE; hệ thống thật cấp quyền ở Quản trị › Vai trò (16/12/2026) | `src/components/recruitment/RcTaDashboardPage.tsx` |
 
 ## 4. Logic còn trong code nhưng không có trên giao diện / không còn dùng
 
@@ -57,6 +59,8 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 - `BizReportPage` prop `onNavigate` — không còn dùng.
 - `CandidatePage` `pageSize` / `currentPage` / `paged` — không dùng để hiển thị (bảng ứng viên phân trang bằng DataTable).
 - `ResourcesTab` — kỳ phân bổ không có ô nhập, luôn lấy thời gian dự án.
+- Dashboard team TA `TaFilter.statuses` — trạng thái yêu cầu cố định "Đang tuyển", không có ô lọc (D-1, D-2); chỉ hiện ở dòng meta. `src/recruitment/rc/taDash.ts`
+- Dashboard team TA `JobShare.share` — hệ số chia SL theo số TA PIC, luôn = 1 vì mỗi job 1 TA PIC (D-5). `src/recruitment/rc/taDash.ts`
 
 ## 5. Trường dữ liệu không hiện trên giao diện
 
@@ -109,6 +113,8 @@ Quét tự động 14/12/2026 (trường khai báo trong kiểu dữ liệu như
 - `src/projects/projectData.ts`
   - chỉ dùng trong logic (bizLink.ts, projectData.ts): QProject.bizStatus
   - chỉ dùng trong logic (projectData.ts): QProject.legacyPoints
+- `src/recruitment/rc/taDash.ts`
+  - không nơi nào đọc (chỉ khai báo / được ghi vào): TaJob.endDate (16/12/2026)
 
 ## 6. Khi sửa code
 

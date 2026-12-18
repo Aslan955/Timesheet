@@ -95,12 +95,12 @@ export const Field: React.FC<{ label: string; required?: boolean; error?: string
 );
 const INP = `${erp.inputFull} h-9`;
 const badCls = (bad?: boolean) => (bad ? '!border-rose-400 bg-rose-50/40' : '');
-const parseNum = (t: string) => {
+export const parseNum = (t: string) => {
   const v = Number(t.replace(/,/g, '').replace(/[^\d.]/g, ''));
   return Number.isFinite(v) ? r2(v) : 0;
 };
 /** Định dạng chuỗi đang gõ: thêm dấu phẩy hàng nghìn ngay khi nhập, giữ tối đa 2 chữ số thập phân (vd "6999999" ⇒ "6,999,999"). */
-const liveFormat = (raw: string) => {
+export const liveFormat = (raw: string) => {
   const t = raw.replace(/[^\d.]/g, '');
   const dot = t.indexOf('.');
   const intPart = (dot < 0 ? t : t.slice(0, dot)).replace(/^0+(?=\d)/, '');

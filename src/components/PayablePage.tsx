@@ -10,16 +10,17 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
+import { BarChart3, AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Copy, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { CurrencyDef, currencyError, useReceivables } from '../business/ReceivableContext';
 import {
-  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByCode, empCodeOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, nextCode, paidFxOf, paidVndOf,
+  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByName, empByUser, empUserOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, paidFxOf, paidVndOf,
   payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
 } from '../business/payableStore';
-import { PROC_PEOPLE, personLabel } from './process/processStore';
+import { personLabel } from './process/processStore';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
-import { Btn, ErpPage, ErpTitleBar, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
+import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
+import { PayableDashboard } from './PayableCharts';
 
 import { PagedRows } from './erp/Paging';
 import { MobileCardList, MobileFilters, TotalLine, useIsMobile } from './erp/Mobile';
@@ -780,12 +781,16 @@ const ALL_COLS = COL_GROUPS.flatMap((g) => g.cols.map(([k]) => k));
 /** Phễu lọc gắn với cột — ẩn cột thì bỏ luôn lọc của cột đó. */
 const COL_FILTER: Partial<Record<ColKey, string>> = { due: 'due', requester: 'requester', payee: 'payee', division: 'division', code: 'code', currency: 'currency', company: 'company', nextPlan: 'nextPlan', method: 'method', source: 'source', state: 'state' };
 const COLS_KEY = 'imis.payable.hiddenCols';
+// Chưa có lựa chọn đã lưu ⇒ mặc định "Gọn" (D-17); "Hiện tất cả" lưu [] nên vẫn hiện đủ
+const COMPACT_COLS: ColKey[] = ['docDate', 'pname', 'rate', 'source'];
 const loadHidden = (): ColKey[] => {
   try {
-    const v = JSON.parse(localStorage.getItem(COLS_KEY) || '[]');
-    return Array.isArray(v) ? v.filter((x): x is ColKey => ALL_COLS.includes(x)) : [];
+    const raw = localStorage.getItem(COLS_KEY);
+    if (raw === null) return COMPACT_COLS;
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is ColKey => ALL_COLS.includes(x)) : COMPACT_COLS;
   } catch {
-    return [];
+    return COMPACT_COLS;
   }
 };
 const saveHidden = (h: ColKey[]) => {
@@ -818,7 +823,7 @@ const ColumnMenu: React.FC<{ hidden: ColKey[]; onChange: (h: ColKey[]) => void }
               <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => onChange([])} data-testid="ap-cols-all">
                 Hiện tất cả
               </button>
-              <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => onChange(['docDate', 'pname', 'rate', 'source'])} title="Ẩn bớt các cột ít dùng: Ngày hoàn thiện hồ sơ, Tên dự án, Tỷ giá, Nguồn" data-testid="ap-cols-compact">
+              <button type="button" className="text-[#1f5fa8] hover:underline" onClick={() => onChange(COMPACT_COLS)} title="Ẩn bớt các cột ít dùng: Ngày hoàn thiện hồ sơ, Tên dự án, Tỷ giá, Nguồn" data-testid="ap-cols-compact">
                 Gọn
               </button>
             </span>
@@ -852,15 +857,37 @@ const ColumnMenu: React.FC<{ hidden: ColKey[]; onChange: (h: ColKey[]) => void }
 // ==========================================================================
 // Màn 1 — Tổng hợp
 // ==========================================================================
-const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; flash: Flash }> = ({ onCreate, onOpen, flash }) => {
-  const { items } = usePayables();
+const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onCopy: (id: string) => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, flash }) => {
+  const { items: allItems } = usePayables();
+  // Lọc Khối áp cho mọi thứ trên màn: KPI, số kèm lọc nhanh, lưới, dòng TỔNG, Xuất Excel
+  const [block, setBlock] = useState('');
+  // 2 tab: Thông số chính / Dashboard — nhớ tab đã chọn trên trình duyệt này
+  const [tab, setTabState] = useState<'main' | 'dash'>(() => {
+    try {
+      return localStorage.getItem('imis.payable.tab') === 'dash' ? 'dash' : 'main';
+    } catch {
+      return 'main';
+    }
+  });
+  const setTab = (t: 'main' | 'dash') => {
+    setTabState(t);
+    try {
+      localStorage.setItem('imis.payable.tab', t);
+    } catch {
+      /* trình duyệt chặn lưu ⇒ bỏ qua */
+    }
+  };
+  /** Lọc chuyển từ tab Dashboard (kích đúp vào thanh): chỉ hiện đúng các khoản của thanh đã chọn. */
+  const [chartPick, setChartPick] = useState<{ label: string; ids: Set<string> } | null>(null);
+  const blocks = useMemo(() => [...new Set([...DIVISIONS, ...allItems.map((p) => p.division)].filter(Boolean))], [allItems]);
+  const items = useMemo(() => (block ? allItems.filter((p) => p.division === block) : allItems), [allItems, block]);
   const user = useApUser();
   const role = roleOf(user);
   const mobile = useIsMobile();
   const [q, setQ] = useState('');
   const [hidden, setHiddenState] = useState<ColKey[]>(loadHidden);
   const v = (k: ColKey) => !hidden.includes(k);
-  const [quick, setQuick] = useState<'' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planToday' | 'plan3' | 'planned' | 'planThisWeek' | 'planThisMonth'>('');
+  const [quick, setQuick] = useState<'' | 'owing' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planToday' | 'plan3' | 'planned' | 'planThisWeek' | 'planThisMonth'>('');
   const [dlg, setDlg] = useState<{ k: 'pay'; id: string; planId?: string } | { k: 'plan'; id: string } | { k: 'date'; id: string; pid: string } | { k: 'import' } | null>(null);
   const today = todayIso();
   const needle = q.trim().toLowerCase();
@@ -887,11 +914,12 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const base = useMemo(
     () =>
       items
+        .filter((p) => !chartPick || chartPick.ids.has(p.id))
         .filter((p) => !needle || [p.reqCode, p.requester, p.payee, p.bankAccount, p.bankName, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.company, p.note].some((v) => (v || '').toLowerCase().includes(needle)))
-        .filter((p) => (quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planToday' ? isPlanToday(p) : quick === 'plan3' ? isPlan3(p) : quick === 'planThisWeek' ? isPlanThisWeek(p) : quick === 'planThisMonth' ? isPlanThisMonth(p) : quick === 'planned' ? isPlanWeek(p) : true))
+        .filter((p) => (quick === 'owing' ? remFxOf(p) > 0 : quick === 'overdue' ? isOverdue(p) : quick === 'today' ? isToday(p) : quick === 'week' ? isWeek(p) : quick === 'unpaid' ? !p.payments.length : quick === 'noplan' ? isNoPlan(p) : quick === 'planToday' ? isPlanToday(p) : quick === 'plan3' ? isPlan3(p) : quick === 'planThisWeek' ? isPlanThisWeek(p) : quick === 'planThisMonth' ? isPlanThisMonth(p) : quick === 'planned' ? isPlanWeek(p) : true))
         .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || b.requestDate.localeCompare(a.requestDate)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, needle, quick],
+    [items, needle, quick, chartPick],
   );
   const getters = useMemo(
     () => ({
@@ -925,9 +953,14 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const rows = colF.rows;
   const sum = (f: (p: Payable) => number) => rows.reduce((s, p) => s + f(p), 0);
   const tot = { vnd: sum(vndOf), paid: sum(paidVndOf), rem: sum(remVndOf) };
+  const owing = items.filter((p) => remFxOf(p) > 0);
   const overdue = items.filter(isOverdue);
   const week = items.filter(isWeek);
   const dueToday = items.filter(isToday);
+  // KPI hôm nay (theo toàn bộ khoản): đến hạn = Σ còn phải TT của khoản có Hạn TT hôm nay; kế hoạch = Σ còn phải chi (VNĐ) của lần chờ chi có ngày dự kiến hôm nay
+  const dueTodayVnd = dueToday.reduce((s, p) => s + remVndOf(p), 0);
+  const planToday = items.filter(isPlanToday);
+  const planTodayVnd = planToday.reduce((s, p) => s + openPlansOf(p).filter((pl) => pl.date === today).reduce((a, pl) => a + Math.round(planRemOf(p, pl) * p.rate), 0), 0);
   const unpaid = items.filter((p) => !p.payments.length);
   const cur = dlg?.k === 'pay' ? items.find((p) => p.id === dlg.id) : undefined;
   const curPl = dlg?.k === 'plan' ? items.find((p) => p.id === dlg.id) : undefined;
@@ -945,7 +978,13 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       const last = lastPayDate(p);
       return [p.reqCode, ...split(p.requestDate), ...split(p.docDate), ...split(p.dueDate), p.requester, p.payee, p.division, p.projectCode, p.projectName, p.content, p.invoiceNo, p.currency, p.amountFx, p.rate, vndOf(p), paidFxOf(p), remVndOf(p), p.company, ...split(last), [...new Set(p.payments.map((x) => x.method))].join(', '), p.note];
     });
-    const ws = XLSX.utils.aoa_to_sheet([h1, h2, ...body]);
+    const oneCur = new Set(rows.map((p) => p.currency)).size === 1;
+    const totalRow: (string | number)[] = Array(29).fill('');
+    totalRow[0] = 'TỔNG';
+    totalRow[20] = rows.reduce((a, p) => a + vndOf(p), 0);
+    if (oneCur) totalRow[21] = rows.reduce((a, p) => a + paidFxOf(p), 0);
+    totalRow[22] = rows.reduce((a, p) => a + remVndOf(p), 0);
+    const ws = XLSX.utils.aoa_to_sheet([h1, h2, ...body, ...(rows.length ? [totalRow] : [])]);
     ws['!merges'] = [
       { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
       { s: { r: 0, c: 4 }, e: { r: 0, c: 6 } },
@@ -1007,25 +1046,56 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           </>
         }
       />
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <KpiBox label="Tổng khoản chi (quy đổi VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
-        <KpiBox label="Đã thanh toán" value={fmt(tot.paid)} valueText={fmt(tot.paid)} tone="good" badge={tot.vnd ? `${((tot.paid / tot.vnd) * 100).toFixed(1)}%` : undefined} sub="Σ các đợt đã chi (theo tỷ giá từng đợt)" />
-        <KpiBox label="Còn phải thanh toán" value={fmt(tot.rem)} valueText={fmt(tot.rem)} tone={tot.rem ? 'bad' : 'good'} sub="= (Số tiền nguyên tệ − Đã TT) × Tỷ giá" />
+      <FolderTabs
+        tabs={[
+          { key: 'main' as const, label: 'Thông số chính', icon: Wallet },
+          { key: 'dash' as const, label: 'Dashboard', icon: BarChart3 },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      {tab === 'dash' && (
+        <PayableDashboard
+          items={allItems}
+          onPick={(label, ids, div) => {
+            // Đưa các khoản của cột / miếng đã chọn sang tab Thông số chính, đặt Khối theo biểu đồ, bỏ các lọc khác
+            setBlock(div || '');
+            setQuick('');
+            setQ('');
+            setChartPick({ label, ids: new Set(ids) });
+            setTab('main');
+          }}
+        />
+      )}
+      <div className={`space-y-2 sm:space-y-3 ${tab === 'dash' ? 'hidden' : ''}`}>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <KpiBox label="Tổng các khoản chi (VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
         <KpiBox
-          label="Quá hạn chưa trả đủ"
-          value={<span className={overdue.length ? 'text-rose-700' : ''}>{overdue.length}</span>}
-          tone={overdue.length ? 'bad' : 'good'}
-          sub={overdue.length ? `Còn ${fmt(overdue.reduce((s, p) => s + remVndOf(p), 0))} VNĐ — bấm để lọc` : 'Không có khoản quá hạn'}
-          onClick={() => setQuick((v) => (v === 'overdue' ? '' : 'overdue'))}
-          active={quick === 'overdue'}
+          label="Công nợ còn phải trả"
+          value={fmt(tot.rem)}
+          valueText={fmt(tot.rem)}
+          tone={tot.rem ? 'bad' : 'good'}
+          sub="Σ Còn phải thanh toán = (Số tiền nguyên tệ − Đã TT) × Tỷ giá — bấm để lọc"
+          onClick={() => setQuick((v) => (v === 'owing' ? '' : 'owing'))}
+          active={quick === 'owing'}
         />
         <KpiBox
-          label="Đến hạn trong 7 ngày"
-          value={<span className={week.length ? 'text-amber-700' : ''}>{week.length}</span>}
-          tone={week.length ? 'bad' : 'good'}
-          sub={week.length ? `Cần bố trí ${fmt(week.reduce((s, p) => s + remVndOf(p), 0))} VNĐ — bấm để lọc` : 'Không có khoản sắp đến hạn'}
-          onClick={() => setQuick((v) => (v === 'week' ? '' : 'week'))}
-          active={quick === 'week'}
+          label="Công nợ phải trả đến hạn hôm nay"
+          value={fmt(dueTodayVnd)}
+          valueText={fmt(dueTodayVnd)}
+          tone={dueToday.length ? 'bad' : 'good'}
+          sub={dueToday.length ? `${dueToday.length} khoản có Hạn thanh toán hôm nay — bấm để lọc` : 'Không có khoản đến hạn hôm nay'}
+          onClick={() => setQuick((v) => (v === 'today' ? '' : 'today'))}
+          active={quick === 'today'}
+        />
+        <KpiBox
+          label="Công nợ phải trả có kế hoạch thanh toán hôm nay"
+          value={fmt(planTodayVnd)}
+          valueText={fmt(planTodayVnd)}
+          tone={planToday.length ? 'bad' : 'good'}
+          sub={planToday.length ? `${planToday.length} khoản có kế hoạch chi hôm nay — bấm để lọc` : 'Không có kế hoạch chi hôm nay'}
+          onClick={() => setQuick((v) => (v === 'planToday' ? '' : 'planToday'))}
+          active={quick === 'planToday'}
         />
       </div>
 
@@ -1055,6 +1125,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   [
                     'Theo hạn thanh toán',
                     [
+                      ['owing', `Còn phải thanh toán (${owing.length})`],
                       ['overdue', `Quá hạn chưa trả đủ (${overdue.length})`],
                       ['today', `Đến hạn hôm nay (${dueToday.length})`],
                       ['week', `Đến hạn trong 7 ngày (${week.length})`],
@@ -1088,6 +1159,31 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             <button type="button" className="text-[12px] text-[#1f5fa8] hover:underline" onClick={() => setQuick('')} data-testid="ap-quick-clear">
               Bỏ lọc
             </button>
+          )}
+          <label className="flex items-center gap-1.5 text-slate-600 max-md:w-full">
+            Khối
+            <select
+              value={block}
+              onChange={(e) => setBlock(e.target.value)}
+              className={`${erp.input} h-7 max-md:h-9 w-40 max-md:flex-1 min-w-0 ${block ? '!border-[#1f5fa8] bg-[#eef4fb] font-semibold text-[#1e3a5f]' : ''}`}
+              data-testid="ap-block"
+            >
+              <option value="">— Tất cả khối —</option>
+              {blocks.map((b) => (
+                <option key={b} value={b}>
+                  {b} ({allItems.filter((p) => p.division === b).length})
+                </option>
+              ))}
+            </select>
+          </label>
+          {chartPick && (
+            <span className="inline-flex items-center gap-1 rounded-[3px] border border-amber-300 bg-amber-50 px-2 h-7 text-[12px] text-amber-800 max-w-full" data-testid="ap-chart-pick">
+              <BarChart3 size={13} className="shrink-0" />
+              <span className="truncate">Lọc từ Dashboard: {chartPick.label}</span>
+              <button type="button" className="px-1 text-amber-700 hover:text-rose-600" onClick={() => setChartPick(null)} title="Bỏ lọc từ Dashboard" data-testid="ap-chart-pick-clear">
+                ✕
+              </button>
+            </span>
           )}
           <span className="ml-auto text-slate-500">{rows.length} khoản</span>
           {!mobile && <ColumnMenu hidden={hidden} onChange={setHidden} />}
@@ -1167,8 +1263,13 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     { label: 'Kế hoạch chi', value: <NextPlanCell p={p} />, wide: true },
                     { label: 'Nội dung', value: p.content, wide: true },
                   ],
-                  actions: (planBtn || gate.ok) && (
+                  actions: (planBtn || gate.ok || canEditLine(user)) && (
                     <>
+                      {canEditLine(user) && (
+                        <Btn icon={Copy} onClick={() => onCopy(p.id)} data-testid={`m-copy-${p.reqCode}`}>
+                          Nhân bản
+                        </Btn>
+                      )}
                       {planBtn && (
                         <Btn icon={CalendarPlus} onClick={() => (unplannedOf(p) ? setDlg({ k: 'plan', id: p.id }) : onOpen(p.id))} data-testid={`m-plan-${p.reqCode}`}>
                           Kế hoạch{p.plans.length ? ` (${p.plans.length})` : ''}
@@ -1335,6 +1436,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                             {canEditLine(user) ? 'Chi tiết / Sửa' : 'Chi tiết'}
                           </Btn>
                         )}
+                        {canEditLine(user) && (
+                          <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo khoản chi điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(p.id)} data-testid={`copy-${p.reqCode}`}>
+                            Nhân bản
+                          </Btn>
+                        )}
                       </span>
                     </td>
                   </tr>
@@ -1376,6 +1482,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         </div>
         )}
       </Panel>
+      </div>
       {cur && <PayModal p={cur} planId={dlg?.k === 'pay' ? dlg.planId : undefined} onClose={() => setDlg(null)} flash={flash} />}
       {curPl && <PlanAddModal p={curPl} onClose={() => setDlg(null)} flash={flash} />}
       {curD && curPay && <DateModal p={curD} pay={curPay} onClose={() => setDlg(null)} flash={flash} />}
@@ -1418,8 +1525,8 @@ const CurrencyModal: React.FC<{ user: string; onClose: () => void; onAdded: (c: 
         </>
       }
     >
-      <FormRow label="Mã loại tiền" required hint="3 chữ cái theo ISO 4217, VD: AUD, KRW, CNY">
-        <input value={code} maxLength={3} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
+      <FormRow label="Mã loại tiền" required hint="1–12 chữ cái A–Z, VD: AUD, KRW, CNY">
+        <input value={code} maxLength={12} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
       </FormRow>
       <FormRow label="Tên loại tiền" required>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Đô la Úc" className={erp.inputFull} data-testid="cur-name" />
@@ -1456,12 +1563,13 @@ const CurrencyModal: React.FC<{ user: string; onClose: () => void; onAdded: (c: 
 // Màn 2 — Tạo / Chi tiết
 // ==========================================================================
 type Draft = { reqCode: string; requestDate: string; docDate: string; dueDate: string; requester: string; payee: string; payeeType: PayeeType; bankAccount: string; bankName: string; division: string; projectCode: string; content: string; invoiceNo: string; currency: string; amountFx: string; rate: string; company: string; note: string };
-const toDraft = (p: Payable | undefined, code: string): Draft =>
+const toDraft = (p: Payable | undefined): Draft =>
   p
     ? { reqCode: p.reqCode, requestDate: p.requestDate, docDate: p.docDate, dueDate: p.dueDate, requester: p.requester, payee: p.payee, payeeType: p.payeeType, bankAccount: p.bankAccount, bankName: p.bankName, division: p.division, projectCode: p.projectCode, content: p.content, invoiceNo: p.invoiceNo, currency: p.currency, amountFx: fx(p.amountFx, p.currency), rate: fx(p.rate), company: p.company, note: p.note }
-    : { reqCode: code, requestDate: todayIso(), docDate: todayIso(), dueDate: addDays(todayIso(), 30), requester: '', payee: '', payeeType: 'external', bankAccount: '', bankName: '', division: '', projectCode: '', content: '', invoiceNo: '', currency: 'VND', amountFx: '', rate: '1', company: 'AQT', note: '' };
+    : { reqCode: '', requestDate: todayIso(), docDate: todayIso(), dueDate: addDays(todayIso(), 30), requester: '', payee: '', payeeType: 'external', bankAccount: '', bankName: '', division: '', projectCode: '', content: '', invoiceNo: '', currency: 'VND', amountFx: '', rate: '1', company: 'AQT', note: '' };
 
-const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
+/** copyId: Nhân bản — màn Tạo khoản chi điền sẵn dữ liệu của khoản copyId (ID mới, bỏ số hóa đơn; không chép đợt chi, kế hoạch chi, lịch sử). */
+const FormScreen: React.FC<{ id?: string; copyId?: string; onBack: () => void; flash: Flash }> = ({ id, copyId, onBack, flash }) => {
   const { items } = usePayables();
   const user = useApUser();
   const { projects } = useBusinessProjects();
@@ -1470,7 +1578,9 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   const p = id ? items.find((x) => x.id === id) : undefined;
   const editor = canEditLine(user);
   const [editing, setEditing] = useState(!p);
-  const [f, setF] = useState<Draft>(() => toDraft(p, nextCode(items)));
+  const src = !id && copyId ? items.find((x) => x.id === copyId) : undefined;
+  // Nhân bản: chép dữ liệu dòng nguồn; ID (số đề nghị trên iMIS) và Số hóa đơn để trống để nhập mới
+  const [f, setF] = useState<Draft>(() => (src ? { ...toDraft(src), reqCode: '', invoiceNo: '' } : toDraft(p)));
   const [touched, setTouched] = useState(false);
   const [dlg, setDlg] = useState<
     { k: 'pay'; pay?: ApPayment; planId?: string } | { k: 'plan'; plan?: ApPlan } | { k: 'delplan'; plan: ApPlan } | { k: 'date'; pay: ApPayment } | { k: 'delpay'; pay: ApPayment } | { k: 'delete' } | { k: 'currency' } | null
@@ -1486,11 +1596,13 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   const vnd = Math.round((amount || 0) * (rate || 0));
   const paid = p ? paidFxOf(p) : 0;
   const errs: Partial<Record<keyof Draft, string>> = {
-    reqCode: !f.reqCode.trim() ? 'Nhập ID.' : items.some((x) => x.id !== id && x.reqCode.trim().toLowerCase() === f.reqCode.trim().toLowerCase()) ? 'ID đã có trong danh sách.' : '',
+    reqCode: !f.reqCode.trim() ? 'Nhập ID.' : f.reqCode.trim().length > 50 ? 'ID tối đa 50 ký tự.' : items.some((x) => x.id !== id && x.reqCode.trim().toLowerCase() === f.reqCode.trim().toLowerCase()) ? 'ID đã có trong danh sách.' : '',
     requestDate: !f.requestDate ? 'Nhập ngày đề nghị.' : '',
     docDate: f.docDate && f.requestDate && f.docDate < f.requestDate ? 'Ngày hoàn thiện hồ sơ không được trước ngày đề nghị.' : '',
-    dueDate: !f.dueDate ? 'Nhập hạn thanh toán.' : '',
-    requester: !f.requester.trim() ? 'Nhập người đề nghị.' : '',
+    // D-19: chặn khi tạo mới hoặc khi đổi Ngày đề nghị / Hạn TT; khoản cũ (import) sửa cột khác vẫn lưu được
+    dueDate: !f.dueDate ? 'Nhập hạn thanh toán.' : f.requestDate && f.dueDate < f.requestDate && (!p || f.requestDate !== p.requestDate || f.dueDate !== p.dueDate) ? 'Hạn thanh toán không được trước Ngày đề nghị.' : '',
+    // D-12: chọn nhân viên; khoản import có tên không khớp giữ nguyên tên cũ thì vẫn lưu được
+    requester: !f.requester.trim() || (!EMPLOYEES.includes(f.requester) && f.requester !== p?.requester) ? 'Chọn người đề nghị.' : '',
     payee: f.payeeType === 'employee' ? (!f.payee ? 'Chọn nhân viên nhận tiền.' : !EMPLOYEES.includes(f.payee) ? 'Chọn nhân viên trong danh sách.' : '') : !f.payee.trim() ? 'Nhập tên cá nhân / tổ chức nhận tiền.' : '',
     bankAccount: f.bankAccount.trim() && !/^\d{6,20}$/.test(f.bankAccount.replace(/\s/g, '')) ? 'Số tài khoản chỉ gồm chữ số (6–20 số).' : f.bankAccount.trim() && !f.bankName.trim() ? 'Nhập ngân hàng của tài khoản.' : '',
     projectCode: f.projectCode.trim() && !proj ? 'Không tìm thấy mã dự án trong Danh sách dự án.' : '',
@@ -1500,13 +1612,14 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     rate: f.currency !== 'VND' && (rate == null || rate <= 0) ? 'Nhập tỷ giá lớn hơn 0.' : '',
     company: !f.company ? 'Chọn công ty.' : '',
   };
+  const currencyLocked = !!p && (p.plans.length > 0 || p.payments.length > 0);
   const firstErr = Object.values(errs).find(Boolean) || '';
   const show = (k: keyof Draft) => (touched ? errs[k] : '');
   const inp = (k: keyof Draft, extra = '') => `${erp.inputFull} ${show(k) ? '!border-rose-400 bg-rose-50/40' : ''} ${extra}`;
   const doSave = (again: boolean) => {
     setTouched(true);
     if (firstErr) return flash(firstErr, 'error');
-    if (p && f.currency !== p.currency && p.payments.length) return flash('Dòng đã có đợt thanh toán — không đổi loại tiền.', 'error');
+    if (p && f.currency !== p.currency && (p.plans.length || p.payments.length)) return flash('Dòng đã có kế hoạch chi / đợt thanh toán — không đổi loại tiền.', 'error');
     const rec: Payable = {
       ...(p || { id: `AP-${Date.now()}`, source: 'manual' as const, payments: [], plans: [], history: [] }),
       reqCode: f.reqCode.trim(),
@@ -1532,18 +1645,19 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
     apActions.save(user, rec, !p);
     flash(p ? `Đã lưu thay đổi ${rec.reqCode}` : `Đã tạo ${rec.reqCode} — ${fmt(vnd)} VNĐ`);
     if (again) {
-      setF({ ...toDraft(undefined, nextCode([rec, ...items])), requester: f.requester, company: f.company });
+      setF({ ...toDraft(undefined), requester: f.requester, company: f.company });
       setTouched(false);
     } else if (p) setEditing(false);
-    else onSaved(rec.id);
+    // Tạo mới: Lưu ⇒ lưu xong đóng màn tạo, về danh sách; Lưu và thêm mới ⇒ giữ màn, xoá trắng để nhập tiếp (anh Nam chốt 18/12/2026)
+    else onBack();
   };
   const ro = !editing;
   const pickCurrency = (c: string) => set({ currency: c, rate: c === 'VND' ? '1' : fx(currencies.find((x) => x.code === c)?.refRate || 0) });
   return (
     <>
       <ErpTitleBar
-        crumbs={[...CRUMBS, p ? p.reqCode : 'Tạo khoản chi']}
-        title={p ? `Chi tiết khoản chi — ${p.reqCode}` : 'Tạo khoản chi'}
+        crumbs={[...CRUMBS, p ? p.reqCode : src ? 'Nhân bản khoản chi' : 'Tạo khoản chi']}
+        title={p ? `Chi tiết khoản chi — ${p.reqCode}` : src ? `Nhân bản khoản chi — từ ${src.reqCode}` : 'Tạo khoản chi'}
         onBack={onBack}
         backLabel="Tổng hợp khoản chi"
         backVariant="primary"
@@ -1568,7 +1682,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 Chi tiền
               </Btn>
               {editor && !editing && (
-                <Btn icon={Pencil} className="h-7" onClick={() => (setF(toDraft(p, p.reqCode)), setTouched(false), setEditing(true))} data-testid="ap-edit">
+                <Btn icon={Pencil} className="h-7" onClick={() => (setF(toDraft(p)), setTouched(false), setEditing(true))} data-testid="ap-edit">
                   Sửa
                 </Btn>
               )}
@@ -1591,16 +1705,16 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                   </span>
                 )}
                 {p ? (
-                  <Btn className="h-8" onClick={() => (setF(toDraft(p, p.reqCode)), setEditing(false), setTouched(false))}>
+                  <Btn className="h-8" onClick={() => (setF(toDraft(p)), setEditing(false), setTouched(false))}>
                     Huỷ sửa
                   </Btn>
                 ) : (
-                  <Btn icon={Save} className="h-8" onClick={() => doSave(true)} data-testid="ap-save-next">
-                    Lưu & tạo tiếp
+                  <Btn icon={Save} className="h-8" onClick={() => doSave(true)} data-testid="ap-save-next" title="Lưu khoản này và giữ màn để nhập khoản tiếp theo">
+                    Lưu và thêm mới
                   </Btn>
                 )}
                 <Btn variant="primary" icon={Save} className="h-8" onClick={() => doSave(false)} data-testid="ap-save">
-                  {p ? 'Lưu thay đổi' : 'Lưu công nợ'}
+                  {p ? 'Lưu thay đổi' : 'Lưu'}
                 </Btn>
               </span>
             </div>
@@ -1620,13 +1734,20 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
           <FormRow label="Hạn thanh toán" required error={show('dueDate')}>
             <input type="date" value={f.dueDate} disabled={ro} onChange={(e) => set({ dueDate: e.target.value })} className={inp('dueDate')} data-testid="f-due" />
           </FormRow>
-          <FormRow label="Người đề nghị" required error={show('requester')}>
-            <input list="ap-people" value={f.requester} disabled={ro} onChange={(e) => set({ requester: e.target.value })} placeholder="Chọn hoặc nhập tên người đề nghị" className={inp('requester')} data-testid="f-requester" />
-            <datalist id="ap-people">
-              {PROC_PEOPLE.map((x) => (
-                <option key={x} value={x} />
+          <FormRow
+            label="Người đề nghị"
+            required
+            error={show('requester')}
+            hint={f.requester && !EMPLOYEES.includes(f.requester) ? `Đang lưu tên: ${f.requester} (không khớp nhân viên) — chọn nhân viên để thay` : undefined}
+          >
+            <select value={f.requester} disabled={ro} onChange={(e) => set({ requester: e.target.value })} className={inp('requester')} data-testid="f-requester">
+              <option value="">— Chọn nhân viên —</option>
+              {[...new Set([...EMPLOYEES, f.requester].filter(Boolean))].map((x) => (
+                <option key={x} value={x}>
+                  {empUserOf(x) ? `${personLabel(x)} · ${empUserOf(x)}` : x}
+                </option>
               ))}
-            </datalist>
+            </select>
           </FormRow>
           <FormRow label="Đối tượng nhận tiền" required>
             <select
@@ -1658,8 +1779,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 <option value="">— Chọn nhân viên —</option>
                 {[...new Set([...EMPLOYEES, f.payee].filter(Boolean))].map((x) => (
                   <option key={x} value={x}>
-                    {empCodeOf(x) ? `${empCodeOf(x)} · ` : ''}
                     {personLabel(x)}
+                    {empUserOf(x) ? ` · ${empUserOf(x)}` : ''}
                   </option>
                 ))}
               </select>
@@ -1710,18 +1831,18 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
             <input value={f.content} disabled={ro} onChange={(e) => set({ content: e.target.value })} placeholder="VD: Thanh toán chi phí thuê máy chủ tháng 12" className={inp('content')} data-testid="f-content" />
           </FormRow>
           <FormRow label="Số hóa đơn">
-            <input value={f.invoiceNo} disabled={ro} onChange={(e) => set({ invoiceNo: e.target.value })} className={inp('invoiceNo', 'font-mono')} />
+            <input value={f.invoiceNo} maxLength={50} disabled={ro} onChange={(e) => set({ invoiceNo: e.target.value })} className={inp('invoiceNo', 'font-mono')} />
           </FormRow>
           <FormRow label="Loại tiền" required>
             <span className="flex items-center gap-1.5">
-              <select value={f.currency} disabled={ro} onChange={(e) => pickCurrency(e.target.value)} className={erp.inputFull} data-testid="f-currency">
+              <select value={f.currency} disabled={ro || currencyLocked} onChange={(e) => pickCurrency(e.target.value)} className={erp.inputFull} data-testid="f-currency">
                 {currencies.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.code} — {c.name}
                   </option>
                 ))}
               </select>
-              {!ro && (
+              {!ro && !currencyLocked && (
                 <button
                   type="button"
                   onClick={() => setDlg({ k: 'currency' })}
@@ -1733,6 +1854,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                 </button>
               )}
             </span>
+            {currencyLocked && <p className="mt-1 text-[11.5px] text-slate-500">Dòng đã có kế hoạch chi / đợt thanh toán — không đổi loại tiền.</p>}
           </FormRow>
           <FormRow label="Số tiền nguyên tệ" required error={show('amountFx')}>
             <input value={f.amountFx} disabled={ro} onChange={(e) => set({ amountFx: e.target.value })} onBlur={() => amount != null && set({ amountFx: fx(amount, f.currency) })} className={inp('amountFx', 'text-right tabular-nums')} data-testid="f-amount" />
@@ -2157,52 +2279,52 @@ const downloadApTemplate = (projects: { masterCode: string; name: string; divisi
     ['MAU-0001', ...split(addDays(t, -10)), ...split(addDays(t, -7)), ...split(addDays(t, 20)), EMPLOYEES[1], 'Công ty TNHH Dịch vụ Mẫu X', p.division, p.masterCode, p.name, 'Thuê máy chủ đám mây tháng 12', '0001234', 'VND', 45_000_000, 1, '', 0, '', 'AQT', '', '', '', '', 'Dòng ví dụ — xoá trước khi import'],
     // Bên ngoài, ngoại tệ, đã thanh toán 1 phần
     ['MAU-0002', ...split(addDays(t, -30)), ...split(addDays(t, -25)), ...split(addDays(t, -2)), EMPLOYEES[2], 'Đối tác tư vấn Mẫu Y (Singapore)', p.division, p.masterCode, p.name, 'Phí tư vấn triển khai giai đoạn 1', '', 'USD', 4_000, usd, '', 1_500, '', 'VTX', ...split(addDays(t, -5)), 'Chuyển khoản', 'Đã chi đợt 1 — dòng ví dụ'],
-    // Nhân viên công ty (ghi mã nhân viên), không thuộc dự án
-    ['MAU-0003', ...split(addDays(t, -3)), '', '', '', ...split(addDays(t, 7)), EMPLOYEES[0], empCodeOf(emp), 'HC', '', '', 'Hoàn ứng công tác phí', '', 'VND', 3_250_000, 1, '', 0, '', 'AQT', '', '', '', '', `Mã ${empCodeOf(emp)} = ${emp} — dòng ví dụ`],
+    // Nhân viên công ty (ghi tài khoản iMIS), không thuộc dự án
+    ['MAU-0003', ...split(addDays(t, -3)), '', '', '', ...split(addDays(t, 7)), EMPLOYEES[0], empUserOf(emp), 'HC', '', '', 'Hoàn ứng công tác phí', '', 'VND', 3_250_000, 1, '', 0, '', 'AQT', '', '', '', '', `Tài khoản ${empUserOf(emp)} = ${emp} — dòng ví dụ`],
   ];
   const ws = XLSX.utils.aoa_to_sheet([AP_H1, AP_H2, ...ex]);
   ws['!merges'] = AP_MERGES;
   ws['!cols'] = AP_COLS;
   const guide = XLSX.utils.aoa_to_sheet([
     ['Cột', 'Tên cột', 'Bắt buộc', 'Cách nhập'],
-    ['A', 'ID', 'Có', 'Số đề nghị trên iMIS (VD DNTT-0012). Không trùng ID đã có trong danh sách.'],
+    ['A', 'ID', 'Có', 'Số đề nghị trên iMIS (VD DNTT-0012). Tối đa 50 ký tự. Không trùng ID đã có trong danh sách và không trùng dòng khác trong file.'],
     ['B–D', 'Ngày đề nghị (Ngày / Tháng / Năm)', 'Có', 'Nhập số vào 3 cột. Thiếu Năm ⇒ lấy năm hiện tại.'],
     ['E–G', 'Ngày hoàn thiện hồ sơ', 'Không', 'Như trên.'],
-    ['H–J', 'Hạn thanh toán', 'Có', 'Như trên.'],
-    ['K', 'Người đề nghị', 'Có', 'Họ tên người đề nghị.'],
-    ['L', 'Người nhận tiền', 'Có', 'Nhân viên công ty: ghi MÃ NHÂN VIÊN (VD NV1005) ⇒ tự lấy tên, số tài khoản, ngân hàng theo hồ sơ. Ghi tên ⇒ cá nhân / tổ chức bên ngoài.'],
-    ['M', 'Khối', 'Có (nếu không có mã dự án)', `Có Mã dự án ⇒ tự lấy theo dự án. Danh mục: ${DIVISIONS.join(', ')}.`],
-    ['N', 'Mã dự án', 'Không', 'Mã tổng trong Danh sách dự án (VD 022.688). Bỏ trống nếu không thuộc dự án.'],
-    ['O', 'Tên dự án', 'Không', 'Tự lấy theo Mã dự án; không có mã thì giữ tên ghi trong file.'],
+    ['H–J', 'Hạn thanh toán', 'Có', 'Như trên. Trước Ngày đề nghị ⇒ cảnh báo, vẫn import.'],
+    ['K', 'Người đề nghị', 'Có', 'Tài khoản iMIS, hoặc họ tên của đúng 1 nhân viên (xem sheet "Danh mục"). Không khớp nhân viên ⇒ lỗi, bỏ dòng.'],
+    ['L', 'Người nhận tiền', 'Có', 'Nhân viên công ty: ghi TÀI KHOẢN iMIS (VD nv1005) ⇒ tự lấy tên, số tài khoản, ngân hàng theo hồ sơ. Ghi tên khác ⇒ cá nhân / tổ chức bên ngoài. Ghi đúng họ tên nhân viên ⇒ vẫn là bên ngoài + cảnh báo.'],
+    ['M', 'Khối', 'Có (nếu không có mã dự án)', `Có Mã dự án ⇒ tự lấy theo dự án (khác cột M ⇒ lỗi). Danh mục: ${DIVISIONS.join(', ')}. Khối không có trong danh mục ⇒ lỗi.`],
+    ['N', 'Mã dự án', 'Không', 'Mã tổng trong Danh sách dự án (VD 022.688). Bỏ trống nếu không thuộc dự án. Mã không có trong danh sách ⇒ lỗi, bỏ dòng.'],
+    ['O', 'Tên dự án', 'Không', 'Bỏ qua — tên dự án tự lấy theo Mã dự án.'],
     ['P', 'Nội dung', 'Có', 'Nội dung khoản chi.'],
     ['Q', 'Số hóa đơn', 'Không', ''],
-    ['R', 'Loại tiền', 'Có', `Mã loại tiền trong danh mục (${currencies.map((c) => c.code).join(', ')}). Trống ⇒ VND.`],
+    ['R', 'Loại tiền', 'Không', `Mã loại tiền trong danh mục (${currencies.map((c) => c.code).join(', ')}). Trống ⇒ VND.`],
     ['S', 'Số tiền nguyên tệ', 'Có', 'Số > 0.'],
     ['T', 'Tỷ giá', 'Có với ngoại tệ', 'VND = 1. Ngoại tệ bỏ trống ⇒ lấy tỷ giá tham khảo (có cảnh báo).'],
     ['U', 'Quy đổi thành tiền VNĐ', 'Không', 'Hệ thống tự tính = S × T (bỏ qua giá trị / công thức trong file).'],
     ['V', 'Số tiền đã thanh toán', 'Không', 'Nguyên tệ. > 0 ⇒ ghi nhận 1 đợt đã chi theo cột Y–AB. Không lớn hơn cột S.'],
     ['W', 'Còn phải thanh toán', 'Không', 'Hệ thống tự tính = (S − V) × T.'],
     ['X', 'Công ty', 'Có', `Danh mục: ${COMPANIES.join(', ')}.`],
-    ['Y–AA', 'Ngày thanh toán thực tế', 'Khi có cột V', 'Ngày đã chi. Thiếu ⇒ lấy ngày import (có cảnh báo).'],
-    ['AB', 'Hình thức', 'Không', `Danh mục: ${PAY_METHODS.join(', ')}. Trống ⇒ Khác.`],
+    ['Y–AA', 'Ngày thanh toán thực tế', 'Khi có cột V', 'Ngày đã chi (được phép ở tương lai). Thiếu ⇒ lấy ngày import (có cảnh báo). Có ngày mà không có cột V ⇒ bỏ qua (cảnh báo).'],
+    ['AB', 'Hình thức', 'Không', `Danh mục: ${PAY_METHODS.join(', ')}. Trống ⇒ Khác. Chữ lạ ⇒ lỗi, bỏ dòng.`],
     ['AC', 'Ghi chú', 'Không', 'Ghi chú của nhóm Tài chính.'],
     [],
     ['Lưu ý', '', '', 'Giữ nguyên 2 dòng tiêu đề (dòng 2 có ô A = "ID"). Sheet tên "Phải trả". 3 dòng MAU-000x là ví dụ — xoá trước khi import. Dữ liệu ví dụ là giả lập.'],
   ]);
   guide['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 22 }, { wch: 110 }];
   const cat = XLSX.utils.aoa_to_sheet([
-    ['Khối', 'Công ty', 'Loại tiền', 'Tỷ giá tham khảo', 'Hình thức', 'Mã nhân viên', 'Họ tên nhân viên'],
+    ['Khối', 'Công ty', 'Loại tiền', 'Tỷ giá tham khảo', 'Hình thức', 'Tài khoản nhân viên', 'Họ tên nhân viên'],
     ...Array.from({ length: Math.max(DIVISIONS.length, COMPANIES.length, currencies.length, PAY_METHODS.length, EMPLOYEES.length) }, (_, i) => [
       DIVISIONS[i] || '',
       COMPANIES[i] || '',
       currencies[i] ? `${currencies[i].code} — ${currencies[i].name}` : '',
       currencies[i] ? currencies[i].refRate || '' : '',
       PAY_METHODS[i] || '',
-      EMPLOYEES[i] ? empCodeOf(EMPLOYEES[i]) : '',
+      EMPLOYEES[i] ? empUserOf(EMPLOYEES[i]) : '',
       EMPLOYEES[i] || '',
     ]),
   ]);
-  cat['!cols'] = [{ wch: 8 }, { wch: 9 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 13 }, { wch: 24 }];
+  cat['!cols'] = [{ wch: 8 }, { wch: 9 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 20 }, { wch: 24 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Phải trả');
   XLSX.utils.book_append_sheet(wb, guide, 'Hướng dẫn');
@@ -2237,6 +2359,11 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
     if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return 'x';
     return `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
   };
+  const asciiKey = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase().trim();
+  const METHOD_ALIAS: Record<string, string> = { ck: 'Chuyển khoản', tm: 'Tiền mặt', cash: 'Tiền mặt', 'bu tru': 'Bù trừ công nợ', the: 'Thẻ tín dụng' };
+  /** Hình thức: trống ⇒ Khác; ngoài danh mục ⇒ '' (lỗi dòng — D-22). */
+  const methodOf = (v: string) => (!v ? 'Khác' : METHOD_ALIAS[asciiKey(v)] || PAY_METHODS.find((m) => asciiKey(m) === asciiKey(v)) || '');
+  const divisionOf = (v: string) => DIVISIONS.find((d) => asciiKey(d) === asciiKey(v)) || '';
   const analyse = async (file: File) => {
     setErr('');
     setRows(null);
@@ -2245,73 +2372,117 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
       const sh = wb.Sheets[wb.SheetNames.find((n) => n.toLowerCase().includes('phải trả')) || wb.SheetNames[0]];
       const aoa = XLSX.utils.sheet_to_json<unknown[]>(sh, { header: 1, raw: true, defval: '' });
-      const hr = aoa.findIndex((r) => String(r[0]).trim() === 'ID' && aoa[aoa.indexOf(r)].some((c) => String(c).includes('Người nhận tiền')));
-      if (hr < 0) throw new Error('Không thấy dòng tiêu đề của mẫu "Phải trả" (ô A = "ID", có cột "Người nhận tiền").');
+      const hr = aoa.slice(0, 20).findIndex((r) => String(r[0]).trim() === 'ID' && r.some((c) => String(c).includes('Người nhận tiền')));
+      if (hr < 0) throw new Error('Không thấy dòng tiêu đề của mẫu "Phải trả" (ô A = "ID", cột L = "Người nhận tiền").');
       const out: ImpRow[] = [];
-      const seen = new Set(items.map((x) => x.reqCode.toLowerCase()));
+      const existing = new Set(items.map((x) => x.reqCode.trim().toLowerCase()));
+      const seenInFile = new Map<string, number>();
       aoa.slice(hr + 1).forEach((r, k) => {
         const line = hr + 2 + k;
         const cell = (i: number) => (typeof r[i] === 'string' ? (r[i] as string).trim() : r[i]);
         const s = (i: number) => String(cell(i) ?? '').trim();
         if (!r.some((c) => String(c).trim())) return;
+        if (/^(tổng|tổng cộng|total)$/i.test(s(0))) return; // dòng TỔNG của file export
         const e: string[] = [];
         const w: string[] = [];
+        // A — ID
         const id = s(0);
-        const code = s(13);
-        const bp = projects.find((x) => x.masterCode === code);
-        const cur = (s(17) || 'VND').toUpperCase();
-        const amount = num(cell(18));
-        let rate = cur === 'VND' ? 1 : num(cell(19));
-        const paid = num(cell(21));
+        const idKey = id.toLowerCase();
+        if (!id) e.push('Thiếu ID');
+        else if (id.length > 50 || id.split(/\s+/).length > 3) e.push('ID không hợp lệ (dòng ghi chú / hướng dẫn?)');
+        else if (existing.has(idKey)) e.push(`ID ${id} đã có trong danh sách`);
+        else if (seenInFile.has(idKey)) e.push(`ID ${id} trùng dòng ${seenInFile.get(idKey)} trong file`);
+        else seenInFile.set(idKey, line);
+        // B–J — ngày
         const reqDate = dateOf(cell(1), cell(2), cell(3));
         const docDate = dateOf(cell(4), cell(5), cell(6));
         const due = dateOf(cell(7), cell(8), cell(9));
         const payDate = dateOf(cell(24), cell(25), cell(26));
-        if (!id) e.push('Thiếu ID');
-        else if (id.length > 30 || id.split(/\s+/).length > 3) e.push('ID không hợp lệ (dòng ghi chú / hướng dẫn?)');
-        else if (seen.has(id.toLowerCase())) e.push(`ID ${id} đã có trong danh sách`);
+        const badDate = (label: string) => e.push(`${label}: ngày / tháng / năm không hợp lệ`);
+        if (reqDate === 'x') badDate('Ngày đề nghị');
+        else if (!reqDate) e.push('Thiếu Ngày đề nghị');
+        if (docDate === 'x') badDate('Ngày hoàn thiện hồ sơ');
+        if (due === 'x') badDate('Hạn thanh toán');
+        else if (!due) e.push('Thiếu Hạn thanh toán');
+        if (payDate === 'x') badDate('Ngày thanh toán thực tế');
+        const okDate = (d: string) => !!d && d !== 'x';
+        if (okDate(docDate) && okDate(reqDate) && docDate < reqDate) e.push('Ngày hoàn thiện hồ sơ không được trước ngày đề nghị.');
+        if (okDate(due) && okDate(reqDate) && due < reqDate) w.push('Hạn thanh toán trước Ngày đề nghị.'); // D-19: import chỉ cảnh báo
+        // K — Người đề nghị: khớp tài khoản iMIS hoặc họ tên duy nhất; không khớp ⇒ lỗi (D-22)
+        const reqText = s(10);
+        const reqEmp = reqText ? empByUser(reqText) || empByName(reqText) : undefined;
+        if (!reqText) e.push('Thiếu Người đề nghị');
+        else if (!reqEmp) e.push(`Người đề nghị ${reqText} không có trong danh sách nhân viên (ghi tài khoản iMIS hoặc họ tên không trùng)`);
+        // L — Người nhận: khớp tài khoản iMIS ⇒ nhân viên (tên + STK theo hồ sơ); còn lại ⇒ bên ngoài (D-11)
+        const payText = s(11);
+        const emp = payText ? empByUser(payText) : undefined;
+        if (!payText) e.push('Thiếu Người nhận tiền');
+        else if (!emp && empByName(payText)) w.push(`Người nhận ${payText} trùng họ tên nhân viên — ghi nhận là bên ngoài; nếu là nhân viên hãy ghi tài khoản iMIS`);
+        const empBank = emp ? empBankOf(emp) : undefined;
+        // M, N — Khối, Mã dự án: giá trị ngoài danh mục ⇒ lỗi (D-22)
+        const code = s(13);
+        const bp = code ? projects.find((x) => x.masterCode.toLowerCase() === code.toLowerCase()) : undefined;
+        const divText = s(12);
+        let div = '';
+        if (code.length > 100) e.push('Mã dự án vượt quá 100 ký tự');
+        else if (code && !bp) e.push(`Mã dự án ${code} không có trong Danh sách dự án`);
+        if (bp) {
+          div = bp.division;
+          if (divText && divisionOf(divText) !== bp.division) e.push(`Khối ${divText} khác khối của dự án (${bp.division})`);
+        } else if (!code) {
+          if (!divText) e.push('Thiếu Khối');
+          else if (!divisionOf(divText)) e.push(`Khối ${divText} không có trong danh mục`);
+          else div = divisionOf(divText);
+        }
+        // P, Q
         if (!s(15)) e.push('Thiếu Nội dung');
-        if (!s(10)) e.push('Thiếu Người đề nghị');
-        if (!s(11)) e.push('Thiếu Người nhận tiền');
-        if (!Number.isFinite(amount) || amount <= 0) e.push('Số tiền nguyên tệ phải > 0');
+        if (s(16).length > 50) e.push('Số hóa đơn vượt quá 50 ký tự');
+        // R, S, T — loại tiền, số tiền, tỷ giá
+        const cur = (s(17) || 'VND').toUpperCase();
+        const amount = num(cell(18));
+        const hasRate = s(19) !== '';
+        let rate = cur === 'VND' ? 1 : num(cell(19));
         if (!currencies.some((c) => c.code === cur)) e.push(`Loại tiền ${cur} chưa có trong danh mục`);
-        if (cur !== 'VND' && !(rate > 0)) {
+        if (!Number.isFinite(amount) || amount <= 0) e.push('Số tiền nguyên tệ phải > 0');
+        if (cur === 'VND') {
+          if (hasRate && num(cell(19)) !== 1) w.push('Loại tiền VND — tỷ giá lấy = 1');
+        } else if (hasRate) {
+          if (!(rate > 0)) e.push('Tỷ giá không hợp lệ');
+        } else {
           rate = currencies.find((c) => c.code === cur)?.refRate || NaN;
           if (rate > 0) w.push(`Thiếu tỷ giá — lấy tỷ giá tham khảo ${fx(rate)}`);
           else e.push('Thiếu tỷ giá');
         }
-        if (reqDate === 'x' || docDate === 'x' || due === 'x' || payDate === 'x') e.push('Ngày / tháng không hợp lệ');
-        if (!reqDate) e.push('Thiếu Ngày đề nghị');
-        if (!due) e.push('Thiếu Hạn thanh toán');
-        if (code && !bp) w.push(`Mã dự án ${code} không có trong Danh sách dự án — giữ tên dự án theo file`);
-        const div = bp?.division || s(12);
-        if (!div) e.push('Thiếu Khối');
-        else if (!bp && !DIVISIONS.includes(div)) w.push(`Khối ${div} ngoài danh mục ${DIVISIONS.join(', ')}`);
+        // X — Công ty
         const company = s(23).toUpperCase();
         if (!company) e.push('Thiếu Công ty');
-        else if (!COMPANIES.includes(company)) e.push(`Công ty ${company} ngoài danh mục ${COMPANIES.join(', ')}`);
-        if (Number.isFinite(paid) && paid > amount + 0.005) e.push('Số tiền đã thanh toán lớn hơn số tiền nguyên tệ');
-        if (Number.isFinite(paid) && paid > 0 && !payDate) w.push('Có số đã thanh toán nhưng thiếu ngày thanh toán thực tế — ghi nhận ngày import');
-        // Người nhận: ô L là mã nhân viên ⇒ Nhân viên công ty (tên + tài khoản theo hồ sơ); không khớp mã ⇒ bên ngoài
-        const emp = empByCode(s(11));
-        const empBank = emp ? empBankOf(emp) : undefined;
+        else if (!COMPANIES.includes(company)) e.push(`Công ty ${company} không có trong danh mục`);
+        // V, Y–AB — đã thanh toán: ngày được phép ở tương lai (D-18); hình thức ngoài danh mục ⇒ lỗi (D-22)
+        const paid = num(cell(21));
+        if (s(21) !== '' && (!Number.isFinite(paid) || paid < 0)) e.push('Số tiền đã thanh toán không hợp lệ');
+        else if (Number.isFinite(paid) && paid > amount + 0.005) e.push('Số tiền đã thanh toán lớn hơn số tiền nguyên tệ');
+        const hasPaid = Number.isFinite(paid) && paid > 0;
+        if (hasPaid && !payDate) w.push('Có số đã thanh toán nhưng thiếu ngày thanh toán thực tế — ghi nhận ngày import');
+        if (!hasPaid && okDate(payDate)) w.push('Có ngày thanh toán thực tế nhưng không có số đã thanh toán — bỏ qua');
+        const methodText = s(27);
+        const method = methodOf(methodText);
+        if (methodText && !method) e.push(`Hình thức ${methodText} không có trong danh mục (${PAY_METHODS.join(', ')})`);
         if (!e.length) {
-          seen.add(id.toLowerCase());
           const rec: Payable = {
             id: `AP-imp-${Date.now()}-${k}`,
             reqCode: id,
             source: 'import',
             requestDate: reqDate,
-            docDate: docDate && docDate !== 'x' ? docDate : '',
+            docDate: okDate(docDate) ? docDate : '',
             dueDate: due,
-            requester: s(10),
-            payee: emp || s(11),
+            requester: reqEmp!,
+            payee: emp || payText,
             payeeType: emp ? 'employee' : 'external',
             bankAccount: empBank?.account || '',
             bankName: empBank?.bank || '',
             division: div,
-            projectCode: code,
-            projectName: bp?.name || s(14),
+            projectCode: bp?.masterCode || '',
+            projectName: bp?.name || '',
             content: s(15),
             invoiceNo: s(16),
             currency: cur,
@@ -2323,10 +2494,10 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
             plans: [],
             history: [{ at: new Date().toISOString(), by: user, action: 'Import Excel', detail: `File ${file.name}, dòng ${line}` }],
           };
-          if (Number.isFinite(paid) && paid > 0) {
-            const pd = payDate && payDate !== 'x' ? payDate : todayIso();
-            rec.payments.push({ id: `TT-imp-${k}`, date: pd, amountFx: paid, rate, method: s(27) || 'Khác', note: 'Số đã thanh toán theo file import', by: user, at: new Date().toISOString() });
-            rec.history.push({ at: new Date().toISOString(), by: user, action: 'Thanh toán', detail: `Đợt 1 (import): ${fx(paid, cur)} ${cur} ngày ${dmy(pd)} · ${s(27) || 'Khác'}` });
+          if (hasPaid) {
+            const pd = okDate(payDate) ? payDate : todayIso();
+            rec.payments.push({ id: `TT-imp-${k}`, date: pd, amountFx: paid, rate, method, note: 'Số đã thanh toán theo file import', by: user, at: new Date().toISOString() });
+            rec.history.push({ at: new Date().toISOString(), by: user, action: 'Thanh toán', detail: `Đợt 1 (import): ${fx(paid, cur)} ${cur} ngày ${dmy(pd)} · ${method}` });
           }
           out.push({ line, errors: e, warnings: w, rec });
         } else out.push({ line, errors: e, warnings: w });
@@ -2355,8 +2526,8 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
     >
       <p className="text-slate-600">
         Dùng đúng mẫu <b>"Phải trả"</b> đang dùng: 2 dòng tiêu đề (dòng 2 có ô A = "ID"), ngày tách 3 cột Ngày / Tháng / Năm. Hệ thống tự tính lại Quy đổi VNĐ và Còn phải thanh toán (= (Số tiền nguyên tệ − Đã TT) × Tỷ giá), bỏ qua công thức trong file. Cột
-        "Số tiền đã thanh toán" &gt; 0 ⇒ ghi nhận 1 đợt thanh toán theo Ngày thanh toán thực tế và Hình thức (Y–AB). Người nhận là nhân viên công ty thì ghi{' '}
-        <b>mã nhân viên</b> (VD NV1005) ở cột "Người nhận tiền" — hệ thống tự lấy tên, số tài khoản, ngân hàng theo hồ sơ; ghi tên thì coi là cá nhân / tổ chức bên ngoài.
+        "Số tiền đã thanh toán" &gt; 0 ⇒ ghi nhận 1 đợt thanh toán ngoài kế hoạch theo Ngày thanh toán thực tế và Hình thức (Y–AB). Người nhận là nhân viên công ty thì ghi{' '}
+        <b>tài khoản iMIS</b> (VD nv1005) ở cột "Người nhận tiền" — hệ thống tự lấy tên, số tài khoản, ngân hàng theo hồ sơ; ghi tên thì coi là cá nhân / tổ chức bên ngoài. Cột Người đề nghị, Khối, Mã dự án, Hình thức phải đúng danh mục, sai ⇒ dòng bị bỏ qua.
       </p>
       <div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-dashed border-[#9fc0e6] bg-[#f3f8fe] px-3 py-2">
         <FileText size={14} className="text-[#1f5fa8]" />
@@ -2377,13 +2548,13 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
       {rows && (
         <>
           <p>
-            <b className="text-emerald-700">{good.length}</b> dòng hợp lệ · <b className="text-rose-700">{rows.length - good.length}</b> dòng lỗi (bỏ qua)
+            <b className="text-emerald-700">{good.filter((r) => !r.warnings.length).length}</b> hợp lệ · <b className="text-amber-700">{good.filter((r) => r.warnings.length).length}</b> cảnh báo · <b className="text-rose-700">{rows.length - good.length}</b> lỗi (bỏ qua)
           </p>
           <div className="max-h-[50vh] overflow-auto border border-slate-200 rounded-[3px]">
             <table className={erp.table} data-testid="imp-table">
               <thead className="sticky top-0">
                 <tr>
-                  {['Dòng', 'ID', 'Người nhận tiền', 'Nội dung', 'Số tiền', 'Đã TT', 'Kết quả'].map((h) => (
+                  {['Dòng', 'ID', 'Ngày đề nghị', 'Hạn TT', 'Người nhận', 'Khối', 'Mã dự án', 'Nội dung', 'Loại tiền', 'Nguyên tệ', 'Tỷ giá', 'Quy đổi VNĐ', 'Đã TT', 'Công ty', 'Kết quả'].map((h) => (
                     <th key={h} className={erp.th}>
                       {h}
                     </th>
@@ -2395,10 +2566,18 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
                   <tr key={r.line} className={r.rec ? erp.tr : 'bg-rose-50/60'}>
                     <td className={`${erp.td} text-center`}>{r.line}</td>
                     <td className={`${erp.td} font-mono`}>{r.rec?.reqCode || ''}</td>
+                    <td className={`${erp.td} whitespace-nowrap`}>{r.rec ? dmy(r.rec.requestDate) : ''}</td>
+                    <td className={`${erp.td} whitespace-nowrap`}>{r.rec ? dmy(r.rec.dueDate) : ''}</td>
                     <td className={erp.td}>{r.rec?.payee || ''}</td>
+                    <td className={erp.td}>{r.rec?.division || ''}</td>
+                    <td className={`${erp.td} font-mono`}>{r.rec?.projectCode || ''}</td>
                     <td className={erp.td}>{r.rec?.content || ''}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{r.rec ? `${fx(r.rec.amountFx, r.rec.currency)} ${r.rec.currency}` : ''}</td>
+                    <td className={erp.td}>{r.rec?.currency || ''}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{r.rec ? fx(r.rec.amountFx, r.rec.currency) : ''}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{r.rec ? fx(r.rec.rate) : ''}</td>
+                    <td className={`${erp.td} ${erp.num}`}>{r.rec ? fmt(vndOf(r.rec)) : ''}</td>
                     <td className={`${erp.td} ${erp.num}`}>{r.rec ? fx(paidFxOf(r.rec), r.rec.currency) : ''}</td>
+                    <td className={erp.td}>{r.rec?.company || ''}</td>
                     <td className={erp.td}>
                       {r.errors.map((x) => (
                         <div key={x} className="text-rose-700">
@@ -2417,6 +2596,10 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
               </tbody>
             </table>
           </div>
+          <p className="text-slate-600">
+            Các dòng sẽ import: Σ Quy đổi VNĐ <b className="tabular-nums">{fmt(good.reduce((a, r) => a + vndOf(r.rec!), 0))}</b> · Σ Đã TT VNĐ <b className="tabular-nums">{fmt(good.reduce((a, r) => a + paidVndOf(r.rec!), 0))}</b>
+          </p>
+          <p className="text-[11.5px] text-slate-500">Dòng lỗi bị bỏ qua — sửa file rồi chọn lại để import tiếp. ID đã có trong hệ thống không import lại.</p>
         </>
       )}
     </Modal>
@@ -2429,7 +2612,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
 export const PayablePage: React.FC = () => {
   const { projects } = useBusinessProjects();
   const { currencies } = useReceivables();
-  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string }>({ k: 'list' });
+  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string }>({ k: 'list' });
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   useEffect(() => {
     if (projects.length) seedPayables(projects, (c) => currencies.find((x) => x.code === c)?.refRate || 0);
@@ -2446,9 +2629,9 @@ export const PayablePage: React.FC = () => {
         </div>
       )}
       {screen.k === 'list' ? (
-        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} flash={flash} />
+        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} flash={flash} />
       ) : (
-        <FormScreen key={screen.id || 'new'} id={screen.id} onBack={() => setScreen({ k: 'list' })} onSaved={(id) => setScreen({ k: 'form', id })} flash={flash} />
+        <FormScreen key={screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')} id={screen.id} copyId={screen.copy} onBack={() => setScreen({ k: 'list' })} flash={flash} />
       )}
     </ErpPage>
   );

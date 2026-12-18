@@ -24,9 +24,9 @@
  * Vai trò (GĐK / CFO / BOD) chỉ là công tắc thử nghiệm của bản prototype — hệ thống thật phân quyền theo quyền + Organization.HODID.
  */
 import React, { createContext, useContext, useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, ClipboardCheck, Eye, Flag, History, LogOut, Pencil, PenLine, Plus, RotateCcw, Save, Send, Target, Trash2, Upload, X, XCircle } from 'lucide-react';
-import { DIVISIONS, useBusinessProjects } from '../business/BusinessProjectContext';
-import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, erp } from './erp/Erp';
+import { AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Eye, Flag, History, LogOut, Pencil, PenLine, Plus, RotateCcw, Save, Send, Target, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { DIVISIONS, currentFiscalYear, fiscalYearOf, useBusinessProjects } from '../business/BusinessProjectContext';
+import { ErpTitleBar, KpiBox, Panel as BasePanel, Tag, erp as baseErp } from './erp/Erp';
 import { MonthPickerButton } from './erp/MonthPicker';
 
 import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
@@ -82,8 +82,130 @@ export interface TargetPlan {
   history: TargetLog[];
 }
 
+
+// ==========================================================================
+// Giao diện màn Mục tiêu kinh doanh (16/12/2026, D-35): khung bo tròn nền sáng, tiêu đề dải màu, bảng viền nhạt — đồng nhất với khối Tổng hợp.
+// Chỉ đổi cách vẽ: ghi đè Panel / erp dùng chung trong riêng file này, không ảnh hưởng màn khác.
+// ==========================================================================
+const SOFT_INPUT = 'h-9 border border-sky-200 rounded-[10px] px-3 text-[13px] text-slate-800 bg-white outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 disabled:bg-slate-100 disabled:text-slate-500';
+const erp = {
+  ...baseErp,
+  input: SOFT_INPUT,
+  inputFull: `${SOFT_INPUT} w-full`,
+  th: 'bg-gradient-to-b from-sky-50 to-sky-100 border border-sky-200 px-2.5 py-2 font-bold text-[#1e3a5f] text-[12px] whitespace-nowrap',
+  td: 'border border-slate-100 px-2.5 py-1.5',
+  tr: 'even:bg-sky-50/40 hover:bg-sky-100/60',
+  totalRow: 'bg-amber-50 font-bold text-slate-800 [&>td]:border-amber-100',
+};
+const Panel: React.FC<React.ComponentProps<typeof BasePanel>> = ({ title, icon: Icon, actions, children, noPad, className = '', footer, defaultOpen = true }) => {
+  // Ẩn / hiện nội dung khung: chỉ ẩn bằng CSS (không huỷ) để dữ liệu đang nhập trong khung không mất.
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className={`bg-white rounded-[12px] border border-sky-100 shadow-sm overflow-hidden min-w-0 ${className}`}>
+      <header className={`flex flex-wrap items-center justify-between gap-2 px-4 min-h-11 py-1.5 ${open ? 'border-b border-sky-100' : ''}`} style={{ background: 'linear-gradient(90deg,#eff6ff 0%,#f5f3ff 100%)' }}>
+        <h2 className="text-[13.5px] font-extrabold text-[#1e3a5f] flex items-center gap-2 cursor-pointer select-none" onClick={() => setOpen(!open)}>
+          <span className="w-1 h-5 rounded-full" style={{ background: 'linear-gradient(180deg,#3b82f6,#8b5cf6)' }} />
+          {Icon && (
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-sm text-[#3b82f6]">
+              <Icon size={13} />
+            </span>
+          )}
+          {title}
+        </h2>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full min-w-0">
+          {open && actions}
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            title={open ? 'Ẩn khối' : 'Hiện khối'}
+            aria-expanded={open}
+            data-testid="panel-toggle"
+            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-sky-200 bg-white text-[11.5px] font-semibold text-slate-600 hover:bg-sky-50 cursor-pointer"
+          >
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            {open ? 'Ẩn' : 'Hiện'}
+          </button>
+        </div>
+      </header>
+      <div className={open ? '' : 'hidden'}>
+        <div className={`max-md:overflow-x-auto ${noPad ? '' : 'p-4'}`}>{children}</div>
+        {footer && <div className="px-4 py-2 border-t border-sky-100 bg-sky-50/50 text-[11.5px] text-slate-500">{footer}</div>}
+      </div>
+    </section>
+  );
+};
+
+
+/** Nút bo tròn, gradient xanh – tím cho nút chính (chỉ trong màn này). */
+const BTN_CLS: Record<'primary' | 'default' | 'success' | 'danger', string> = {
+  primary: 'text-white border-transparent shadow-sm hover:brightness-110 bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]',
+  success: 'text-white border-transparent shadow-sm hover:brightness-110 bg-gradient-to-r from-[#10b981] to-[#059669]',
+  default: 'bg-white border-sky-200 text-slate-700 hover:bg-sky-50',
+  danger: 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50',
+};
+const Btn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN_CLS; icon?: React.ElementType }> = ({ variant = 'default', icon: Icon, children, className = '', ...rest }) => (
+  <button
+    type="button"
+    {...rest}
+    className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full border text-[12.5px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${BTN_CLS[variant]} ${className}`}
+  >
+    {Icon && <Icon size={14} />}
+    {children}
+  </button>
+);
+
+/** Nhóm nút chọn 1 dạng viên thuốc. */
+function Segmented<K extends string>({ options, value, onChange }: { options: { key: K; label: React.ReactNode }[]; value: K; onChange: (k: K) => void }) {
+  return (
+    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar-x p-0.5 gap-0.5 rounded-full border border-sky-200 bg-white shadow-sm">
+      {options.map(({ key, label }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={`shrink-0 h-8 px-4 rounded-full text-[12.5px] cursor-pointer whitespace-nowrap ${value === key ? 'text-white font-semibold shadow-sm bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]' : 'text-slate-600 hover:bg-sky-50'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tab dạng viên thuốc, tab đang chọn tô gradient. */
+function FolderTabs<K extends string>({ tabs, value, onChange }: { tabs: { key: K; label: React.ReactNode; icon?: React.ElementType }[]; value: K; onChange: (k: K) => void }) {
+  return (
+    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar-x py-1">
+      {tabs.map(({ key, label, icon: Icon }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 h-9 px-5 rounded-full border text-[13px] cursor-pointer ${
+            value === key ? 'text-white font-bold border-transparent shadow-md bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]' : 'bg-white/80 border-sky-200 text-slate-600 hover:bg-white'
+          }`}
+        >
+          {Icon && <Icon size={14} />}
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const MAX_VALUE = 9_999_999_999_999; // trần HĐ ký mới (VNĐ)
 const MAX_RATE = 10_000; // trần |% LN gộp|
+const YEAR_RANGE = 10; // D-31: tháng Ra thầu / Ký HĐ chỉ nhận năm hiện tại ± 10
+const yearBounds = () => {
+  const y = new Date().getFullYear();
+  return { min: y - YEAR_RANGE, max: y + YEAR_RANGE };
+};
+const monthOutOfRange = (ym: string) => {
+  if (!monthValid(ym)) return false;
+  const { min, max } = yearBounds();
+  const y = +ym.slice(0, 4);
+  return y < min || y > max;
+};
 /** LN gộp = round(HĐ ký mới × % / 100) — server luôn tính lại, không tin số client. */
 const computeGp = (value: number, rate: number | null) => (rate == null ? 0 : Math.round((value * rate) / 100));
 const isPending = (s: TargetStatus) => s === 'Chờ CFO duyệt' || s === 'Chờ BOD duyệt';
@@ -102,8 +224,8 @@ const r = (customer: string, project: string, tender: string, sign: string, valu
 };
 
 // ==========================================================================
-// Dữ liệu mẫu — mỗi khối 1 kế hoạch kỳ (mã TP-<khối>-01). G1–G4: bản đã duyệt kỳ 01/2026 – 12/2026, bản điều chỉnh thêm dòng 2027
-// ⇒ kỳ tự giãn 01/2026 – 12/2027. BFSI, GPDV: chỉ có dòng 2026 ⇒ kỳ 01/2026 – 12/2026.
+// Dữ liệu mẫu — mỗi khối 1 kế hoạch kỳ (mã TP-<khối>-01). G1–G4: bản đã duyệt kỳ 04/2025 – 03/2027, bản điều chỉnh thêm dòng 2027
+// ⇒ kỳ tự giãn 04/2025 – 03/2028. BFSI, GPDV: chỉ có dòng 2026 ⇒ kỳ 04/2025 – 03/2027.
 // Phiên bản đã duyệt vẫn là mục tiêu chính thức tới khi bản điều chỉnh được BOD duyệt.
 // G1 có thêm TP-G1-02 (Bản nháp chưa từng gửi, kỳ 2027 chồng TP-G1-01) — thử kỳ chồng (D-12) và nút Xoá kế hoạch (D-21).
 // ==========================================================================
@@ -111,26 +233,26 @@ const log = (at: string, by: string, action: string, version: number, extra: Par
 const APPROVE = 'BOD phê duyệt — ghi nhận kế hoạch chính thức';
 const CFO_APPROVE = 'CFO phê duyệt — chuyển BOD duyệt';
 const firstRound = (d: string, created: string, sent: string, ok: string, note?: string) => [
-  log(`${created}T02:00:00.000Z`, `GĐK ${d}`, 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2026'] }),
+  log(`${created}T02:00:00.000Z`, `GĐK ${d}`, 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 04/2025 – 03/2027'] }),
   log(`${sent}T09:00:00.000Z`, `GĐK ${d}`, 'Gửi duyệt', 1),
   log(`${sent}T15:00:00.000Z`, 'CFO', CFO_APPROVE, 1),
   ...(ok ? [log(`${ok}T08:30:00.000Z`, 'BOD', APPROVE, 1, note ? { note } : {})] : []),
 ];
-const EXTEND = 'Kỳ kế hoạch 01/2026 – 12/2026 → 01/2026 – 12/2027';
-/** Kế hoạch kỳ 01/2026 – 12/2027 của khối: `y26` = các dòng năm 2026 (phiên bản đã duyệt `effV`), `y27` = dòng năm 2027 đăng ký thêm ở bản điều chỉnh. */
+const EXTEND = 'Kỳ kế hoạch 04/2025 – 03/2027 → 04/2025 – 03/2028';
+/** Kế hoạch kỳ 04/2025 – 03/2028 của khối: `y26` = các dòng năm 2026 (phiên bản đã duyệt `effV`), `y27` = dòng năm 2027 đăng ký thêm ở bản điều chỉnh. */
 const plan = (division: string, effV: number, y26: TargetRow[], y27: TargetRow[], extra: Partial<TargetPlan>, history: TargetLog[]): TargetPlan => ({
   id: `TP-${division}-01`,
   division,
-  from: '2026-01',
-  to: y27.length ? '2027-12' : '2026-12',
+  from: '2025-04',
+  to: y27.length ? '2028-03' : '2027-03',
   author: `GĐK ${division}`,
   version: y27.length ? effV + 1 : effV,
   status: 'Đã duyệt',
   rows: [...y26, ...y27],
   effectiveVersion: effV,
   effectiveRows: y26.map((x) => ({ ...x })),
-  effectiveFrom: '2026-01',
-  effectiveTo: '2026-12',
+  effectiveFrom: '2025-04',
+  effectiveTo: '2027-03',
   decisionBy: 'BOD',
   history,
   ...extra,
@@ -228,7 +350,7 @@ const SEED: TargetPlan[] = [
       log('2026-10-22T03:00:00.000Z', 'GĐK G4', 'Rút hồ sơ', 3, { note: 'Khách hàng chưa chốt ngân sách, cần cập nhật lại giá trị.' }),
     ],
   ),
-  // BFSI: kỳ 01/2026 – 12/2026 đã duyệt V2
+  // BFSI: kỳ 04/2025 – 03/2027 đã duyệt V2
   plan(
     'BFSI',
     2,
@@ -242,7 +364,7 @@ const SEED: TargetPlan[] = [
     [],
     {},
     [
-      log('2025-12-02T02:00:00.000Z', 'GĐK BFSI', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2026'] }),
+      log('2025-12-02T02:00:00.000Z', 'GĐK BFSI', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 04/2025 – 03/2027'] }),
       log('2025-12-12T09:00:00.000Z', 'GĐK BFSI', 'Gửi duyệt', 1),
       log('2025-12-12T15:00:00.000Z', 'CFO', CFO_APPROVE, 1),
       log('2025-12-18T08:30:00.000Z', 'BOD', 'BOD từ chối — trả về CFO', 1, { note: 'Bổ sung thuyết minh cho Core Banking Mobile Upgrade; LN gộp chấm điểm tín dụng cần đạt tối thiểu 25%.' }),
@@ -252,7 +374,7 @@ const SEED: TargetPlan[] = [
       log('2025-12-26T08:30:00.000Z', 'BOD', APPROVE, 2),
     ],
   ),
-  // GPDV: kỳ 01/2026 – 12/2026 đã duyệt V1
+  // GPDV: kỳ 04/2025 – 03/2027 đã duyệt V1
   plan(
     'GPDV',
     1,
@@ -264,18 +386,18 @@ const SEED: TargetPlan[] = [
     [],
     {},
     [
-      log('2025-12-09T02:00:00.000Z', 'GĐK GPDV', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2026 – 12/2026'] }),
+      log('2025-12-09T02:00:00.000Z', 'GĐK GPDV', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 04/2025 – 03/2027'] }),
       log('2025-12-18T09:00:00.000Z', 'GĐK GPDV', 'Gửi duyệt', 1),
       log('2025-12-18T15:00:00.000Z', 'CFO', CFO_APPROVE, 1),
       log('2025-12-24T08:30:00.000Z', 'BOD', APPROVE, 1),
     ],
   ),
-  // G1: kế hoạch thứ 2, Bản nháp chưa từng gửi — kỳ 01/2027 – 12/2027 chồng TP-G1-01 (được phép — D-12); xoá được (D-21).
+  // G1: kế hoạch thứ 2, Bản nháp chưa từng gửi — kỳ 04/2027 – 03/2028 chồng TP-G1-01 (được phép — D-12); xoá được (D-21).
   {
     id: 'TP-G1-02',
     division: 'G1',
-    from: '2027-01',
-    to: '2027-12',
+    from: '2027-04',
+    to: '2028-03',
     author: 'GĐK G1',
     version: 1,
     status: 'Bản nháp',
@@ -283,7 +405,7 @@ const SEED: TargetPlan[] = [
       r('Khách hàng F', 'Nền tảng dữ liệu y tế', '2027-02', '2027-05', 2600, 650, 'Cơ hội mới, đang khảo sát'),
       r('Sở Tài chính 022', 'Cổng thanh toán điện tử GĐ2', '2027-06', '2027-09', 900, 230),
     ],
-    history: [log('2026-11-25T03:00:00.000Z', 'GĐK G1', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 01/2027 – 12/2027'] })],
+    history: [log('2026-11-25T03:00:00.000Z', 'GĐK G1', 'Tạo hồ sơ', 1, { changes: ['Kỳ kế hoạch 04/2027 – 03/2028'] })],
   },
 ];
 
@@ -313,17 +435,21 @@ const monthValid = (ym: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(ym);
 export type Period = { from: string; to: string };
 const tenderAfterSign = (x: TargetRow) => !!x.tenderMonth && !!x.signMonth && x.tenderMonth > x.signMonth;
 // Kỳ kế hoạch tự theo năm Ký HĐ của các dòng (autoPeriod) ⇒ không còn kiểm "tháng phải thuộc kỳ"; chỉ kiểm tháng hợp lệ + Ra thầu ≤ Ký HĐ.
-const tenderInvalid = (x: TargetRow, _p?: Period) => !!x.tenderMonth && (!monthValid(x.tenderMonth) || tenderAfterSign(x));
-const signInvalid = (x: TargetRow, _p?: Period) => !!x.signMonth && (!monthValid(x.signMonth) || tenderAfterSign(x));
-/** Kỳ kế hoạch tự nhảy theo năm Ký HĐ của các dòng: 01/<năm nhỏ nhất> – 12/<năm lớn nhất>; chưa dòng nào có tháng Ký HĐ ⇒ giữ kỳ hiện tại. */
+const tenderInvalid = (x: TargetRow, _p?: Period) => !!x.tenderMonth && (!monthValid(x.tenderMonth) || monthOutOfRange(x.tenderMonth) || tenderAfterSign(x));
+const signInvalid = (x: TargetRow, _p?: Period) => !!x.signMonth && (!monthValid(x.signMonth) || monthOutOfRange(x.signMonth) || tenderAfterSign(x));
+/** Kỳ kế hoạch tự nhảy TRÒN NĂM TÀI CHÍNH theo tháng Ký HĐ của các dòng: 04/<năm TC nhỏ nhất> – 03/<năm TC lớn nhất + 1> (D-40); chưa dòng nào có tháng Ký HĐ ⇒ giữ kỳ hiện tại. */
 const autoPeriod = (rows: TargetRow[], cur: Period): Period => {
-  const ys = rows.map((x) => x.signMonth).filter(monthValid).map((m) => +m.slice(0, 4));
-  return ys.length ? { from: `${Math.min(...ys)}-01`, to: `${Math.max(...ys)}-12` } : { from: cur.from, to: cur.to };
+  const ys = rows.map((x) => x.signMonth).filter(monthValid).map((m) => +fiscalYearOf(m));
+  return ys.length ? { from: `${Math.min(...ys)}-04`, to: `${Math.max(...ys) + 1}-03` } : { from: cur.from, to: cur.to };
 };
 const rateValid = (rate: number | null) => rate == null || (Number.isInteger(rate) && Math.abs(rate) <= MAX_RATE);
 const monthError = (x: TargetRow, i: number, _p: Period) => {
   if (x.signMonth && !monthValid(x.signMonth)) return `Dòng ${i + 1}: tháng ký HĐ không hợp lệ (MM/YYYY).`;
   if (x.tenderMonth && !monthValid(x.tenderMonth)) return `Dòng ${i + 1}: tháng ra thầu không hợp lệ (MM/YYYY).`;
+  if ((x.signMonth && monthOutOfRange(x.signMonth)) || (x.tenderMonth && monthOutOfRange(x.tenderMonth))) {
+    const { min, max } = yearBounds();
+    return `Dòng ${i + 1}: tháng Ra thầu / Ký HĐ phải trong khoảng 01/${min} – 12/${max}.`;
+  }
   if (tenderAfterSign(x)) return `Dòng ${i + 1}: tháng ra thầu phải trước hoặc bằng tháng ký HĐ.`;
   return '';
 };
@@ -517,21 +643,21 @@ const inRange = (ym: string, from: string, to: string) => !!ym && (!from || ym >
 const rowsInRange = (rows: TargetRow[], from: string, to: string) => (!from && !to ? rows : rows.filter((x) => inRange(x.signMonth, from, to)));
 const rangeError = (from: string, to: string) => (from && to && from > to ? 'Từ tháng phải nhỏ hơn hoặc bằng Đến tháng.' : '');
 const rangeText = (from: string, to: string) => (from && to ? `${my(from)} – ${my(to)}` : from ? `Từ ${my(from)}` : to ? `Đến ${my(to)}` : 'Tất cả thời gian');
-const yearRange = (y: number) => ({ from: `${y}-01`, to: `${y}-12` });
 export const periodText = (p: Period) => `${my(p.from)} – ${my(p.to)}`;
 /** Số tháng của kỳ (tính cả 2 đầu). */
 const periodMonths = (p: Period) => (+p.to.slice(0, 4) - +p.from.slice(0, 4)) * 12 + (+p.to.slice(5, 7) - +p.from.slice(5, 7)) + 1;
-const yearsOf = (p: Period) => Array.from({ length: +p.to.slice(0, 4) - +p.from.slice(0, 4) + 1 }, (_, i) => +p.from.slice(0, 4) + i);
+/** Các NĂM TÀI CHÍNH (04/N–03/N+1) mà kỳ chạm tới (D-37). */
+const yearsOf = (p: Period) => Array.from({ length: +fiscalYearOf(p.to) - +fiscalYearOf(p.from) + 1 }, (_, i) => +fiscalYearOf(p.from) + i);
 const addMonth = (ym: string, n: number) => {
   const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n;
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
 };
-/** Mục tiêu chính thức theo năm của 1 khối = Σ Giá trị các dòng (phiên bản đã duyệt) có tháng Ký HĐ trong năm, trên mọi kế hoạch của khối. */
+/** Mục tiêu chính thức theo năm tài chính của 1 khối = Σ Giá trị các dòng (phiên bản đã duyệt) có tháng Ký HĐ trong năm tài chính (04/N–03/N+1), trên mọi kế hoạch của khối. */
 export const yearTargetsOf = (plans: TargetPlan[], division: string) => {
   const m: Record<string, number> = {};
   plans
     .filter((p) => p.division === division && p.effectiveRows)
-    .forEach((p) => p.effectiveRows!.forEach((x) => x.signMonth && (m[x.signMonth.slice(0, 4)] = (m[x.signMonth.slice(0, 4)] || 0) + (x.value || 0))));
+    .forEach((p) => p.effectiveRows!.forEach((x) => x.signMonth && (m[fiscalYearOf(x.signMonth)] = (m[fiscalYearOf(x.signMonth)] || 0) + (x.value || 0))));
   return m;
 };
 const groupBy = (rows: TargetRow[], key: (x: TargetRow) => string) => {
@@ -559,8 +685,11 @@ const statusText = (p: TargetPlan) => `${p.status} — Phiên bản ${String(p.v
 // ==========================================================================
 // Biểu đồ cột nhóm: Giá trị mục tiêu & LN gộp (cùng một trục, VNĐ)
 // ==========================================================================
-const C_VALUE = '#1f5fa8';
-const C_GP = '#e0883a';
+const C_VALUE = '#3b82f6';
+const C_VALUE_DK = '#1d4ed8';
+const C_GP = '#10b981';
+const C_GP_DK = '#047857';
+const C_RATE = '#7c3aed';
 
 const C_LOSS = '#c0392b';
 
@@ -595,26 +724,37 @@ const TargetChart: React.FC<{ data: { label: string; value: number; grossProfit:
   const y = (v: number) => ((v - bottom) / span) * 100;
   const zero = y(0);
   const hasLoss = data.some((d) => d.grossProfit < 0);
-  if (!data.length) return <p className="py-10 text-center text-[12px] text-slate-400">Chưa có dữ liệu đăng ký.</p>;
+  // Trục phải: % LN gộp (đường tím)
+  const rates = data.map((d) => (d.value ? (d.grossProfit / d.value) * 100 : 0));
+  const rAx = niceAxis(Math.min(0, ...rates), Math.max(1, ...rates));
+  const rSpan = rAx.top - rAx.bottom;
+  const yr = (v: number) => ((v - rAx.bottom) / rSpan) * 100;
+  const n = data.length;
+  const cx = (i: number) => ((i + 0.5) / n) * 100;
+  if (!n) return <p className="py-10 text-center text-[12px] text-slate-400">Chưa có dữ liệu đăng ký.</p>;
   return (
     <div>
-      <div className="flex items-center gap-4 text-[11.5px] text-slate-600 mb-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11.5px] text-slate-600 mb-1">
         <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-[2px]" style={{ background: C_VALUE }} /> Giá trị mục tiêu
+          <span className="w-3 h-3 rounded-[3px]" style={{ background: `linear-gradient(180deg, ${C_VALUE}, ${C_VALUE_DK})` }} /> Giá trị mục tiêu
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-[2px]" style={{ background: C_GP }} /> LN gộp
+          <span className="w-3 h-3 rounded-[3px]" style={{ background: `linear-gradient(180deg, ${C_GP}, ${C_GP_DK})` }} /> LN gộp
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-4 h-0 border-t-2" style={{ borderColor: C_RATE }} />
+          <span className="w-2 h-2 rounded-full -ml-3.5 border-2 bg-white" style={{ borderColor: C_RATE }} /> % LN gộp
         </span>
         {hasLoss && (
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-[2px]" style={{ background: C_LOSS }} /> LN gộp âm (lỗ)
+            <span className="w-3 h-3 rounded-[3px]" style={{ background: C_LOSS }} /> LN gộp âm (lỗ)
           </span>
         )}
         <span className="text-slate-400">ĐVT: VNĐ</span>
       </div>
-      <div className="flex gap-2 mt-4">
-        {/* trục giá trị */}
-        <div className="relative w-28 h-[220px] text-[10.5px] text-slate-400 tabular-nums">
+      <div className="flex gap-1 mt-5">
+        {/* trục trái: giá trị */}
+        <div className="relative w-24 h-[320px] text-[10.5px] text-slate-500 tabular-nums">
           {ticks.map((t) => (
             <span key={t} className={`absolute right-1 ${t < 0 ? 'text-rose-500' : ''}`} style={{ bottom: `${y(t)}%`, transform: 'translateY(50%)' }}>
               {fmt(t)}
@@ -622,62 +762,78 @@ const TargetChart: React.FC<{ data: { label: string; value: number; grossProfit:
           ))}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="relative h-[220px] border-b border-slate-200">
+          <div className="relative h-[320px] border-b border-slate-300">
             {ticks.map((t) => (
-              <div key={t} className={`absolute inset-x-0 border-t ${t === 0 ? 'border-slate-400' : 'border-slate-100'}`} style={{ bottom: `${y(t)}%` }} />
+              <div key={t} className={`absolute inset-x-0 border-t ${t === 0 ? 'border-slate-300' : 'border-dashed border-slate-200'}`} style={{ bottom: `${y(t)}%` }} />
             ))}
-            {bottom < 0 && <div className="absolute inset-x-0 bottom-0 bg-rose-50/50" style={{ height: `${zero}%` }} />}
+            {bottom < 0 && <div className="absolute inset-x-0 bottom-0 bg-rose-50/60" style={{ height: `${zero}%` }} />}
             <div className="absolute inset-0 flex">
               {data.map((d, i) => (
-                <div
-                  key={d.label}
-                  className="relative flex-1 h-full flex justify-center gap-[2px] cursor-default"
-                  onMouseEnter={() => setHover(i)}
-                  onMouseLeave={() => setHover(null)}
-                >
-                  {hover === i && <div className="absolute inset-y-0 inset-x-1 bg-slate-100/70 rounded-[3px]" />}
+                <div key={d.label} className="relative flex-1 h-full flex justify-center gap-[3px] cursor-default" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+                  {hover === i && <div className="absolute inset-y-0 inset-x-1 bg-sky-100/50 rounded-[6px]" />}
                   {([
-                    [d.value, C_VALUE],
-                    [d.grossProfit, d.grossProfit < 0 ? C_LOSS : C_GP],
+                    [d.value, `linear-gradient(180deg, ${C_VALUE}, ${C_VALUE_DK})`],
+                    [d.grossProfit, d.grossProfit < 0 ? C_LOSS : `linear-gradient(180deg, ${C_GP}, ${C_GP_DK})`],
                   ] as [number, string][]).map(([v, c], j) => (
-                    <div key={j} className="relative w-[min(26px,30%)] h-full">
+                    <div key={j} className="relative w-[min(30px,30%)] h-full">
                       {v !== 0 && (
                         <div
-                          className={`absolute inset-x-0 ${v > 0 ? 'rounded-t-[4px]' : 'rounded-b-[4px]'}`}
-                          style={
-                            v > 0
-                              ? { bottom: `${zero}%`, height: `${y(v) - zero}%`, minHeight: 2, background: c }
-                              : { top: `${100 - zero}%`, height: `${zero - y(v)}%`, minHeight: 3, background: c }
-                          }
+                          className={`absolute inset-x-0 shadow-sm ${v > 0 ? 'rounded-t-[6px]' : 'rounded-b-[6px]'}`}
+                          style={v > 0 ? { bottom: `${zero}%`, height: `${y(v) - zero}%`, minHeight: 3, background: c } : { top: `${100 - zero}%`, height: `${zero - y(v)}%`, minHeight: 3, background: c }}
                         >
                           {v < 0 && <span className="absolute left-1/2 -translate-x-1/2 top-full mt-0.5 text-[10px] font-semibold text-rose-700 tabular-nums whitespace-nowrap">{fmt(v)}</span>}
                         </div>
                       )}
                     </div>
                   ))}
-                  {hover === i && (
-                    <div className="absolute z-10 top-0 -translate-y-full left-1/2 -translate-x-1/2 whitespace-nowrap bg-white border border-slate-300 shadow-md rounded-[4px] px-2.5 py-1.5 text-[11.5px] text-slate-700">
-                      <p className="font-semibold text-slate-800 mb-0.5">{d.label}</p>
-                      <p className="flex items-center gap-1.5 tabular-nums">
-                        <span className="w-2 h-2 rounded-[2px]" style={{ background: C_VALUE }} /> Giá trị mục tiêu: <b>{fmt(d.value)}</b>
-                      </p>
-                      <p className="flex items-center gap-1.5 tabular-nums">
-                        <span className="w-2 h-2 rounded-[2px]" style={{ background: d.grossProfit < 0 ? C_LOSS : C_GP }} /> LN gộp:{' '}
-                        <b className={d.grossProfit < 0 ? 'text-rose-700' : ''}>{fmt(d.grossProfit)}</b> ({d.value ? pct(d.grossProfit / d.value) : '—'})
-                      </p>
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
+            {/* đường % LN gộp */}
+            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polyline fill="none" stroke={C_RATE} strokeWidth="2.2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" points={rates.map((r, i) => `${cx(i)},${100 - yr(r)}`).join(' ')} />
+            </svg>
+            {rates.map((r, i) => (
+              <React.Fragment key={i}>
+                <span className="absolute w-2.5 h-2.5 rounded-full bg-white border-2 pointer-events-none" style={{ left: `${cx(i)}%`, bottom: `${yr(r)}%`, borderColor: C_RATE, transform: 'translate(-50%, 50%)' }} />
+                <span className="absolute text-[10.5px] font-bold tabular-nums pointer-events-none bg-white/85 rounded px-1" style={{ left: `${cx(i)}%`, bottom: `${yr(r)}%`, color: C_RATE, transform: 'translate(-50%, -140%)' }}>
+                  {Math.round(r)}%
+                </span>
+              </React.Fragment>
+            ))}
+            {hover != null && (
+              <div
+                className="absolute z-10 top-0 -translate-y-full whitespace-nowrap bg-white border border-slate-200 shadow-lg rounded-[8px] px-3 py-2 text-[11.5px] text-slate-700"
+                style={{ left: `${cx(hover)}%`, transform: `translate(${cx(hover) > 70 ? '-100%' : cx(hover) < 30 ? '0' : '-50%'}, -100%)` }}
+              >
+                <p className="font-bold text-slate-800 mb-1">{data[hover].label}</p>
+                <p className="flex items-center gap-1.5 tabular-nums">
+                  <span className="w-2 h-2 rounded-[2px]" style={{ background: C_VALUE }} /> Giá trị mục tiêu: <b>{fmt(data[hover].value)}</b>
+                </p>
+                <p className="flex items-center gap-1.5 tabular-nums">
+                  <span className="w-2 h-2 rounded-[2px]" style={{ background: data[hover].grossProfit < 0 ? C_LOSS : C_GP }} /> LN gộp: <b className={data[hover].grossProfit < 0 ? 'text-rose-700' : ''}>{fmt(data[hover].grossProfit)}</b>
+                </p>
+                <p className="flex items-center gap-1.5 tabular-nums">
+                  <span className="w-2 h-2 rounded-full" style={{ background: C_RATE }} /> % LN gộp: <b>{data[hover].value ? pct(data[hover].grossProfit / data[hover].value) : '—'}</b>
+                </p>
+              </div>
+            )}
           </div>
           <div className="flex">
             {data.map((d) => (
-              <p key={d.label} className="flex-1 text-center text-[11px] text-slate-600 pt-1 truncate px-0.5" title={d.label}>
+              <p key={d.label} className="flex-1 text-center text-[11.5px] font-semibold text-slate-700 pt-1.5 truncate px-0.5" title={d.label}>
                 {d.label}
               </p>
             ))}
           </div>
+        </div>
+        {/* trục phải: % LN gộp */}
+        <div className="relative w-10 h-[320px] text-[10.5px] tabular-nums" style={{ color: C_RATE }}>
+          {rAx.ticks.map((t) => (
+            <span key={t} className="absolute left-1" style={{ bottom: `${yr(t)}%`, transform: 'translateY(50%)' }}>
+              {t}%
+            </span>
+          ))}
         </div>
       </div>
     </div>
@@ -794,67 +950,102 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
   const byDivision = divisionOf ? groupBy(rows, divisionOf).sort((a, b) => a.label.localeCompare(b.label)) : [];
   const detail = by === 'division' ? byDivision : byCustomer;
   const byTime = groupBy([...rows].sort((a, b) => a.signMonth.localeCompare(b.signMonth)), (x) => my(x.signMonth));
+  const chartData = by === 'customer' ? byCustomer : by === 'division' ? byDivision : byTime;
+  const lead = (key: (c: { value: number; grossProfit: number }) => number) => [...detail].sort((x, y) => key(y) - key(x))[0];
+  const leadValue = lead((c) => c.value);
+  const leadRate = lead((c) => (c.value ? c.grossProfit / c.value : -Infinity));
+  const KPI: { label: string; value: string; unit?: string; sub: React.ReactNode; border: string; text: string; bg: string }[] = [
+    { label: 'Tổng giá trị mục tiêu', value: fmt(t.value), unit: 'VNĐ · HĐ ký mới', border: '#3b82f6', text: '#1d4ed8', bg: 'linear-gradient(180deg,#eff6ff,#fff 60%)', sub: leadValue && detail.length > 1 ? <>Dẫn đầu: <b>{leadValue.label}</b> · {t.value ? pct(leadValue.value / t.value) : '—'}</> : <>{detail.length} nhóm · {rows.length} dự án</> },
+    { label: 'Lợi nhuận gộp mục tiêu', value: fmt(t.grossProfit), unit: 'VNĐ', border: '#10b981', text: t.grossProfit < 0 ? '#be123c' : '#047857', bg: 'linear-gradient(180deg,#ecfdf5,#fff 60%)', sub: <>LN gộp / Giá trị mục tiêu</> },
+    { label: '% Lợi nhuận gộp', value: t.value ? pct(t.rate) : '—', border: '#8b5cf6', text: '#6d28d9', bg: 'linear-gradient(180deg,#f5f3ff,#fff 60%)', sub: leadRate && detail.length > 1 && leadRate.value ? <>Dẫn đầu: <b>{leadRate.label}</b> · {pct(leadRate.grossProfit / leadRate.value)}</> : <>Σ LN gộp / Σ Giá trị</> },
+  ];
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[260px_1fr] gap-3">
-      <div className="grid grid-cols-3 xl:grid-cols-1 gap-3">
-        <KpiBox label="Tổng giá trị mục tiêu" value={fmt(t.value)} valueText={fmt(t.value)} sub="VNĐ · HĐ ký mới" />
-        <KpiBox label="Lợi nhuận gộp mục tiêu" value={fmt(t.grossProfit)} valueText={fmt(t.grossProfit)} sub="VNĐ" />
-        <KpiBox label="% Lợi nhuận gộp" value={t.value ? pct(t.rate) : '—'} sub="LN gộp / Giá trị mục tiêu" tone={t.rate >= 0.2 ? 'good' : 'neutral'} />
+    <div className="space-y-3 rounded-[14px] p-3 border border-sky-100" style={{ background: 'linear-gradient(135deg,#eaf3ff 0%,#f6f3ff 55%,#ecfdf5 100%)' }} data-testid="target-summary">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {KPI.map((k) => (
+          <div key={k.label} className="rounded-[10px] bg-white shadow-sm px-4 py-3 border border-slate-100" style={{ borderTop: `3px solid ${k.border}`, background: k.bg }}>
+            <p className="text-[12.5px] font-semibold text-slate-600">{k.label}</p>
+            <p className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-[30px] leading-9 font-extrabold tabular-nums" style={{ color: k.text }}>
+                {k.value}
+              </span>
+              {k.unit && <span className="text-[12px] text-slate-500">{k.unit}</span>}
+            </p>
+            <p className="mt-0.5 text-[11.5px] text-slate-500">{k.sub}</p>
+          </div>
+        ))}
       </div>
-      <Panel
-        title={title}
-        icon={Target}
-        actions={
-          <span className="flex items-center gap-2 text-[12px] text-slate-600">
-            Thời gian
-            <Segmented
-              options={[
-                ...(divisionOf ? [{ key: 'division' as const, label: 'Theo khối' }] : []),
-                { key: 'customer' as const, label: 'Theo khách hàng' },
-                { key: 'time' as const, label: 'Theo thời gian ký HĐ' },
-              ]}
-              value={by}
-              onChange={setBy}
-            />
-          </span>
-        }
-      >
-        <div className="grid grid-cols-1 2xl:grid-cols-[1fr_420px] gap-4">
-          <TargetChart data={by === 'customer' ? byCustomer : by === 'division' ? byDivision : byTime} />
-          <div>
-            <p className="text-[12px] font-bold text-[#1e3a5f] uppercase tracking-wide mb-1.5">{by === 'division' ? 'Chi tiết mục tiêu theo khối' : 'Chi tiết mục tiêu theo khách hàng'}</p>
-            <table className={erp.table}>
+      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_440px] gap-3">
+        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
+            <div>
+              <p className="text-[16px] font-extrabold text-[#1e3a5f]">{title}</p>
+              <p className="text-[11.5px] text-slate-500">{chartData.length} nhóm có số liệu · so sánh giá trị, LN gộp và % LN gộp</p>
+            </div>
+            <span className="flex items-center gap-2 text-[12px] text-slate-600">
+              Thời gian
+              <Segmented
+                options={[
+                  ...(divisionOf ? [{ key: 'division' as const, label: 'Theo khối' }] : []),
+                  { key: 'customer' as const, label: 'Theo khách hàng' },
+                  { key: 'time' as const, label: 'Theo thời gian ký HĐ' },
+                ]}
+                value={by}
+                onChange={setBy}
+              />
+            </span>
+          </div>
+          <TargetChart data={chartData} />
+        </div>
+        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
+          <p className="text-[16px] font-extrabold text-[#1e3a5f]">{by === 'division' ? 'Chi tiết theo khối' : 'Chi tiết theo khách hàng'}</p>
+          <p className="text-[11.5px] text-slate-500 mb-2">Tỷ trọng theo tổng số trong khoảng lọc</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px] border-collapse">
               <thead>
-                <tr>
-                  {[by === 'division' ? 'Khối' : 'Khách hàng', 'Giá trị mục tiêu', 'LN gộp', '% LN gộp'].map((h) => (
-                    <th key={h} className={`${erp.th} text-center`}>
+                <tr className="bg-slate-50 text-slate-600">
+                  {[by === 'division' ? 'Khối' : 'Khách hàng', 'Giá trị', 'LN gộp', '% LN gộp'].map((h, i) => (
+                    <th key={h} className={`px-2.5 py-2 font-bold border-b border-slate-200 ${i ? 'text-right' : 'text-left'}`}>
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {detail.map((c) => (
-                  <tr key={c.label} className={erp.tr}>
-                    <td className={erp.td}>{c.label}</td>
-                    <td className={`${erp.td} ${erp.num}`}>{fmt(c.value)}</td>
-                    <td className={`${erp.td} ${erp.num} ${c.grossProfit < 0 ? 'text-rose-700 font-semibold' : ''}`}>{fmt(c.grossProfit)}</td>
-                    <td className={`${erp.td} ${erp.num} ${c.grossProfit < 0 ? 'text-rose-700' : ''}`}>{c.value ? pct(c.grossProfit / c.value) : '—'}</td>
-                  </tr>
-                ))}
+                {detail.map((c) => {
+                  const r = c.value ? c.grossProfit / c.value : 0;
+                  return (
+                    <tr key={c.label} className="border-b border-slate-100 hover:bg-sky-50/50">
+                      <td className="px-2.5 py-2 font-bold text-[#1e3a5f] align-top">{c.label}</td>
+                      <td className="px-2.5 py-2 text-right tabular-nums align-top">
+                        <b>{fmt(c.value)}</b>
+                        <span className="block text-[10.5px] text-slate-400">{t.value ? pct(c.value / t.value) : '—'}</span>
+                      </td>
+                      <td className={`px-2.5 py-2 text-right tabular-nums align-top ${c.grossProfit < 0 ? 'text-rose-700' : ''}`}>
+                        <b>{fmt(c.grossProfit)}</b>
+                        <span className="block text-[10.5px] text-slate-400">{t.grossProfit ? pct(c.grossProfit / t.grossProfit) : '—'}</span>
+                      </td>
+                      <td className="px-2.5 py-2 text-right tabular-nums align-top font-extrabold" style={{ color: r < 0 ? '#be123c' : '#7c3aed' }}>
+                        {c.value ? `${Math.round(r * 100)}%` : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
-                <tr className={erp.totalRow}>
-                  <td className={erp.td}>{totalLabel}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(t.value)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(t.grossProfit)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{t.value ? pct(t.rate) : '—'}</td>
+                <tr className="bg-amber-50 font-bold text-slate-800">
+                  <td className="px-2.5 py-2">{totalLabel}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{fmt(t.value)}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{fmt(t.grossProfit)}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums" style={{ color: '#7c3aed' }}>
+                    {t.value ? `${Math.round(t.rate * 100)}%` : '—'}
+                  </td>
                 </tr>
               </tfoot>
             </table>
           </div>
         </div>
-      </Panel>
+      </div>
     </div>
   );
 };
@@ -866,13 +1057,13 @@ const YearSplit: React.FC<{ rows: TargetRow[]; period: Period; note?: string }> 
   const years = ok ? yearsOf(period) : [];
   const all = totals(rows);
   const data = years.map((y) => {
-    const yr = rows.filter((x) => x.signMonth.startsWith(`${y}-`));
-    const from = `${y}-01` < period.from ? period.from : `${y}-01`;
-    const to = `${y}-12` > period.to ? period.to : `${y}-12`;
+    const yr = rows.filter((x) => fiscalYearOf(x.signMonth) === String(y));
+    const from = `${y}-04` < period.from ? period.from : `${y}-04`;
+    const to = `${y + 1}-03` > period.to ? period.to : `${y + 1}-03`;
     return { y, from, to, n: yr.length, ...totals(yr) };
   });
   return (
-    <Panel title="Mục tiêu theo năm trong kỳ" icon={Target} noPad footer={note || 'Mục tiêu năm = tổng Giá trị các dòng có tháng Ký HĐ trong năm đó. Khi kế hoạch được BOD duyệt, mục tiêu từng năm được ghi cho Tổng quan và Sổ theo dõi dự án.'}>
+    <Panel title="Mục tiêu theo năm trong kỳ" icon={Target} noPad footer={note || 'Mục tiêu năm = tổng Giá trị các dòng có tháng Ký HĐ trong năm tài chính đó (từ 04/N đến hết 03/N+1). Khi kế hoạch được BOD duyệt, mục tiêu từng năm được ghi cho Tổng quan và Sổ theo dõi dự án.'}>
       <table className={erp.table} data-testid="year-split">
         <thead>
           <tr>
@@ -983,6 +1174,8 @@ const MonthInput: React.FC<{ value: string; onChange: (ym: string) => void; clas
         onChange(ym);
       }}
       className="absolute right-1 top-1/2 -translate-y-1/2"
+      minYear={yearBounds().min}
+      maxYear={yearBounds().max}
     />
     </span>
   );
@@ -1246,30 +1439,57 @@ const HistoryPanel: React.FC<{ p: TargetPlan }> = ({ p }) => {
 
 const FlowNote = () => <span className="text-[12px] text-slate-600">GĐK lập hồ sơ → CFO duyệt → BOD phê duyệt → Ghi nhận kế hoạch chính thức</span>;
 
-/** Bộ lọc khoảng thời gian (theo tháng Ký HĐ của dòng): Từ tháng – Đến tháng (MM/YYYY), dùng cho chế độ xem và tab BOD. Không ảnh hưởng việc lập hồ sơ theo năm. */
+/** Năm tài chính N = 04/N – 03/(N+1) (D-36). Năm tài chính chứa tháng hiện tại: tháng 1–3 ⇒ năm trước. */
+const fiscalRange = (n: number) => ({ from: `${n}-04`, to: `${n + 1}-03` });
+const fiscalOf = (f: string, t: string) => {
+  const n = Number(f.slice(0, 4));
+  return f === `${n}-04` && t === `${n + 1}-03` ? n : null;
+};
+
+/**
+ * Bộ lọc thời gian theo tháng Ký HĐ của dòng — MỘT ô chọn: Tất cả / Năm tài chính N / Tuỳ chọn khoảng tháng.
+ * Chọn năm tài chính ⇒ chỉ hiện khoảng tháng dạng chữ; chỉ "Tuỳ chọn" mới hiện 2 ô Từ – Đến. Dùng cho chế độ xem và tab BOD.
+ */
 const RangeFilter: React.FC<{ from: string; to: string; onChange: (from: string, to: string) => void }> = ({ from, to, onChange }) => {
   const err = rangeError(from, to);
-  const y = new Date().getFullYear();
+  const fy = from && to ? fiscalOf(from, to) : null;
+  const [custom, setCustom] = useState(false);
+  const mode = !from && !to && !custom ? 'ALL' : custom || fy == null ? 'CUSTOM' : String(fy);
+  const cur = currentFiscalYear();
+  const pick = (v: string) => {
+    if (v === 'ALL') return setCustom(false), onChange('', '');
+    if (v === 'CUSTOM') return setCustom(true);
+    setCustom(false);
+    onChange(fiscalRange(Number(v)).from, fiscalRange(Number(v)).to);
+  };
   return (
     <>
-      <label className="flex items-center gap-1.5 text-[12px] text-slate-600 whitespace-nowrap" title="Lọc theo tháng Ký HĐ của dòng mục tiêu">
-        Ký HĐ từ
-        <span className="w-[120px] shrink-0">
-          <MonthInput value={from} onChange={(v) => onChange(v, to)} className={`${erp.input} !w-full`} invalid={!!err} />
-        </span>
+      <label className="flex items-center gap-1.5 text-[12px] text-slate-600 whitespace-nowrap" title="Lọc theo tháng Ký HĐ của dòng mục tiêu. Năm tài chính N: từ tháng 4/N đến hết tháng 3/N+1">
+        Thời gian ký HĐ
+        <select value={mode} onChange={(e) => pick(e.target.value)} className={`${erp.input} w-[190px]`} data-testid="fiscal-year">
+          <option value="ALL">Tất cả</option>
+          {Array.from({ length: 11 }, (_, i) => cur - 5 + i).map((n) => (
+            <option key={n} value={n}>{`Năm ${n}`}</option>
+          ))}
+          <option value="CUSTOM">Tuỳ chọn…</option>
+        </select>
       </label>
-      <label className="flex items-center gap-1.5 text-[12px] text-slate-600 whitespace-nowrap">
-        đến
-        <span className="w-[120px] shrink-0">
-          <MonthInput value={to} onChange={(v) => onChange(from, v)} className={`${erp.input} !w-full`} invalid={!!err} />
+      {mode !== 'ALL' && mode !== 'CUSTOM' && (
+        <span className="text-[12px] text-slate-500 whitespace-nowrap">
+          {my(from)} – {my(to)}
         </span>
-      </label>
-      <Btn className="h-8 !px-2" title="Đặt lại khoảng thời gian = năm hiện tại" onClick={() => onChange(yearRange(y).from, yearRange(y).to)}>
-        Năm nay
-      </Btn>
-      <Btn className="h-8 !px-2" title="Bỏ lọc thời gian — xem tất cả" onClick={() => onChange('', '')}>
-        Xoá lọc
-      </Btn>
+      )}
+      {mode === 'CUSTOM' && (
+        <>
+          <span className="w-[120px] shrink-0">
+            <MonthInput value={from} onChange={(v) => onChange(v, to)} className={`${erp.input} !w-full`} invalid={!!err} />
+          </span>
+          <span className="text-[12px] text-slate-500">–</span>
+          <span className="w-[120px] shrink-0">
+            <MonthInput value={to} onChange={(v) => onChange(from, v)} className={`${erp.input} !w-full`} invalid={!!err} />
+          </span>
+        </>
+      )}
       {err && (
         <span className="flex items-center gap-1 text-[12px] text-rose-600 font-semibold whitespace-nowrap">
           <AlertCircle size={13} /> {err}
@@ -1369,8 +1589,8 @@ const GdkTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
   const [planId, setPlanId] = useState(() => defPlanId(role === 'GĐK' ? OWN_DIVISION : ALL_DIV));
   // Chế độ xem: lọc theo khoảng tháng Ký HĐ (xuyên năm), không dùng Năm kế hoạch.
   const [viewDivision, setViewDivision] = useState(ALL_DIV);
-  const [from, setFrom] = useState(yearRange(today.getFullYear()).from);
-  const [to, setTo] = useState(yearRange(today.getFullYear()).to);
+  const [from, setFrom] = useState(fiscalRange(currentFiscalYear(today)).from);
+  const [to, setTo] = useState(fiscalRange(currentFiscalYear(today)).to);
   const [statusFilter, setStatusFilter] = useState<'ALL' | TargetStatus>('ALL');
 
   const found = planId === NEW ? undefined : plans.find((p) => p.id === planId);
@@ -1385,7 +1605,7 @@ const GdkTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
   const blank = (): TargetPlan => {
     const own = plans.filter((p) => p.division === division);
     const lastTo = own.map((p) => p.to).sort().pop();
-    const from = lastTo ? addMonth(lastTo, 1) : `${today.getFullYear()}-01`;
+    const from = lastTo ? addMonth(lastTo, 1) : `${currentFiscalYear(today)}-04`;
     const nn = Math.max(0, ...own.map((p) => +(p.id.match(/-(\d+)$/)?.[1] || 0))) + 1;
     return { id: `TP-${division}-${String(nn).padStart(2, '0')}`, division, from, to: addMonth(from, 23), author: `GĐK ${division}`, version: 1, status: 'Bản nháp', rows: [], history: [] };
   };
@@ -1469,7 +1689,7 @@ const GdkTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
 
   return (
     <>
-      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&>*]:shrink-0">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-1">
         <Segmented
           options={[
             { key: 'edit', label: 'Lập kế hoạch theo kỳ' },
@@ -1858,45 +2078,6 @@ const AggregateView: React.FC<{ plans: TargetPlan[]; role: Role; division: strin
 
       <PlanSummary rows={rows} divisionOf={allDiv ? (x) => divOf.get(x.id) || '—' : undefined} title={`Tổng mục tiêu ${label} trong kỳ`} totalLabel="TỔNG TRONG KỲ" />
 
-      <Panel title="Hồ sơ có dòng trong kỳ" icon={ClipboardCheck} noPad footer="Bấm “Mở hồ sơ” để chuyển sang chế độ lập kế hoạch theo kỳ của khối đó.">
-        <table className={erp.table}>
-          <thead>
-            <tr>
-              {['Khối', 'Kỳ kế hoạch', 'Trạng thái hồ sơ', 'Số dự án trong khoảng lọc', 'Giá trị trong khoảng lọc (VNĐ)', ''].map((h, i) => (
-                <th key={i} className={`${erp.th} text-center border-t-0 first:border-l-0 last:border-r-0`}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {list.length === 0 && (
-              <tr>
-                <td colSpan={6} className={`${erp.td} text-center text-slate-500 border-l-0 border-r-0`}>
-                  {invalid ? 'Khoảng thời gian không hợp lệ.' : 'Không có mục tiêu nào trong khoảng đã chọn.'}
-                </td>
-              </tr>
-            )}
-            <PagedRows rows={list} render={(x) => (
-              <tr key={x.p.id} className={erp.tr}>
-                <td className={`${erp.td} font-semibold border-l-0`}>{x.p.division}</td>
-                <td className={`${erp.td} text-center`}>{periodText(x.v.period)}</td>
-                <td className={erp.td}>
-                  <Tag cls={STATUS_CLS[x.v.status]}>{`${x.v.status} — Phiên bản ${String(x.v.version).padStart(2, '0')}`}</Tag>
-                </td>
-                <td className={`${erp.td} text-center`}>{x.inRange.length}</td>
-                <td className={`${erp.td} ${erp.num}`}>{fmt(totals(x.inRange).value)}</td>
-                <td className={`${erp.td} text-center border-r-0`}>
-                  <span className="underline text-[#1f5fa8] cursor-pointer" onClick={() => onOpen(x.p.division, x.p.id)}>
-                    Mở hồ sơ
-                  </span>
-                </td>
-              </tr>
-            )} />
-          </tbody>
-        </table>
-      </Panel>
-
       <Panel title="Danh sách dự án đăng ký trong kỳ" icon={PenLine} noPad footer="Chế độ xem — chỉ xem. Chuyển sang “Lập kế hoạch theo kỳ” để lập / sửa.">
         <RowsTable rows={rows} sourceOf={(x) => srcOf.get(x.id) || ''} totalLabel="TỔNG TRONG KỲ" emptyText={invalid ? 'Khoảng thời gian không hợp lệ.' : 'Không có mục tiêu nào trong khoảng đã chọn.'} />
       </Panel>
@@ -1938,7 +2119,7 @@ const BodTab: React.FC<{ flash: Flash; role: Role }> = ({ flash, role }) => {
             <span>
               Bấm vào một hồ sơ để xem và phê duyệt. ĐVT: VNĐ.
               {filtered && ` Số dự án và giá trị chỉ tính các dòng có Ký HĐ trong ${rangeText(from, to)}; mở hồ sơ để xem đầy đủ.`}
-              {hiddenWaiting > 0 && <b className="text-rose-600"> Có {hiddenWaiting} hồ sơ chờ bạn duyệt nằm ngoài khoảng lọc — bấm “Xoá lọc” để xem.</b>}
+              {hiddenWaiting > 0 && <b className="text-rose-600"> Có {hiddenWaiting} hồ sơ chờ bạn duyệt nằm ngoài khoảng lọc — chọn “Tất cả” ở ô Thời gian ký HĐ để xem.</b>}
             </span>
           }
         >
@@ -2051,7 +2232,7 @@ export const BizTargetPage: React.FC = () => {
   };
   const waiting = plans.filter((p) => canDecide(p.status, role)).length;
   return (
-    <ErpPage>
+    <div className="min-h-[calc(100vh-48px)] p-2 sm:p-4 space-y-2 sm:space-y-3 text-[13px] text-slate-800 font-sans" style={{ background: 'linear-gradient(135deg,#eaf3ff 0%,#f6f3ff 50%,#ecfdf5 100%)' }}>
       {toast && (
         <div className={`fixed top-5 right-5 z-[120] text-white px-4 py-2.5 rounded-[4px] shadow-lg flex items-center gap-2 text-[12px] font-semibold max-w-md ${toast.kind === 'error' ? 'bg-rose-700' : 'bg-[#1e3a5f]'}`}>
           {toast.kind === 'error' ? <AlertCircle size={14} className="shrink-0" /> : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />} {toast.msg}
@@ -2079,6 +2260,6 @@ export const BizTargetPage: React.FC = () => {
         onChange={setTab}
       />
       {tab === 'gdk' ? <GdkTab key={role} flash={flash} role={role} /> : <BodTab flash={flash} role={role} />}
-    </ErpPage>
+    </div>
   );
 };

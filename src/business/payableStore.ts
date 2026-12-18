@@ -24,12 +24,15 @@ export const PAYEE_TYPE_SHORT: Record<PayeeType, string> = { employee: 'Nhân vi
 export const BANKS = ['Vietcombank', 'VietinBank', 'BIDV', 'Agribank', 'Techcombank', 'MB Bank', 'ACB', 'VPBank', 'TPBank', 'Sacombank', 'HDBank', 'VIB', 'SHB', 'OCB'];
 /** Nhân viên công ty (danh mục dùng chung — bản chính thức lấy từ hồ sơ nhân viên IMIS). */
 export const EMPLOYEES = PROC_PEOPLE;
-/** Mã nhân viên (mẫu giả lập NV1001…) — import nhận nhân viên theo mã. */
-export const empCodeOf = (name: string) => {
+/** Tài khoản iMIS (UserName) giả lập nv1001… — import nhận nhân viên theo tài khoản (D-11). */
+export const empUserOf = (name: string) => {
   const i = EMPLOYEES.indexOf(name.trim());
-  return i < 0 ? '' : `NV${1001 + i}`;
+  return i < 0 ? '' : `nv${1001 + i}`;
 };
-export const empByCode = (code: string) => EMPLOYEES.find((n) => empCodeOf(n).toLowerCase() === code.trim().toLowerCase());
+export const empByUser = (user: string) => EMPLOYEES.find((n) => empUserOf(n) === user.trim().toLowerCase());
+const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+/** Khớp họ tên (gộp khoảng trắng, không phân biệt hoa thường). */
+export const empByName = (name: string) => EMPLOYEES.find((n) => norm(n) === norm(name));
 /** Tài khoản nhận tiền theo hồ sơ nhân viên — dữ liệu mẫu giả lập, không phải số thật. */
 export const empBankOf = (name: string): { account: string; bank: string } | undefined => {
   const i = EMPLOYEES.indexOf(name.trim());
@@ -226,9 +229,6 @@ const log = (by: string, action: ApLog['action'], detail: string, reason?: strin
 const payText = (p: Payable, x: ApPayment) => `${fx(x.amountFx)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(payVndOf(p, x))} VNĐ, tỷ giá ${fx(payRateOf(p, x))})` : ''} ngày ${dmy(x.date)} · ${x.method}${x.planId && planNoOf(p, x.planId) ? ` · theo kế hoạch lần ${planNoOf(p, x.planId)}` : ''}`;
 const planText = (p: Payable, x: ApPlan) => `${fx(x.amountFx)} ${p.currency}${p.currency !== 'VND' ? ` (= ${fmt(x.amountFx * p.rate)} VNĐ)` : ''} dự kiến ${dmy(x.date)} · ${x.method}${x.note ? ` · ${x.note}` : ''}`;
 type PlanInput = Omit<ApPlan, 'id' | 'by' | 'at'>;
-
-/** Số ID tiếp theo cho dòng nhập tay (CNPT-0001). */
-export const nextCode = (items: Payable[]) => `CNPT-${String(items.filter((x) => x.reqCode.startsWith('CNPT-')).length + 1).padStart(4, '0')}`;
 
 export const apActions = {
   save(by: string, p: Payable, isNew: boolean) {

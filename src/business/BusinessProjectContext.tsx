@@ -247,6 +247,17 @@ export const closeTargetLabel = (s: CloseState) => closeStateLabel({ state: s } 
 // Sổ theo dõi dự án — giá trị hợp đồng ký so với mục tiêu năm của từng khối
 // ==========================================================================
 /** Mục tiêu giá trị hợp đồng ký theo năm → khối (VNĐ). */
+/** Năm tài chính N = 04/N – 03/(N+1) (D-36, D-37). Nhận 'YYYY-MM' hoặc 'YYYY-MM-DD'; trống/sai ⇒ ''. */
+export const fiscalYearOf = (d: string) => {
+  const y = Number((d || '').slice(0, 4));
+  const m = Number((d || '').slice(5, 7));
+  if (!y || !m) return '';
+  return String(m >= 4 ? y : y - 1);
+};
+export const currentFiscalYear = (d = new Date()) => (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1);
+/** Nhãn khoảng tháng của năm tài chính N: "04/2026 – 03/2027". */
+export const fiscalSpan = (n: string | number) => `04/${n} – 03/${Number(n) + 1}`;
+/** Mục tiêu giá trị hợp đồng ký theo NĂM TÀI CHÍNH (khoá = N của 04/N–03/N+1) → khối (VNĐ). */
 export type SignTargets = Record<string, Record<string, number>>;
 const SEED_TARGETS: SignTargets = {
   '2026': { G1: 30_500_000_000, G2: 4_650_000_000, G3: 2_500_000_000, G4: 3_700_000_000, BFSI: 11_060_000_000, GPDV: 1_000_000_000 },

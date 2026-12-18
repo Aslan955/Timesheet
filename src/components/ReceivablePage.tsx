@@ -16,7 +16,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, ArrowRightLeft, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowRightLeft, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Copy, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import {
   Currency,
@@ -46,7 +46,7 @@ import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
 import { SearchSelect } from './erp/SearchSelect';
 import { ReceivableImportModal } from './ReceivableImportModal';
 import { MAIL_CLS, PermissionScreen, ViewerSelect } from './ReceivablePermissionPage';
-import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
+import { MAIL_KINDS, MAIL_LABEL, MAIL_PERM, ROLE_SHORT, hasReschedule, remindStateOf, rolesOf, seesAll } from '../business/receivablePermission';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 import { ChartPick, ReceivableCharts } from './ReceivableCharts';
 import { ReceivableCompare } from './ReceivableCompare';
@@ -224,9 +224,9 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
   };
   const ok = () => {
     if (err) return flash(err, 'error');
-    collect(r.id, { date, amount: vnd!, currency: cur, amountFx: isVnd ? undefined : fx!, rate: isVnd ? undefined : rate!, fxDiff: fxDiff || undefined, note: note.trim() || undefined }, USER);
+    const sent = collect(r.id, { date, amount: vnd!, currency: cur, amountFx: isVnd ? undefined : fx!, rate: isVnd ? undefined : rate!, fxDiff: fxDiff || undefined, note: note.trim() || undefined }, USER);
     const after = rem - credit!;
-    flash(`${after === 0 ? `Đã thu đủ ${invName(r)}` : `Đã thu ${isVnd ? '' : `${fxA(fx!)} ${cur} = `}${fmt(vnd!)} VNĐ — còn phải TT ${fmt(after)} VNĐ`} · đã ghi 1 dòng Dòng tiền thu vào Báo cáo hiệu quả dự án`);
+    flash(`${after === 0 ? `Đã thu đủ ${invName(r)}` : `Đã thu ${isVnd ? '' : `${fxA(fx!)} ${cur} = `}${fmt(vnd!)} VNĐ — còn phải TT ${fmt(after)} VNĐ`} · đã ghi 1 dòng Dòng tiền thu vào Báo cáo hiệu quả dự án${sent ? ` · đã gửi email Phát sinh khoản thu tới ${sent} người` : ''}`);
     onClose();
   };
   return (
@@ -306,14 +306,14 @@ const CollectModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash 
 
 /** Popup "Điều chỉnh lịch thanh toán": hạn mới + lý do (bắt buộc), lưu lịch sử. */
 const RescheduleModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash }> = ({ r, onClose, flash }) => {
-  const { reschedule } = useReceivables();
+  const { reschedule, viewer } = useReceivables();
   const [due, setDue] = useState(r.dueDate);
   const [reason, setReason] = useState('');
   const err = !due ? 'Nhập hạn thanh toán mới.' : due === r.dueDate ? 'Hạn mới phải khác hạn hiện tại.' : due < r.invoiceDate ? 'Hạn thanh toán không được trước ngày hóa đơn.' : !reason.trim() ? 'Nhập lý do điều chỉnh.' : '';
   const ok = () => {
     if (err) return flash(err, 'error');
-    reschedule(r.id, due, reason.trim(), USER);
-    flash(`Đã điều chỉnh hạn thanh toán ${invName(r)}: ${dmy(r.dueDate)} → ${dmy(due)}`);
+    const sent = reschedule(r.id, due, reason.trim(), viewer);
+    flash(`Đã điều chỉnh hạn thanh toán ${invName(r)}: ${dmy(r.dueDate)} → ${dmy(due)}${sent ? ` · đã gửi email thông báo tới ${sent} người` : ''}`);
     onClose();
   };
   const count = r.history.filter((h) => h.action === 'Điều chỉnh lịch thanh toán').length;
@@ -357,9 +357,9 @@ const RescheduleModal: React.FC<{ r: Receivable; onClose: () => void; flash: Fla
 // ==========================================================================
 type Dlg = { k: 'collect' | 'resched'; id: string } | { k: 'import'; id?: undefined } | null;
 
-const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onPerm: () => void; flash: Flash }> = ({ onCreate, onOpen, onPerm, flash }) => {
+const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onCopy: (id: string) => void; onPerm: () => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, onPerm, flash }) => {
   // Phân quyền xem: GĐK / AM / Sale chỉ thấy công nợ dự án mình phụ trách; Kế toán / CFO, Tài chính, BOD thấy tất cả
-  const { visible: items, items: allItems, viewer, perms, writable } = useReceivables();
+  const { visible: items, items: allItems, viewer, perms, writable, reschedulable } = useReceivables();
   const { projects } = useBusinessProjects();
   const mobile = useIsMobile();
   /** Sale của dự án — trường "Giám đốc kinh doanh" ở Danh sách dự án. */
@@ -704,7 +704,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     chỉ thấy <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Sale (Giám đốc khối: cả khối mình)
                   </>
                 )}
-                {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}.
+                {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}
+                {hasReschedule(viewer, projects, perms) ? ' · được điều chỉnh lịch thanh toán công nợ mình thấy' : ''}.
               </span>
             </div>
             {(() => {
@@ -770,14 +771,27 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                         ...(r.currency !== 'VND' ? [{ label: `Nguyên tệ (${r.currency})`, value: fmtFx(r.amountFx, r.currency), num: true }, { label: 'Tỷ giá', value: fmtRate(r.rate), num: true }] : []),
                         { label: 'Nội dung', value: r.content, wide: true },
                       ],
-                      actions: writable && rem ? (
+                      actions: writable || (reschedulable(r) && rem) ? (
                         <>
-                          <Btn icon={CalendarClock} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`m-resched-${id}`}>
-                            Điều chỉnh lịch TT
-                          </Btn>
-                          <Btn variant="success" icon={HandCoins} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`m-collect-${id}`}>
-                            Thu tiền
-                          </Btn>
+                          {writable && (
+                            <Btn icon={Copy} onClick={() => onCopy(r.id)} data-testid={`m-copy-${id}`}>
+                              Nhân bản
+                            </Btn>
+                          )}
+                          {rem > 0 && (
+                            <>
+                              {reschedulable(r) && (
+                                <Btn icon={CalendarClock} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`m-resched-${id}`}>
+                                  Điều chỉnh lịch TT
+                                </Btn>
+                              )}
+                              {writable && (
+                                <Btn variant="success" icon={HandCoins} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`m-collect-${id}`}>
+                                  Thu tiền
+                                </Btn>
+                              )}
+                            </>
+                          )}
                         </>
                       ) : undefined,
                     };
@@ -863,14 +877,23 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                           className={`${erp.td} border-r-0 whitespace-nowrap sticky right-0 z-[1] ${PIN_SHADOW} ${!l.settled && l.days > 0 ? 'bg-[#fef5f6]' : 'bg-white group-even:bg-[#f9fafb]'} group-hover:bg-[#eaf2fc]`}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {!writable && <span className="text-slate-400 text-[11.5px]">Chỉ xem</span>}
-                          <span className={writable ? 'flex items-center gap-1' : 'hidden'}>
-                            <Btn variant="success" icon={HandCoins} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Ghi nhận tiền thu được' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`collect-${r.invoiceNo || r.id}`}>
-                              Thu tiền
-                            </Btn>
-                            <Btn icon={CalendarClock} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Điều chỉnh hạn thanh toán (bắt buộc lý do)' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`resched-${r.invoiceNo || r.id}`}>
-                              Điều chỉnh lịch TT
-                            </Btn>
+                          {!writable && !reschedulable(r) && <span className="text-slate-400 text-[11.5px]">Chỉ xem</span>}
+                          <span className={writable || reschedulable(r) ? 'flex items-center gap-1' : 'hidden'}>
+                            {writable && (
+                              <Btn variant="success" icon={HandCoins} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Ghi nhận tiền thu được' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'collect', id: r.id })} data-testid={`collect-${r.invoiceNo || r.id}`}>
+                                Thu tiền
+                              </Btn>
+                            )}
+                            {reschedulable(r) && (
+                              <Btn icon={CalendarClock} className="h-6 !px-2 text-[11.5px]" disabled={!rem} title={rem ? 'Điều chỉnh hạn thanh toán (bắt buộc lý do) — quyền Điều chỉnh lịch thanh toán' : 'Đã thu đủ'} onClick={() => setDlg({ k: 'resched', id: r.id })} data-testid={`resched-${r.invoiceNo || r.id}`}>
+                                Điều chỉnh lịch TT
+                              </Btn>
+                            )}
+                            {writable && (
+                              <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo công nợ điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(r.id)} data-testid={`copy-${r.invoiceNo || r.id}`}>
+                                Nhân bản
+                              </Btn>
+                            )}
                           </span>
                         </td>
                       </tr>
@@ -914,7 +937,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   );
 };
 
-/** Popup "Thêm loại tiền tệ" (nút + cạnh ô Loại tiền): Mã (3 chữ cái, không trùng), Tên, Tỷ giá tham khảo (tuỳ chọn). */
+/** Popup "Thêm loại tiền tệ" (nút + cạnh ô Loại tiền): Mã (1–12 chữ cái, không trùng), Tên, Tỷ giá tham khảo (tuỳ chọn). */
 const CurrencyModal: React.FC<{ onClose: () => void; onAdded: (c: CurrencyDef) => void; flash: Flash }> = ({ onClose, onAdded, flash }) => {
   const { currencies, addCurrency } = useReceivables();
   const [code, setCode] = useState('');
@@ -946,8 +969,8 @@ const CurrencyModal: React.FC<{ onClose: () => void; onAdded: (c: CurrencyDef) =
         </>
       }
     >
-      <FormRow label="Mã loại tiền" required hint="3 chữ cái theo ISO 4217, VD: AUD, KRW, CNY">
-        <input value={code} maxLength={3} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
+      <FormRow label="Mã loại tiền" required hint="1–12 chữ cái A–Z, VD: AUD, KRW, CNY">
+        <input value={code} maxLength={12} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="VD: AUD" className={`${erp.inputFull} font-mono uppercase`} data-testid="cur-code" autoFocus />
       </FormRow>
       <FormRow label="Tên loại tiền" required>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Đô la Úc" className={erp.inputFull} data-testid="cur-name" />
@@ -994,15 +1017,25 @@ const toDraft = (r?: Receivable): FormDraft =>
     ? { projectCode: r.projectCode, content: r.content, invoiceDate: r.invoiceDate, invoiceNo: r.invoiceNo, forecast: !!r.forecast, currency: r.currency, amountFx: fmtFx(r.amountFx, r.currency), rate: fmtRate(r.rate), vat: r.vat, dueDate: r.dueDate, note: r.note || '' }
     : { projectCode: '', content: '', invoiceDate: todayIso(), invoiceNo: '', forecast: false, currency: 'VND', amountFx: '', rate: '1', vat: '10', dueDate: addDays(todayIso(), 30), note: '' };
 
-const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: string) => void; flash: Flash }> = ({ id, onBack, onSaved, flash }) => {
-  const { items, currencies, save, remove, writable } = useReceivables();
+/** copyId: Nhân bản — màn Tạo công nợ điền sẵn dữ liệu của công nợ copyId (bỏ số hóa đơn vì không được trùng; không chép các lần thu, lịch sử). */
+const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: boolean; onBack: () => void; flash: Flash }> = ({ id, copyId, openReschedule, onBack, flash }) => {
+  const { items, currencies, save, remove, writable, reschedulable } = useReceivables();
   const { projects } = useBusinessProjects();
   const mobile = useIsMobile();
   const r = id ? items.find((x) => x.id === id) : undefined;
   const [editing, setEditing] = useState(!r);
-  const [f, setF] = useState<FormDraft>(() => toDraft(r));
+  const src = !id && copyId ? items.find((x) => x.id === copyId) : undefined;
+  const [f, setF] = useState<FormDraft>(() => (src ? { ...toDraft(src), invoiceNo: '' } : toDraft(r)));
   const [touched, setTouched] = useState(false);
-  const [dlg, setDlg] = useState<'collect' | 'resched' | 'delete' | 'currency' | null>(null);
+  // Mở từ nút "Điều chỉnh lịch thanh toán" trong email Quá hạn ⇒ mở sẵn popup (còn nợ + có quyền); không đủ điều kiện ⇒ báo lỗi, vẫn ở Chi tiết
+  const [dlg, setDlg] = useState<'collect' | 'resched' | 'delete' | 'currency' | null>(() => (openReschedule && r && remainingOf(r) > 0 && reschedulable(r) ? 'resched' : null));
+  useEffect(() => {
+    if (!openReschedule) return;
+    if (!r) flash('Công nợ không còn tồn tại hoặc anh/chị không có quyền xem.', 'error');
+    else if (!reschedulable(r)) flash('Anh/chị không có quyền điều chỉnh lịch thanh toán công nợ này.', 'error');
+    else if (!remainingOf(r)) flash('Công nợ đã thu đủ — không cần điều chỉnh lịch thanh toán.', 'error');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const codes = useMemo(
     () =>
       projects
@@ -1086,7 +1119,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
       setF({ ...toDraft(), projectCode: f.projectCode, currency: f.currency, rate: f.rate, vat: f.vat });
       setTouched(false);
     } else if (r) setEditing(false);
-    else onSaved(rec.id);
+    // Tạo mới: Lưu ⇒ lưu xong đóng màn tạo, về danh sách; Lưu và thêm mới ⇒ giữ màn, xoá trắng để nhập tiếp (anh Nam chốt 18/12/2026)
+    else onBack();
   };
 
   const ro = !editing;
@@ -1095,8 +1129,8 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
   return (
     <>
       <ErpTitleBar
-        crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : 'Tạo công nợ']}
-        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode || 'Không có mã dự án'} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : 'Tạo công nợ'}
+        crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : src ? 'Nhân bản công nợ' : 'Tạo công nợ']}
+        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode || 'Không có mã dự án'} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : src ? `Nhân bản công nợ — từ ${invName(src)}` : 'Tạo công nợ'}
         onBack={onBack}
         backLabel="Tổng hợp công nợ"
         backVariant="primary"
@@ -1120,20 +1154,24 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
         title={r ? 'Thông tin công nợ' : 'Thông tin hóa đơn phải thu'}
         icon={FileText}
         actions={
-          r && writable && (
+          r && (writable || reschedulable(r)) && (
             <>
-              <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('collect')} data-testid="detail-collect">
-                Thu tiền
-              </Btn>
-              <Btn icon={CalendarClock} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('resched')}>
-                Điều chỉnh lịch thanh toán
-              </Btn>
-              {!editing && (
+              {writable && (
+                <Btn variant="success" icon={HandCoins} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('collect')} data-testid="detail-collect">
+                  Thu tiền
+                </Btn>
+              )}
+              {reschedulable(r) && (
+                <Btn icon={CalendarClock} className="h-7" disabled={!remainingOf(r) || editing} onClick={() => setDlg('resched')} data-testid="detail-resched">
+                  Điều chỉnh lịch thanh toán
+                </Btn>
+              )}
+              {writable && !editing && (
                 <Btn icon={Pencil} className="h-7" onClick={() => (setF(toDraft(r)), setTouched(false), setEditing(true))}>
                   Sửa
                 </Btn>
               )}
-              {!editing && !r.payments.length && (
+              {writable && !editing && !r.payments.length && (
                 <Btn variant="danger" icon={Trash2} className="h-7" onClick={() => setDlg('delete')}>
                   Xoá
                 </Btn>
@@ -1159,12 +1197,12 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
                     Huỷ sửa
                   </Btn>
                 ) : (
-                  <Btn icon={Save} className="h-8" onClick={() => doSave(true)} data-testid="rec-save-next">
-                    Lưu & tạo tiếp
+                  <Btn icon={Save} className="h-8" onClick={() => doSave(true)} data-testid="rec-save-next" title="Lưu khoản này và giữ màn để nhập khoản tiếp theo">
+                    Lưu và thêm mới
                   </Btn>
                 )}
                 <Btn variant="primary" icon={Save} className="h-8" onClick={() => doSave(false)} data-testid="rec-save">
-                  {r ? 'Lưu thay đổi' : 'Lưu công nợ'}
+                  {r ? 'Lưu thay đổi' : 'Lưu'}
                 </Btn>
               </span>
             </div>
@@ -1214,7 +1252,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
           <FormRow label="Giám đốc khối" hint="GĐ khối của dự án — tự lấy theo mã dự án">
             <input value={proj ? proj.gdk || 'Dự án chưa có GĐ khối' : ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-gdk" />
           </FormRow>
-          <FormRow label="Sale (Giám đốc kinh doanh)" hint="Sale của dự án — trường Giám đốc kinh doanh ở Danh sách dự án; cùng GĐ khối, AM được xem và nhận email nhắc công nợ của dự án này">
+          <FormRow label="Sale (Giám đốc kinh doanh)" hint="Sale của dự án — trường Giám đốc kinh doanh ở Danh sách dự án; cùng GĐ khối, AM được xem công nợ của dự án này (email nhắc: vai trò Sale nhận toàn bộ công nợ)">
             <input value={proj ? proj.sale || 'Dự án chưa có Giám đốc kinh doanh' : ''} disabled className={`${erp.inputFull} bg-slate-50`} data-testid="f-sale" />
           </FormRow>
           <FormRow label="Nội dung" required error={show('content')} className="md:col-span-2">
@@ -1475,7 +1513,7 @@ const FormScreen: React.FC<{ id?: string; onBack: () => void; onSaved: (id: stri
 // Trang
 // ==========================================================================
 export const ReceivablePage: React.FC = () => {
-  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string } | { k: 'perm' }>({ k: 'list' });
+  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string; resched?: boolean } | { k: 'perm' }>({ k: 'list' });
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
@@ -1489,11 +1527,11 @@ export const ReceivablePage: React.FC = () => {
         </div>
       )}
       {screen.k === 'list' ? (
-        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onPerm={() => setScreen({ k: 'perm' })} flash={flash} />
+        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} onPerm={() => setScreen({ k: 'perm' })} flash={flash} />
       ) : screen.k === 'perm' ? (
-        <PermissionScreen onBack={() => setScreen({ k: 'list' })} flash={flash} />
+        <PermissionScreen onBack={() => setScreen({ k: 'list' })} onOpenReceivable={(id, resched) => setScreen({ k: 'form', id, resched })} flash={flash} />
       ) : (
-        <FormScreen key={screen.id || 'new'} id={screen.id} onBack={() => setScreen({ k: 'list' })} onSaved={(id) => setScreen({ k: 'form', id })} flash={flash} />
+        <FormScreen key={`${screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')}-${screen.resched ? 'r' : ''}`} id={screen.id} copyId={screen.copy} openReschedule={screen.resched} onBack={() => setScreen({ k: 'list' })} flash={flash} />
       )}
     </ErpPage>
   );

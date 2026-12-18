@@ -11,7 +11,7 @@
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BizProject, CashInEntry, matchProject, useBusinessProjects } from './BusinessProjectContext';
-import { DEFAULT_PERMS, PermMatrix, canWrite, visibleFor } from './receivablePermission';
+import { DEFAULT_PERMS, NotifyMail, PermMatrix, canReschedule, canWrite, notifyPlan, notifyRowOf, visibleFor } from './receivablePermission';
 
 /** Mã loại tiền (ISO 4217, 3 chữ cái in hoa) — danh mục thêm được ngay trên màn Tạo công nợ (nút +). */
 export type Currency = string;
@@ -30,10 +30,10 @@ export const SEED_CURRENCIES: CurrencyDef[] = [
   { code: 'JPY', name: 'Yên Nhật', refRate: 170 },
   { code: 'SGD', name: 'Đô la Singapore', refRate: 19_500 },
 ];
-/** Kiểm tra loại tiền mới: mã 3 chữ cái A–Z, không trùng; tên bắt buộc; tỷ giá (nếu nhập) > 0. Trả lỗi đầu tiên hoặc "". */
+/** Kiểm tra loại tiền mới: mã 1–12 chữ cái A–Z (khớp code), không trùng; tên bắt buộc; tỷ giá (nếu nhập) > 0. Trả lỗi đầu tiên hoặc "". */
 export const currencyError = (c: { code: string; name: string; refRate?: number | null }, list: CurrencyDef[]) =>
-  !/^[A-Z]{3}$/.test(c.code)
-    ? 'Mã loại tiền gồm đúng 3 chữ cái A–Z (theo ISO 4217, VD: AUD, KRW, CNY).'
+  !/^[A-Z]{1,12}$/.test(c.code)
+    ? 'Mã loại tiền gồm 1–12 chữ cái A–Z (VD: AUD, KRW, CNY).'
     : list.some((x) => x.code === c.code)
       ? `Loại tiền ${c.code} đã có trong danh mục.`
       : !c.name.trim()
@@ -345,7 +345,8 @@ const seedPayments = (recs: Receivable[], cash: CashInEntry[], projects: BizProj
 
 /**
  * Dữ liệu mẫu cho email nhắc công nợ: 3 công nợ mẫu còn nợ mới nhất được đặt lại hạn TT theo hôm nay
- * — đến hạn hôm nay, còn 2 ngày, còn 4 ngày — để thấy đủ email Đến hạn / Sắp đến hạn (các công nợ cũ là Quá hạn).
+ * — đến hạn hôm nay, còn 5 ngày, còn 3 ngày (đổi hạn 08:00 hôm nay) — để email hôm nay có đủ Đến hạn / Sắp đến hạn
+ * (Sắp đến hạn chỉ gửi 1 lần / hạn TT: ngày còn 5 ngày, hoặc lần gửi đầu sau khi đổi hạn; các công nợ cũ là Quá hạn).
  */
 const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
   const today = todayIso();
@@ -353,16 +354,16 @@ const seedRemindDemo = (recs: Receivable[]): Receivable[] => {
     .filter((r) => r.seed && remainingOf(r) > 0 && r.invoiceDate <= today)
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate))
     .slice(0, 3);
-  const shift = [0, 2, 4];
+  const shift = [0, 5, 3];
   return recs.map((r) => {
     const i = picks.indexOf(r);
     if (i < 0) return r;
     const due = addDays(today, shift[i]);
-    // Công nợ "còn 4 ngày": ghi là đã điều chỉnh lịch thanh toán 1 lần (minh hoạ ghi chú "Đã đổi hạn n lần" ở cột Hạn TT)
+    // Công nợ "còn 3 ngày": đổi hạn 08:00 hôm nay (minh hoạ "Đã đổi hạn n lần" ở cột Hạn TT và email Sắp đến hạn gửi lại cho hạn mới)
     if (i === 2) {
       const orig = r.dueDate < today ? r.dueDate : addDays(today, -9);
       const d = (x: string) => x.split('-').reverse().join('/');
-      return { ...r, dueDate: due, history: [...r.history, { at: `${addDays(today, -2)}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(orig)} → ${d(due)}`, reason: 'Khách hàng xin lùi hạn (dữ liệu mẫu)' }] };
+      return { ...r, dueDate: due, history: [...r.history, { at: `${today}T01:00:00.000Z`, by: 'Kế toán công nợ', action: 'Điều chỉnh lịch thanh toán' as const, detail: `Hạn thanh toán ${d(orig)} → ${d(due)}`, reason: 'Khách hàng xin lùi hạn (dữ liệu mẫu)' }] };
     }
     return { ...r, dueDate: due };
   });
@@ -492,11 +493,13 @@ type Ctx = {
   addCurrency: (c: CurrencyDef, by: string) => string;
   /** Tạo mới hoặc sửa thông tin (ghi lịch sử nội dung đã sửa). */
   save: (r: Receivable, by: string) => void;
-  collect: (id: string, p: Omit<RecPayment, 'id' | 'at' | 'by'>, by: string) => void;
-  reschedule: (id: string, newDue: string, reason: string, by: string) => void;
+  /** Ghi nhận 1 lần thu; trả số người nhận email Phát sinh khoản thu. */
+  collect: (id: string, p: Omit<RecPayment, 'id' | 'at' | 'by'>, by: string) => number;
+  /** Điều chỉnh hạn TT; trả số người nhận email Đã điều chỉnh lịch thanh toán. */
+  reschedule: (id: string, newDue: string, reason: string, by: string) => number;
   remove: (id: string) => void;
   /** Import dữ liệu cũ: thêm các công nợ đã kiểm tra (kèm lần thu = số Đã TT trong file). */
-  importMany: (recs: Receivable[]) => void;
+  importMany: (recs: Receivable[], by: string) => number;
   /** Ma trận quyền theo vai trò (xem theo dự án / xem toàn bộ / ghi / nhận email nhắc). */
   perms: PermMatrix;
   savePerms: (m: PermMatrix) => void;
@@ -505,8 +508,15 @@ type Ctx = {
   setViewer: (name: string) => void;
   /** Công nợ người đang xem được phép thấy. */
   visible: Receivable[];
-  /** Người đang xem có quyền Ghi công nợ. */
+  /** Người đang xem có quyền Ghi công nợ (không gồm điều chỉnh lịch TT). */
   writable: boolean;
+  /** Người đang xem điều chỉnh được lịch TT của công nợ này (quyền Điều chỉnh lịch thanh toán + trong phạm vi xem). */
+  reschedulable: (r: Receivable) => boolean;
+  /**
+   * Email thông báo đã "gửi" trong phiên (Đã điều chỉnh lịch TT, Phát sinh khoản thu), mới nhất trước.
+   * @an-giao-dien CHỈ-PROTOTYPE: hộp thư giả lập để xem email gửi ngay — hệ thống thật gửi email, không có danh sách trên màn (D-17 g).
+   */
+  outbox: NotifyMail[];
   /**
    * Số liệu chốt lúc 23:00 ngày `day` (đã qua) — công nợ người đang xem được thấy.
    * Mỗi ngày chỉ dựng một lần rồi giữ nguyên (không thay đổi theo các thao tác sau đó, kể cả xoá công nợ).
@@ -575,19 +585,21 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
   const collect: Ctx['collect'] = (id, p, by) => {
     const r = items.find((x) => x.id === id);
-    if (!r) return;
+    if (!r) return 0;
     const pm: RecPayment = { ...p, id: `P-${Date.now()}`, by, at: now() };
     // Lần thu mới ⇒ effect đồng bộ thêm 1 dòng Dòng tiền thu ở Báo cáo hiệu quả dự án
     setItems((xs) => xs.map((x) => (x.id === id ? { ...x, payments: [...x.payments, pm], history: [...x.history, paidLog(pm)] } : x)));
+    const after = { ...r, payments: [...r.payments, pm] };
+    return notify('collected', [{ r: after, row: notifyRowOf(after, { payDate: pm.date, payAmount: creditOf(pm), payNote: pm.note, paid: paidOf(after) }) }], by);
   };
-  const reschedule: Ctx['reschedule'] = (id, newDue, reason, by) =>
-    setItems((xs) =>
-      xs.map((x) =>
-        x.id === id
-          ? { ...x, dueDate: newDue, history: [...x.history, { at: now(), by, action: 'Điều chỉnh lịch thanh toán', detail: `Hạn thanh toán ${dmy(x.dueDate)} → ${dmy(newDue)}`, reason }] }
-          : x,
-      ),
-    );
+  const reschedule: Ctx['reschedule'] = (id, newDue, reason, by) => {
+    const r = items.find((x) => x.id === id);
+    if (!r) return 0;
+    const log: RecLog = { at: now(), by, action: 'Điều chỉnh lịch thanh toán', detail: `Hạn thanh toán ${dmy(r.dueDate)} → ${dmy(newDue)}`, reason };
+    setItems((xs) => xs.map((x) => (x.id === id ? { ...x, dueDate: newDue, history: [...x.history, log] } : x)));
+    const after = { ...r, dueDate: newDue, history: [...r.history, log] };
+    return notify('rescheduled', [{ r: after, row: notifyRowOf(after, { oldDue: r.dueDate, newDue, reason, dueChanges: dueChangesOf(after) }) }], by);
+  };
   // Công nợ bị xoá vẫn được giữ lại (kèm giờ xoá) để số liệu đã chốt của các ngày trước không đổi
   const [removed, setRemoved] = useState<{ r: Receivable; at: string }[]>([]);
   const remove: Ctx['remove'] = (id) => {
@@ -595,13 +607,28 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (r) setRemoved((rs) => [...rs, { r, at: now() }]);
     setItems((xs) => xs.filter((x) => x.id !== id));
   };
-  const importMany: Ctx['importMany'] = (recs) => setItems((xs) => [...recs, ...xs]);
+  const importMany: Ctx['importMany'] = (recs, by) => {
+    setItems((xs) => [...recs, ...xs]);
+    // Mỗi dòng có Đã TT ⇒ 1 khoản thu; gộp 1 email / người nhận / lần import (🔶 D-27 d)
+    const paidRows = recs.filter((r) => r.payments.length).map((r) => ({ r, row: notifyRowOf(r, { payDate: r.payments[0].date, payAmount: paidOf(r), paid: paidOf(r) }) }));
+    return paidRows.length ? notify('collected', paidRows, by) : 0;
+  };
 
-  // ---------- Phân quyền (xem theo dự án, ghi, nhận email nhắc) ----------
+  // ---------- Phân quyền (xem theo dự án, ghi, điều chỉnh lịch, nhận email) ----------
   const [perms, savePerms] = useState<PermMatrix>(DEFAULT_PERMS);
   const [viewer, setViewer] = useState(DEFAULT_VIEWER);
   const visible = React.useMemo(() => visibleFor(viewer, items, projects, perms), [viewer, items, projects, perms]);
   const writable = canWrite(viewer, projects, perms);
+  const reschedulable = (r: Receivable) => canReschedule(viewer, r, projects, perms);
+
+  // ---------- Email thông báo gửi ngay (giả lập) ----------
+  const [outbox, setOutbox] = useState<NotifyMail[]>([]);
+  /** Lập email thông báo theo phân quyền hiện tại, đưa vào hộp thư giả lập; trả số người nhận. */
+  function notify(kind: 'rescheduled' | 'collected', recs: Parameters<typeof notifyPlan>[1], by: string) {
+    const mails = notifyPlan(kind, recs, projects, perms, by, now());
+    setOutbox((xs) => [...mails, ...xs]);
+    return mails.length;
+  }
 
   // ---------- Số liệu chốt 23:00 hàng ngày ----------
   // Giả lập bảng chốt số liệu: ngày đã qua giờ chốt được dựng 1 lần từ lịch sử (snapshotOf) rồi đóng băng trong phiên làm việc.
@@ -620,7 +647,7 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [items, removed, viewer, projects, perms],
   );
 
-  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable, snapshotAt }}>{children}</C.Provider>;
+  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable, reschedulable, outbox, snapshotAt }}>{children}</C.Provider>;
 };
 
 export const useReceivables = () => {

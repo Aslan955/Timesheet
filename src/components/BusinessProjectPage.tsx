@@ -134,7 +134,7 @@ import {
   isClosePending,
   type CloseReview,
 } from '../business/BusinessProjectContext';
-import { execDivisionOf, isCrossDivision, hodOfDivision, canSetExecDivision } from '../business/BusinessProjectContext';
+import { execDivisionOf, isCrossDivision, hodOfDivision, canSetExecDivision, fiscalYearOf, currentFiscalYear, fiscalSpan } from '../business/BusinessProjectContext';
 import { ProjectCloseModal, closeModeOf } from './ProjectCloseModal';
 import type { CloseExtraCost, CloseExtraKey } from '../business/BusinessProjectContext';
 type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
@@ -432,8 +432,8 @@ const pakdVersionText = (p: BizProject) => {
   return `V${v.version}${v.warranty ? ' bảo hành' : ''}, ${pakdStateLabel(v)}`;
 };
 
-/** Năm của dự án dùng cho bộ lọc Năm: năm ký HĐ (đã ký) → năm dự kiến ký HĐ → năm tạo yêu cầu. */
-const projectYear = (p: BizProject) => (signedDate(p) || p.expectedSignDate || p.createdAt || '').slice(0, 4);
+/** Năm tài chính của dự án (04/N–03/N+1, D-37) dùng cho bộ lọc Năm: theo ngày ký HĐ (đã ký) → ngày dự kiến ký HĐ → ngày tạo yêu cầu. */
+const projectYear = (p: BizProject) => fiscalYearOf(signedDate(p) || p.expectedSignDate || p.createdAt || '');
 
 /** Dự án đang chờ đúng vai trò này: GĐK duyệt mã + PAKD chờ GĐ khối; Kế toán / BOD theo bước — gồm bản bị trả về, không tính BOD duyệt thẳng, không tính dự án Pending. */
 const approvalNeededBy = (p: BizProject, role: BizRole) =>
@@ -860,12 +860,12 @@ const ProjectList: React.FC<{
   useEffect(() => setPendingMine(false), [role]);
   const { targets } = useBusinessProjects();
   const years = useMemo(() => {
-    const ys = new Set([String(new Date().getFullYear())]);
+    const ys = new Set([String(currentFiscalYear())]);
     projects.forEach((p) => ys.add(projectYear(p)));
     Object.keys(targets).forEach((y) => ys.add(y)); // năm đã có mục tiêu kinh doanh (kể cả chưa có dự án)
     return [...ys].filter(Boolean).sort();
   }, [projects, targets]);
-  const [year, setYear] = useState(() => String(new Date().getFullYear()));
+  const [year, setYear] = useState(() => String(currentFiscalYear()));
   const [deciding, setDeciding] = useState<BizProject | null>(null);
   const [contractOf, setContractOf] = useState<BizProject | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -956,10 +956,10 @@ const ProjectList: React.FC<{
           <>
             <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
               Năm
-              <select value={year} onChange={(e) => setYear(e.target.value)} className={`${erp.input} h-7 w-24`}>
+              <select value={year} onChange={(e) => setYear(e.target.value)} className={`${erp.input} h-7 w-52`} title="Năm N = từ tháng 4/N đến hết tháng 3/N+1" data-testid="bp-year">
                 <option value="">Tất cả</option>
                 {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
+                  <option key={y} value={y}>{y} ({fiscalSpan(y)})</option>
                 ))}
               </select>
             </label>

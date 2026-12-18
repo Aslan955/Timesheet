@@ -49,6 +49,7 @@ import {
   ListOrdered as ListOrderedIcon,
   SquareKanban,
   Landmark,
+  LayoutDashboard,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -251,6 +252,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Quản lý ứng viên', icon: Users },
       { title: 'Mẫu email', icon: Mail },
       { title: 'Báo cáo theo khối', icon: BarChart3 },
+      { title: 'Dashboard team TA', icon: LayoutDashboard },
       {
         title: 'Danh mục tuyển dụng',
         icon: ListChecks,
@@ -283,6 +285,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Quản lý Đơn từ', icon: Inbox },
       { title: 'Timesheet', icon: Calendar },
       { title: 'Timesheet V2', icon: Calendar },
+      { title: 'Timesheet V3', icon: Calendar },
       { title: 'Bảng công dự án', icon: Briefcase },
       { title: 'Duyệt Timesheet', icon: UserCheck },
       { title: 'Chấm công', icon: Clock },

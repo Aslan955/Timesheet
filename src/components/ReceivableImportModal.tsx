@@ -97,7 +97,7 @@ const parseVat = (v: unknown): VatRate | '' | null => {
 export type ImportRow = { line: number; errors: string[]; warnings: string[]; rec?: Receivable; code: string; invoiceNo: string };
 
 export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: string, k?: 'ok' | 'error') => void }> = ({ onClose, flash }) => {
-  const { items, currencies, importMany } = useReceivables();
+  const { items, currencies, importMany, viewer } = useReceivables();
   const { projects } = useBusinessProjects();
   const [file, setFile] = useState<File | null>(null);
   const [fileErr, setFileErr] = useState('');
@@ -281,8 +281,8 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
   const warn = ok.filter((r) => r.warnings.length);
   const doImport = () => {
     if (!ok.length) return;
-    importMany(ok.map((r) => r.rec!));
-    flash(`Đã import ${ok.length} hóa đơn công nợ${bad.length ? `, bỏ qua ${bad.length} dòng lỗi` : ''}`);
+    const sent = importMany(ok.map((r) => r.rec!), viewer);
+    flash(`Đã import ${ok.length} hóa đơn công nợ${bad.length ? `, bỏ qua ${bad.length} dòng lỗi` : ''}${sent ? ` · đã gửi email Phát sinh khoản thu (gộp 1 email / người) tới ${sent} người` : ''}`);
     onClose();
   };
   const th = `${erp.th} border-t-0`;

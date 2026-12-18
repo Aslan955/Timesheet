@@ -28,7 +28,7 @@ import {
   useLoans,
   usageOf,
 } from '../../business/loanStore';
-import { Filter, LineModal } from './LoanForms';
+import { ACTOR, Filter, LineModal, liveFormat, parseNum } from './LoanForms';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
 import { InterestTab, LOAN_TAB_EVENT } from './LoanInterest';
 
@@ -44,6 +44,69 @@ export const LINE_CLS: Record<LineState, string> = {
 };
 
 // ==========================================================================
+// Sửa trực tiếp trên bảng (anh Nam chốt 18/12/2026): bấm ô ⇒ ô nhập; Enter / bấm ra ngoài ⇒ lưu; Esc ⇒ huỷ
+// ==========================================================================
+type InlineKind = 'text' | 'money' | 'date';
+const InlineEdit: React.FC<{ kind: InlineKind; value: string | number; display: React.ReactNode; onSave: (v: string | number) => boolean; testid?: string; align?: 'left' | 'right' | 'center'; title?: string }> = ({
+  kind,
+  value,
+  display,
+  onSave,
+  testid,
+  align = 'left',
+  title = 'Bấm để sửa',
+}) => {
+  const [on, setOn] = useState(false);
+  const [text, setText] = useState('');
+  const start = () => (setText(kind === 'money' ? (value ? money(Number(value)) : '') : String(value || '')), setOn(true));
+  const done = (save: boolean) => {
+    setOn(false);
+    if (!save) return;
+    const v = kind === 'money' ? parseNum(text) : text.trim();
+    if (v !== value) onSave(v);
+  };
+  if (!on)
+    return (
+      <button
+        type="button"
+        title={title}
+        onClick={(e) => (e.stopPropagation(), start())}
+        className={`w-full min-h-[22px] px-1 -mx-1 rounded-[3px] border border-transparent hover:border-dashed hover:border-[#1f5fa8] hover:bg-[#eef4fb] cursor-text ${align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left'}`}
+        data-testid={testid}
+      >
+        {display}
+      </button>
+    );
+  // Nút Lưu / Huỷ cạnh ô nhập: onMouseDown chặn mất focus để bấm Huỷ không bị tính là "bấm ra ngoài ⇒ lưu"
+  const keep = (e: React.MouseEvent) => (e.preventDefault(), e.stopPropagation());
+  return (
+    <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+    <input
+      autoFocus
+      type={kind === 'date' ? 'date' : 'text'}
+      inputMode={kind === 'money' ? 'decimal' : undefined}
+      value={text}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setText(kind === 'money' ? liveFormat(e.target.value) : e.target.value)}
+      onBlur={() => done(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.preventDefault(), done(true));
+        if (e.key === 'Escape') (e.preventDefault(), done(false));
+      }}
+      className={`${erp.input} h-7 w-full ${kind === 'money' ? 'min-w-[150px]' : kind === 'date' ? 'min-w-[130px]' : 'min-w-[120px]'} text-[12px] !border-[#1f5fa8] ${align === 'right' ? 'text-right tabular-nums' : ''}`}
+      data-testid={testid ? `${testid}-input` : undefined}
+    />
+      <button type="button" title="Lưu (Enter)" onMouseDown={keep} onClick={() => done(true)} className="shrink-0 h-7 px-2 rounded-[3px] bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer" data-testid={testid ? `${testid}-save` : undefined}>
+        Lưu
+      </button>
+      <button type="button" title="Huỷ (Esc)" onMouseDown={keep} onClick={() => done(false)} className="shrink-0 h-7 px-2 rounded-[3px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-[11.5px] cursor-pointer" data-testid={testid ? `${testid}-cancel` : undefined}>
+        Huỷ
+      </button>
+    </span>
+  );
+};
+
+// ==========================================================================
 // Tab Hạn mức tín dụng
 // ==========================================================================
 const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
@@ -52,6 +115,21 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [fEnt, setFEnt] = useState('');
   const [fState, setFState] = useState('');
   const [edit, setEdit] = useState<CreditLine | null | 'new'>(null);
+  /** Lưu 1 ô sửa trực tiếp: kiểm tra như popup Sửa hạn mức (ngày đến sau ngày từ, có ít nhất 1 hạn mức). */
+  const LABELS: Record<string, string> = { branch: 'Chi nhánh', number: 'Số hợp đồng', from: 'Từ ngày', to: 'Đến ngày', limitLoan: 'Hạn mức Vay, BLTT, LC', limitBl: 'Hạn mức BL khác' };
+  const saveField = (c: CreditLine, k: 'branch' | 'number' | 'from' | 'to' | 'limitLoan' | 'limitBl', v: string | number) => {
+    const { id, history, ...rest } = c;
+    void history;
+    const d = { ...rest, [k]: v };
+    const err = d.from && d.to && d.to <= d.from ? 'Đến ngày phải sau Từ ngày' : !d.limitLoan && !d.limitBl ? 'Nhập ít nhất 1 hạn mức' : '';
+    if (err) {
+      flash(`${err} — chưa lưu`, 'error');
+      return false;
+    }
+    loanActions.saveLine(id, d, ACTOR);
+    flash(`Đã sửa ${LABELS[k]}${c.number ? ` · HĐ ${c.number}` : ''} (${bankCode(c.bankId)} × ${entityCode(c.entityId)})`);
+    return true;
+  };
   const rows = useMemo(() => {
     const order: Record<LineState, number> = { 'Còn hiệu lực': 0, 'Sắp hết hạn': 1, 'Thiếu ngày hiệu lực': 2, 'Chưa hiệu lực': 3, 'Đã hết hạn': 4 };
     return st.lines
@@ -99,7 +177,15 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       label: 'Chi nhánh',
       td: 'min-w-[110px]',
       tdProps: (r) => ({ 'data-testid': `ln-line-branch-${r.c.id}` }),
-      cell: (r) => (r.c.branch ? <span className="text-slate-700">{r.c.branch}</span> : <span className="text-slate-400 text-[11.5px]">Chưa nhập</span>),
+      cell: (r) => (
+        <InlineEdit
+          kind="text"
+          value={r.c.branch}
+          display={r.c.branch ? <span className="text-slate-700">{r.c.branch}</span> : <span className="text-slate-400 text-[11.5px]">Chưa nhập</span>}
+          onSave={(v) => saveField(r.c, 'branch', v)}
+          testid={`ln-inl-branch-${r.c.id}`}
+        />
+      ),
       filter: (r) => r.c.branch || 'Chưa nhập',
     },
     {
@@ -118,7 +204,13 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       tdProps: () => ({ onClick: (e) => e.stopPropagation() }),
       cell: ({ c, cur, state }) => (
         <>
-          <span className={c.number ? 'font-semibold text-slate-800' : 'font-semibold text-slate-400'}>{c.number || 'Chưa nhập số HĐ'}</span>
+          <InlineEdit
+            kind="text"
+            value={c.number}
+            display={<span className={c.number ? 'font-semibold text-slate-800' : 'font-semibold text-slate-400'}>{c.number || 'Chưa nhập số HĐ'}</span>}
+            onSave={(v) => saveField(c, 'number', v)}
+            testid={`ln-inl-number-${c.id}`}
+          />
           {!cur && <span className="block text-[11px] text-slate-500">HĐ cũ — đã cấp lại</span>}
           <span className="flex flex-wrap items-center gap-1 mt-0.5">
             <Tag cls={LINE_CLS[state]}>{state}</Tag>
@@ -130,10 +222,27 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       ),
       filter: (r) => r.c.number || 'Chưa nhập số HĐ',
     },
-    { key: 'from', label: 'Từ ngày', group: G1, td: 'text-center whitespace-nowrap', cell: (r) => dmy(r.c.from) || <span className="text-slate-300">—</span>, date: (r) => r.c.from },
-    { key: 'to', label: 'Đến ngày', group: G1, td: 'text-center whitespace-nowrap', cell: (r) => dmy(r.c.to) || <span className="text-slate-300">—</span>, date: (r) => r.c.to },
-    { key: 'limitLoan', label: 'Vay, BLTT, LC', group: G2, align: 'right', td: erp.num, cell: (r) => money(r.c.limitLoan), foot: (rs) => money(liveOf(rs).reduce((s, r) => s + r.c.limitLoan, 0)) },
-    { key: 'limitBl', label: 'BL khác', group: G2, align: 'right', td: erp.num, cell: (r) => money(r.c.limitBl), foot: (rs) => money(liveOf(rs).reduce((s, r) => s + r.c.limitBl, 0)) },
+    ...(['from', 'to'] as const).map(
+      (k): GridCol<LineRow> => ({
+        key: k,
+        label: k === 'from' ? 'Từ ngày' : 'Đến ngày',
+        group: G1,
+        td: 'text-center whitespace-nowrap',
+        cell: (r) => <InlineEdit kind="date" align="center" value={r.c[k]} display={dmy(r.c[k]) || <span className="text-slate-300">—</span>} onSave={(v) => saveField(r.c, k, v)} testid={`ln-inl-${k}-${r.c.id}`} />,
+        date: (r) => r.c[k],
+      }),
+    ),
+    ...(['limitLoan', 'limitBl'] as const).map(
+      (k): GridCol<LineRow> => ({
+        key: k,
+        label: k === 'limitLoan' ? 'Vay, BLTT, LC' : 'BL khác',
+        group: G2,
+        align: 'right',
+        td: erp.num,
+        cell: (r) => <InlineEdit kind="money" align="right" value={r.c[k]} display={money(r.c[k])} onSave={(v) => saveField(r.c, k, Number(v))} testid={`ln-inl-${k}-${r.c.id}`} />,
+        foot: (rs) => money(liveOf(rs).reduce((s, r) => s + r.c[k], 0)),
+      }),
+    ),
     { key: 'u1', label: 'Vay, BLTT, LC', group: G3, align: 'right', td: erp.num, cell: (r) => (r.cur ? num(r.u.u1) : oldCell), foot: (rs) => money(curOf(rs).reduce((s, r) => s + r.u.u1, 0)) },
     { key: 'u2', label: 'BL khác', group: G3, align: 'right', td: erp.num, cell: (r) => (r.cur ? num(r.u.u2) : oldCell), foot: (rs) => money(curOf(rs).reduce((s, r) => s + r.u.u2, 0)) },
     ...(['r1', 'r2'] as const).map(
@@ -190,7 +299,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm hạn mức
           </Btn>
         }
-        footer="Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: trần chung = hạn mức lớn hơn; nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn còn = số đó + phần chênh 2 hạn mức (không vượt hạn mức riêng). Vd 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn 11.9, BL khác còn 31.9. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ); phần Vay, BLTT, LC tính tài sản Đang thế chấp + Dự kiến, phần BL khác chỉ tính Đang thế chấp. Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
+        footer="Sửa trực tiếp: bấm vào ô Chi nhánh, Số hợp đồng, Từ ngày, Đến ngày, Hạn mức được cấp ⇒ nhập ⇒ bấm Lưu (hoặc Enter, bấm ra ngoài), Huỷ / Esc để bỏ; nút Sửa mở popup đủ thông tin (ngân hàng, đơn vị, tỷ lệ TSBĐ, ghi chú, file). Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: trần chung = hạn mức lớn hơn; nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn còn = số đó + phần chênh 2 hạn mức (không vượt hạn mức riêng). Vd 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn 11.9, BL khác còn 31.9. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ); phần Vay, BLTT, LC tính tài sản Đang thế chấp + Dự kiến, phần BL khác chỉ tính Đang thế chấp. Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả ngân hàng" options={st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-bank" />

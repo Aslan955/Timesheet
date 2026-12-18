@@ -10,15 +10,14 @@
  *  • Bảng theo khối (Z = mục tiêu, AA = đã ký, AB = chưa ký)
  *      Giá trị mục tiêu (Z)   = mục tiêu khối đăng ký đầu năm
  *      Giá trị đã ký (AA)     = Σ giá trị hợp đồng ký của dự án đã ký (ngày ký trong năm)
- *      Giá trị chưa ký (AB)   = Σ giá trị hợp đồng dự kiến của dự án chưa ký (dự kiến ký trong năm, chưa đóng / kết thúc)
+ *      Giá trị chưa ký (AB)   = Σ giá trị hợp đồng dự kiến của dự án chưa ký (dự kiến ký trong năm; không xét trạng thái dự án — kể cả Pending, Kết thúc, D-38)
  *      Còn thiếu so với mục tiêu = Z − AA − AB
  *      % Đạt                  = (AA + AB) / Z
  * ĐVT: VNĐ.
  */
 import React, { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { Target, Pencil, X, Save, BarChart3 } from 'lucide-react';
-import { BizProject, DIVISIONS, signedDate, signedValue, useBusinessProjects } from '../business/BusinessProjectContext';
+import { BizProject, DIVISIONS, fiscalSpan, fiscalYearOf, signedDate, signedValue, useBusinessProjects } from '../business/BusinessProjectContext';
 import { Btn, Panel, erp } from './erp/Erp';
 
 import { PagedRows } from './erp/Paging';
@@ -42,10 +41,10 @@ export const trackerRows = (projects: BizProject[], year: string, divisions: str
     const list = projects.filter((p) => p.division === d);
     const signedList = list.filter((p) => {
       const sd = signedDate(p);
-      return sd ? !year || sd.startsWith(year) : false;
+      return sd ? !year || fiscalYearOf(sd) === year : false;
     });
     const unsignedList = list.filter(
-      (p) => !p.contractSigned && p.status !== 'Kết thúc' && p.status !== 'Pending' && (!year || (p.expectedSignDate || '').startsWith(year)),
+      (p) => !p.contractSigned && (!year || fiscalYearOf(p.expectedSignDate || '') === year),
     );
     const signed = signedList.reduce((s, p) => s + signedValue(p), 0);
     const expected = unsignedList.reduce((s, p) => s + p.expectedRevenue, 0);
@@ -89,9 +88,8 @@ const RowCells: React.FC<{ r: Row; total?: boolean }> = ({ r, total }) => {
 };
 
 export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; division: string }> = ({ projects, year, division }) => {
-  const { targets, setYearTargets } = useBusinessProjects();
-  const [editing, setEditing] = useState(false);
-  const activeModalYear = year || String(new Date().getFullYear());
+  // Mục tiêu năm do BOD duyệt ở màn Mục tiêu kinh doanh; Sổ theo dõi chỉ đọc (D-29 — bỏ nút Đặt mục tiêu)
+  const { targets } = useBusinessProjects();
   const yearTargets = useMemo(() => {
     if (year) return targets[year] || {};
     const agg: Record<string, number> = {};
@@ -121,7 +119,7 @@ export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; di
       <div className="bg-white border border-slate-300 border-t-[3px] border-t-[#1f5fa8] rounded-[4px] flex flex-col">
         <div className="px-4 pt-3">
           <p className="text-[12px] font-semibold text-slate-600">
-            {year ? `Giá trị hợp đồng dự kiến ký năm ${year}` : 'Giá trị hợp đồng dự kiến ký (tất cả các năm)'}
+            {year ? `Giá trị hợp đồng dự kiến ký năm ${year} (${fiscalSpan(year)})` : 'Giá trị hợp đồng dự kiến ký (tất cả các năm)'}
             {division && ` · Khối ${division}`}
           </p>
           <p className="text-right text-[23px] font-bold text-[#1e3a5f] tabular-nums leading-tight mt-2 whitespace-nowrap">{money(total.planned)}</p>
@@ -152,7 +150,7 @@ export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; di
 
       {/* Theo khối */}
       <Panel
-        title={year ? `Theo khối so với mục tiêu năm ${year}` : 'Theo khối so với mục tiêu (Tất cả)'}
+        title={year ? `Theo khối so với mục tiêu năm ${year} (${fiscalSpan(year)})` : 'Theo khối so với mục tiêu (Tất cả)'}
         icon={BarChart3}
         noPad
         actions={
@@ -168,12 +166,9 @@ export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; di
                 <span className="w-[2px] h-3.5 bg-slate-900" /> Mục tiêu
               </span>
             </span>
-            <Btn icon={Target} className="h-7" onClick={() => setEditing(true)}>
-              Đặt mục tiêu
-            </Btn>
           </>
         }
-        footer={`ĐVT: VNĐ · Đã ký = Σ giá trị HĐ ký của dự án đã ký${year ? ' (ngày ký trong năm)' : ''} · Chưa ký = Σ giá trị HĐ dự kiến của dự án chưa ký${year ? ', dự kiến ký trong năm' : ''} · Còn thiếu = Mục tiêu − Đã ký − Chưa ký · % Đạt = (Đã ký + Chưa ký) / Mục tiêu`}
+        footer={`ĐVT: VNĐ · Đã ký = Σ giá trị HĐ ký của dự án đã ký${year ? ' (ngày ký trong năm tài chính, từ 04/N đến hết 03/N+1)' : ''} · Chưa ký = Σ giá trị HĐ dự kiến của dự án chưa ký${year ? ', dự kiến ký trong năm' : ''} · Còn thiếu = Mục tiêu − Đã ký − Chưa ký · % Đạt = (Đã ký + Chưa ký) / Mục tiêu`}
       >
         <div className="overflow-x-auto">
           <table className={erp.table}>
@@ -203,88 +198,6 @@ export const ProjectTracker: React.FC<{ projects: BizProject[]; year: string; di
           </table>
         </div>
       </Panel>
-
-      <AnimatePresence>
-        {editing && (
-          <TargetModal
-            key="targets"
-            year={activeModalYear}
-            initial={targets[activeModalYear] || {}}
-            onClose={() => setEditing(false)}
-            onSave={(t) => {
-              setYearTargets(activeModalYear, t);
-              setEditing(false);
-            }}
-          />
-        )}
-      </AnimatePresence>
-    </div>
-  );
-};
-
-/** Đặt mục tiêu giá trị hợp đồng ký của từng khối trong năm. */
-const TargetModal: React.FC<{ year: string; initial: Record<string, number>; onClose: () => void; onSave: (t: Record<string, number>) => void }> = ({
-  year,
-  initial,
-  onClose,
-  onSave,
-}) => {
-  const [t, setT] = useState<Record<string, number>>(() => ({ ...initial }));
-  const sum = DIVISIONS.reduce((s, d) => s + (t[d] || 0), 0);
-  return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-black/40" />
-      <motion.div
-        initial={{ scale: 0.97, opacity: 0, y: 12 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.97, opacity: 0, y: 12 }}
-        className="relative bg-white w-full max-w-md rounded-[4px] border border-slate-400 shadow-2xl z-10"
-      >
-        <div className="flex items-center justify-between px-4 py-2.5 bg-[#1e3a5f] text-white rounded-t-[3px]">
-          <h3 className="text-[14px] font-bold flex items-center gap-2">
-            <Pencil size={15} /> Mục tiêu giá trị HĐ ký năm {year}
-          </h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-white/10 cursor-pointer">
-            <X size={18} />
-          </button>
-        </div>
-        <table className={erp.table}>
-          <thead>
-            <tr>
-              <th className={`${erp.th} text-left border-t-0 border-l-0`}>Khối</th>
-              <th className={`${erp.th} text-right border-t-0 border-r-0`}>Mục tiêu (VNĐ)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DIVISIONS.map((d) => (
-              <tr key={d}>
-                <td className={`${erp.td} font-semibold border-l-0`}>Khối {d}</td>
-                <td className="border border-slate-200 border-r-0 p-0">
-                  <input
-                    inputMode="numeric"
-                    value={t[d] ? t[d].toLocaleString('en-US') : ''}
-                    onChange={(e) => setT((prev) => ({ ...prev, [d]: Number(e.target.value.replace(/[^\d]/g, '')) || 0 }))}
-                    placeholder="0"
-                    className="w-full h-8 px-2 text-right tabular-nums bg-transparent outline-none focus:bg-[#eaf2fc] focus:ring-1 focus:ring-inset focus:ring-[#1f5fa8]"
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className={erp.totalRow}>
-              <td className={`${erp.td} border-l-0`}>Toàn công ty</td>
-              <td className={`${erp.td} ${erp.num} border-r-0`}>{money(sum)}</td>
-            </tr>
-          </tfoot>
-        </table>
-        <div className="flex justify-end gap-1.5 px-3 py-2 border-t border-slate-300 bg-slate-50 rounded-b-[3px]">
-          <Btn onClick={onClose}>Huỷ</Btn>
-          <Btn variant="success" icon={Save} onClick={() => onSave(t)}>
-            Lưu mục tiêu
-          </Btn>
-        </div>
-      </motion.div>
     </div>
   );
 };

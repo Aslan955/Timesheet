@@ -9,6 +9,7 @@ import { LeavesPage } from './components/LeavesPage';
 import { TimesheetPage } from './components/TimesheetPage';
 import { TimesheetApprovalPage } from './components/TimesheetApprovalPage';
 import { TimesheetV2Page } from './components/TimesheetV2Page';
+import { TimesheetV3Page } from './components/timesheetV3/TimesheetV3Page';
 import { ProjectTimesheetPage } from './components/ProjectTimesheetPage';
 import { LeaveBalancesPage } from './components/LeaveBalancesPage';
 import { SystemConfigurationPage } from './components/SystemConfigurationPage';
@@ -99,6 +100,7 @@ import { RcCandidatePage } from './components/recruitment/RcCandidatePage';
 import { RcCatalogPage } from './components/recruitment/RcCatalogPage';
 import { RcMailTemplatePage } from './components/recruitment/RcMailTemplatePage';
 import { RcReportPage } from './components/recruitment/RcReportPage';
+import { RcTaDashboardPage } from './components/recruitment/RcTaDashboardPage';
 import { OnboardingHandoffPage } from './components/onboarding/OnboardingHandoffPage';
 import { OnbMailSettingsPage } from './components/onboarding/OnbMailSettingsPage';
 import { PeriodicEvaluationPage } from './components/PeriodicEvaluationPage';
@@ -258,6 +260,8 @@ export default function App() {
         return <TimesheetPage />;
       case 'Timesheet V2':
         return <TimesheetV2Page />;
+      case 'Timesheet V3':
+        return <TimesheetV3Page />;
       case 'Bảng công dự án':
       // @an-giao-dien MÀN: Timesheet Dự Án — không có trên menu, không có nút nào mở tới (route còn trong code).
       case 'Timesheet Dự Án':
@@ -343,6 +347,8 @@ export default function App() {
         return <RcMailTemplatePage />;
       case 'Báo cáo theo khối':
         return <RcReportPage onNavigate={setActiveItem} />;
+      case 'Dashboard team TA':
+        return <RcTaDashboardPage />;
       // HCNS tiếp nhận "Gửi thông tin sang HCNS" từ popup Gửi mail của Tuyển dụng
       case 'Onboarding Request':
         return <OnboardingHandoffPage onNavigate={setActiveItem} />;

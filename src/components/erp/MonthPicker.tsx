@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 
-export const MonthPickerButton: React.FC<{ value: string; onChange: (ym: string) => void; disabled?: boolean; className?: string }> = ({ value, onChange, disabled, className = '' }) => {
+export const MonthPickerButton: React.FC<{ value: string; onChange: (ym: string) => void; disabled?: boolean; className?: string; minYear?: number; maxYear?: number }> = ({ value, onChange, disabled, className = '', minYear, maxYear }) => {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(() => (value ? +value.slice(0, 4) : new Date().getFullYear()));
   const [pos, setPos] = useState({ top: 0, left: 0 });
@@ -68,18 +68,18 @@ export const MonthPickerButton: React.FC<{ value: string; onChange: (ym: string)
         createPortal(
           <div ref={pop} style={{ top: pos.top, left: pos.left, width: 232 }} className="fixed z-[200] bg-white border border-slate-300 rounded-[4px] shadow-xl p-2 text-[12px] select-none">
             <div className="flex items-center justify-between mb-1.5">
-              <button type="button" onClick={() => setYear((y) => y - 1)} className="p-1 rounded hover:bg-slate-100 cursor-pointer text-slate-600">
+              <button type="button" disabled={minYear != null && year <= minYear} onClick={() => setYear((y) => (minYear != null ? Math.max(minYear, y - 1) : y - 1))} className="p-1 rounded hover:bg-slate-100 cursor-pointer text-slate-600">
                 <ChevronLeft size={14} />
               </button>
               <input
                 value={year}
                 onChange={(e) => {
                   const y = +e.target.value.replace(/\D/g, '').slice(0, 4);
-                  if (y) setYear(y);
+                  if (y) setYear(Math.min(maxYear ?? y, Math.max(minYear ?? y, y)));
                 }}
                 className="w-16 h-6 text-center font-bold text-[#1e3a5f] border border-slate-200 rounded-[3px] outline-none focus:border-[#1f5fa8] tabular-nums"
               />
-              <button type="button" onClick={() => setYear((y) => y + 1)} className="p-1 rounded hover:bg-slate-100 cursor-pointer text-slate-600">
+              <button type="button" disabled={maxYear != null && year >= maxYear} onClick={() => setYear((y) => (maxYear != null ? Math.min(maxYear, y + 1) : y + 1))} className="p-1 rounded hover:bg-slate-100 cursor-pointer text-slate-600">
                 <ChevronRight size={14} />
               </button>
             </div>
