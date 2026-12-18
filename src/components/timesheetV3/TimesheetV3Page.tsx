@@ -13,12 +13,12 @@
  *  - Quyền xem: nhân viên chỉ thấy mình; PM thấy thành viên dự án mình quản lý; HCNS thấy mọi người.
  * Giao diện: bộ Soft theo màn Mục tiêu kinh doanh (src/components/erp/Soft.tsx). Dữ liệu mẫu: ./tsV3Data.ts.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import * as XLSX from 'xlsx';
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, Eye, Filter, Layers, ListChecks, Plane, Search, TriangleAlert, X } from 'lucide-react';
-import { ErpTitleBar, Tag } from '../erp/Erp';
-import { SoftBtn as Btn, SoftKpi, SoftPage, SoftPanel as Panel, SoftSegmented as Segmented, SOFT_GRADIENT, softErp as erp } from '../erp/Soft';
+// Giao diện theo bộ ERP chung (giống Công nợ phải thu / phải trả) — anh Nam chốt 18/12/2026
+import { Btn, ErpPage, ErpTitleBar, KpiBox, Panel, Segmented, Tag, erp } from '../erp/Erp';
 import { useIsMobile } from '../erp/Mobile';
 import {
   HOLIDAYS, IssueType, LEAVE_META, isLeaveIssue, PEOPLE, TsLeave, approvedLeaveHours, leavesOn, PROJECTS, Role, STATUS_META, STATUS_ORDER, STD_HOURS, TsIssue, TsStatus, TsWorklog, WD_SHORT, worstStatus,
@@ -38,11 +38,11 @@ const TYPE_CLS: Record<IssueType, string> = {
 const TypeDot: React.FC<{ t: IssueType }> = ({ t }) => <span title={t} className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${TYPE_CLS[t]}`} />;
 
 /** Ô giờ tô màu theo trạng thái duyệt. */
-const HourChip: React.FC<{ h: number; st: TsStatus; mixed?: boolean; dim?: boolean; leave?: boolean; struck?: boolean }> = ({ h, st, mixed, dim, leave, struck }) => (
+// Ô giờ chỉ hiện số, không có icon (anh Nam chốt 18/12/2026); `leave` giữ trong props cho nơi gọi, không còn vẽ biểu tượng
+const HourChip: React.FC<{ h: number; st: TsStatus; mixed?: boolean; dim?: boolean; leave?: boolean; struck?: boolean }> = ({ h, st, mixed, dim, struck }) => (
   <span
     className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums transition-opacity ${STATUS_META[st].cell} ${dim ? 'opacity-20' : ''} ${struck ? 'line-through decoration-2 decoration-slate-500 opacity-60' : ''}`}
   >
-    {leave && <Plane size={9} className="mr-0.5" />}
     {fmtH(h)}
     {mixed && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white" />}
   </span>
@@ -93,7 +93,14 @@ export const TimesheetV3Page: React.FC = () => {
   const [showShort, setShowShort] = useState(false);
   const [showClash, setShowClash] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [dialog, setDialog] = useState<{ issue: string; date: string } | null>(null);
+  /** Bấm 1 ô giờ ⇒ khung danh sách worklog hiện ngay dưới ô (kiểu Jira / Tempo) — anh Nam chốt 18/12/2026.
+   *  keys = các issue của ô (1 issue, cả nhóm dự án, hoặc mọi issue đang hiện ở dòng Tổng); cell = ô đang chọn để tô. */
+  const [dialog, setDialog] = useState<{ keys: string[]; date: string; title: string; cell: string; top: number; bottom: number; x: number } | null>(null);
+  const openLogs = (e: React.MouseEvent<HTMLElement>, keys: string[], date: string, title: string, cell: string) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setDialog((cur) => (cur && cur.cell === cell ? null : { keys, date, title, cell, top: r.top, bottom: r.bottom, x: r.left + r.width / 2 }));
+  };
+  const selCls = (cell: string) => (dialog?.cell === cell ? '!bg-[#deebff] outline outline-2 outline-[#0052cc] -outline-offset-2' : '');
   const [leaveDay, setLeaveDay] = useState<string | null>(null);
   const [focus, setFocus] = useState<TsStatus | null>(null);
 
@@ -281,9 +288,9 @@ export const TimesheetV3Page: React.FC = () => {
   const dayCls = (d: string) => {
     const off = isWeekend(d) || HOLIDAYS[d];
     return [
-      'border-b border-r border-slate-100 text-center tabular-nums',
-      off ? 'bg-slate-100/80' : '',
-      d === today ? 'bg-sky-50' : '',
+      'border-b border-[#ebecf0] text-center tabular-nums',
+      off ? 'bg-[#eef1f6]' : '',
+      d === today ? 'bg-[#e9f2ff]' : '',
       leaveH(d) >= STD_HOURS ? 'bg-orange-50/60' : '',
       showShort && shortDays.has(d) ? '!bg-rose-50' : '',
       showClash && clashDays.has(d) ? '!bg-amber-50' : '',
@@ -291,8 +298,8 @@ export const TimesheetV3Page: React.FC = () => {
   };
 
   const renderRow = (r: Row, indent: boolean) => (
-      <tr key={r.issue.key} className="bg-white hover:bg-sky-50">
-        <td style={{ left: 0, width: W.issue, minWidth: W.issue, maxWidth: W.issue }} className={`${stickyBase} border-b border-r border-slate-100 px-3 py-1.5`}>
+      <tr key={r.issue.key} className="bg-white hover:bg-[#f4f5f7]">
+        <td style={{ left: 0, width: W.issue, minWidth: W.issue, maxWidth: W.issue }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5`}>
           <div className={`flex items-center gap-2 min-w-0 ${indent ? 'pl-4' : ''}`}>
             {isLeaveIssue(r.issue.key) ? <span className="w-2.5 shrink-0" /> : <TypeDot t={r.issue.type} />}
             <div className="min-w-0">
@@ -301,7 +308,7 @@ export const TimesheetV3Page: React.FC = () => {
                   Log phép vào dự án <span className={erp.code}>{r.issue.project}</span>
                 </p>
               ) : (
-                <p className="truncate font-medium text-[#1d4ed8]" title={r.issue.summary}>
+                <p className="truncate text-[#0052cc]" title={r.issue.summary}>
                   {r.issue.summary}
                 </p>
               )}
@@ -310,11 +317,11 @@ export const TimesheetV3Page: React.FC = () => {
           </div>
         </td>
         {!mobile && (
-          <td style={{ left: W.issue, width: W.key, minWidth: W.key }} className={`${stickyBase} border-b border-r border-slate-100 px-2 py-1.5 font-mono text-[12px] text-[#1d4ed8]`}>
+          <td style={{ left: W.issue, width: W.key, minWidth: W.key }} className={`${stickyBase} border-b border-[#ebecf0] px-2 py-1.5 font-mono text-[12px] text-[#0052cc]`}>
             {r.issue.key}
           </td>
         )}
-        <td style={{ left: leftLogged, width: W.logged, minWidth: W.logged }} className={`${stickyBase} border-b border-r-2 border-r-sky-200 border-b-slate-100 px-3 py-1.5 text-right font-bold text-[#1e3a5f] tabular-nums`}>
+        <td style={{ left: leftLogged, width: W.logged, minWidth: W.logged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 py-1.5 text-right font-semibold text-[#172b4d] tabular-nums`}>
           {fmtH(r.total)}
         </td>
         {days.map((d) => {
@@ -323,8 +330,8 @@ export const TimesheetV3Page: React.FC = () => {
           return (
             <td
               key={d}
-              onClick={h ? () => setDialog({ issue: r.issue.key, date: d }) : undefined}
-              className={`${dayCls(d)} h-[34px] px-0.5 ${h ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#3b82f6]/50' : ''}`}
+              onClick={h ? (e) => openLogs(e, [r.issue.key], d, `${r.issue.key} — ${r.issue.summary}`, `i|${r.issue.key}|${d}`) : undefined}
+              className={`${dayCls(d)} h-[34px] px-0.5 ${h ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#1f5fa8]/50' : ''} ${selCls(`i|${r.issue.key}|${d}`)}`}
               title={h && ci.st ? `${STATUS_META[ci.st].label}${ci.mixed ? ' (gộp nhiều trạng thái)' : ''}${leaveNote([r.issue.key], d, h)}${isLeaveIssue(r.issue.key) ? (invalidLeaveH(d) ? leaveStruckNote(d) : '') : struckDay(d) ? struckNote(d) : ''} — bấm để xem chi tiết` : undefined}
             >
               {h && ci.st ? <HourChip h={h} st={ci.st} mixed={ci.mixed} dim={ci.dim} struck={isLeaveIssue(r.issue.key) ? invalidLeaveH(d) > 0 : struckDay(d)} /> : ''}
@@ -335,10 +342,11 @@ export const TimesheetV3Page: React.FC = () => {
   );
 
   const sortIcon = (c: SortCol) => (sort.col !== c ? <ArrowUpDown size={11} className="text-slate-400" /> : sort.dir > 0 ? <ArrowUp size={11} /> : <ArrowDown size={11} />);
-  const thBase = 'bg-gradient-to-b from-sky-50 to-sky-100 border-b border-r border-sky-200 font-bold text-[#1e3a5f] text-[12px] whitespace-nowrap';
+  // Khung lưới kiểu Jira (Tempo): tiêu đề nền trắng, kẻ ngang mảnh, cột T7 / CN tô xám xanh suốt chiều cao (anh Nam chốt 18/12/2026)
+  const thBase = 'bg-white border-b-2 border-[#dfe1e6] font-semibold text-[#172b4d] text-[12px] whitespace-nowrap';
 
   return (
-    <SoftPage>
+    <ErpPage>
       <ErpTitleBar
         crumbs={['Timekeeping', 'Timesheet V3']}
         title="Timesheet V3 — xem log work theo issue"
@@ -358,22 +366,18 @@ export const TimesheetV3Page: React.FC = () => {
 
       <AnimatePresence>
         {leaveDay && <LeaveView key="leave" date={leaveDay} leaves={leavesOn(leaves, person, leaveDay)} logs={myLogs.filter((w) => w.date === leaveDay && isLeaveIssue(w.issue))} check={clashDays.has(leaveDay) ? clashText(leaveDay) : null} onClose={() => setLeaveDay(null)} />}
-        {dialog && (
-          <WorklogView key="log" {...dialog} logs={myLogs.filter((w) => w.issue === dialog.issue && w.date === dialog.date)} onClose={() => setDialog(null)} />
-        )}
+
       </AnimatePresence>
 
       {/* Thanh lọc */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 bg-white/85 backdrop-blur border border-sky-100 rounded-[12px] shadow-sm">
-        <span className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#1e3a5f] pr-3 border-r border-sky-200 whitespace-nowrap">
-          <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-white ${SOFT_GRADIENT}`}>
-            <Filter size={12} />
-          </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
+        <span className="flex items-center gap-1.5 font-semibold text-[#1e3a5f] pr-3 border-r border-slate-200 whitespace-nowrap">
+          <Filter size={13} className="text-[#1f5fa8]" />
           Lọc
         </span>
         <label className="flex items-center gap-1.5">
-          <span className="text-[12.5px] text-slate-600">Nhân sự</span>
-          <select className={`${erp.input} w-52`} value={person} onChange={(e) => setPersonId(e.target.value)} disabled={people.length < 2}>
+          <span className="text-slate-600">Nhân sự</span>
+          <select className={`${erp.input} h-7 w-52`} value={person} onChange={(e) => setPersonId(e.target.value)} disabled={people.length < 2}>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -382,49 +386,49 @@ export const TimesheetV3Page: React.FC = () => {
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[12.5px] text-slate-600">Kỳ</span>
+          <span className="text-slate-600">Kỳ</span>
           <Segmented options={[{ key: 'week', label: 'Tuần' }, { key: 'month', label: 'Tháng' }]} value={mode} onChange={setMode} />
-          <div className="inline-flex items-center border border-sky-200 rounded-full bg-white h-9 shadow-sm overflow-hidden">
-            <button type="button" onClick={() => shift(-1)} className="px-2.5 h-full hover:bg-sky-50 border-r border-sky-100 cursor-pointer text-[#3b82f6]" title="Kỳ trước">
+          <div className="inline-flex items-center border border-slate-300 rounded-[3px] bg-white h-7 overflow-hidden">
+            <button type="button" onClick={() => shift(-1)} className="px-2 h-full hover:bg-slate-50 border-r border-slate-300 cursor-pointer text-slate-600" title="Kỳ trước">
               <ChevronLeft size={14} />
             </button>
-            <span className="flex items-center gap-1.5 px-3 text-[12.5px] font-bold text-[#1e3a5f] whitespace-nowrap tabular-nums">
-              <CalendarDays size={14} className="text-[#7c3aed]" />
+            <span className="flex items-center gap-1.5 px-2.5 text-[12px] font-semibold text-[#1e3a5f] whitespace-nowrap tabular-nums">
+              <CalendarDays size={13} className="text-[#1f5fa8]" />
               {dmy(range.start)} – {dmy(range.end)}
             </span>
-            <button type="button" onClick={() => shift(1)} className="px-2.5 h-full hover:bg-sky-50 border-l border-sky-100 cursor-pointer text-[#3b82f6]" title="Kỳ sau">
+            <button type="button" onClick={() => shift(1)} className="px-2 h-full hover:bg-slate-50 border-l border-slate-300 cursor-pointer text-slate-600" title="Kỳ sau">
               <ChevronRight size={14} />
             </button>
           </div>
-          <button type="button" onClick={() => setAnchor(today)} className="h-9 px-3.5 rounded-full border border-sky-200 bg-white text-[12.5px] text-[#1d4ed8] font-semibold hover:bg-sky-50 shadow-sm cursor-pointer">
+          <Btn className="!h-7 !px-2.5" onClick={() => setAnchor(today)}>
             Hôm nay
-          </button>
+          </Btn>
         </div>
         <div className="relative">
           <button
             type="button"
             onClick={() => setPickerOpen((o) => !o)}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 border border-sky-200 rounded-full bg-white text-[12.5px] text-slate-700 hover:bg-sky-50 shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 border border-slate-300 rounded-[3px] bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            <ListChecks size={14} className="text-[#3b82f6]" /> Hiện issue
-            <span className={`min-w-5 px-1.5 rounded-full text-white text-[11px] font-bold tabular-nums ${SOFT_GRADIENT}`}>{rows.length}</span>
+            <ListChecks size={13} className="text-[#1f5fa8]" /> Hiện issue
+            <span className="min-w-5 px-1 rounded-[3px] bg-[#1f5fa8] text-white text-[11px] font-bold tabular-nums text-center">{rows.length}</span>
             <ChevronDown size={12} />
           </button>
           {pickerOpen && <IssuePicker issues={available} isVisible={isVisible} loggedKeys={loggedKeys} onToggle={toggleIssue} onClose={() => setPickerOpen(false)} />}
         </div>
         <label className="flex items-center gap-1.5">
-          <span className="text-[12.5px] text-slate-600 flex items-center gap-1">
-            <Layers size={13} className="text-[#7c3aed]" /> Nhóm theo
+          <span className="text-slate-600 flex items-center gap-1">
+            <Layers size={13} className="text-[#1f5fa8]" /> Nhóm theo
           </span>
-          <select className={`${erp.input} w-36`} value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+          <select className={`${erp.input} h-7 w-36`} value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
             <option value="none">Issue</option>
             <option value="project">Dự án</option>
             <option value="type">Loại issue</option>
           </select>
         </label>
-        <label className="ml-auto flex items-center gap-1.5 pl-3 border-l border-dashed border-sky-200">
+        <label className="ml-auto flex items-center gap-1.5 pl-3 border-l border-dashed border-slate-300">
           <span className="text-[11px] text-slate-400 italic">Vai trò (thử)</span>
-          <select className={`${erp.input} w-32`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          <select className={`${erp.input} h-7 w-32`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
             {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABEL[r]}
@@ -435,14 +439,13 @@ export const TimesheetV3Page: React.FC = () => {
       </div>
 
       {/* Ô số */}
-      <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
-        <SoftKpi label="Tổng giờ log task" value={fmtH(loggedAll)} unit="giờ" tone="blue" sub={`Không gồm ${fmtH(leaveLogAll)}h log phép${overHours ? ` · vượt chuẩn ${fmtH(overHours)}h` : ''}`} />
-        <SoftKpi label="Số công" value={fmtH(congHours / STD_HOURS)} unit="công" tone="blue" sub={`${fmtH(congHours)}h = ${fmtH(congWork)}h đã duyệt + ${fmtH(congLeave)}h phép`} />
-        <SoftKpi
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <KpiBox label="Tổng giờ log task" value={<>{fmtH(loggedAll)}<span className="ml-1 text-[12px] font-semibold text-slate-500">giờ</span></>} sub={`Không gồm ${fmtH(leaveLogAll)}h log phép${overHours ? ` · vượt chuẩn ${fmtH(overHours)}h` : ''}`} />
+        <KpiBox label="Số công" value={<>{fmtH(congHours / STD_HOURS)}<span className="ml-1 text-[12px] font-semibold text-slate-500">công</span></>} sub={`${fmtH(congHours)}h = ${fmtH(congWork)}h đã duyệt + ${fmtH(congLeave)}h phép`} />
+        <KpiBox
           label="Số request phép"
-          value={leaveReqs.length}
-          unit="request"
-          tone={clashDays.size ? 'amber' : 'blue'}
+          value={<>{leaveReqs.length}<span className="ml-1 text-[12px] font-semibold text-slate-500">request</span></>}
+          tone={clashDays.size ? 'bad' : 'neutral'}
           badge={showClash ? 'Đang tô' : undefined}
           onClick={clashDays.size ? () => setShowClash((v) => !v) : undefined}
           active={showClash}
@@ -452,17 +455,16 @@ export const TimesheetV3Page: React.FC = () => {
               : `${fmtH(leaveApprovedH / STD_HOURS)} ngày duyệt · ${leaveReqs.filter((l) => l.status === 'pending').length} chờ · ${leaveReqs.filter((l) => l.status === 'rejected').length} từ chối`
           }
         />
-        <SoftKpi
+        <KpiBox
           label="Ngày thiếu giờ"
-          value={shortDays.size}
-          unit="ngày"
-          tone={shortDays.size ? 'rose' : 'blue'}
+          value={<>{shortDays.size}<span className="ml-1 text-[12px] font-semibold text-slate-500">ngày</span></>}
+          tone={shortDays.size ? 'bad' : 'good'}
           badge={showShort ? 'Đang tô' : undefined}
           onClick={() => setShowShort((s) => !s)}
           active={showShort}
           sub={shortDays.size ? `${[...shortDays].map((d) => `${d.slice(8)}/${d.slice(5, 7)}`).join(', ')} · bấm để tô` : 'Đủ giờ mọi ngày làm việc'}
         />
-        <SoftKpi label="Số issue có log" value={loggedKeys.size} unit="issue" tone="blue" sub={`${new Set(myLogs.map((w) => issueOf(w.issue).project)).size} dự án`} />
+        <KpiBox label="Số issue có log" value={<>{loggedKeys.size}<span className="ml-1 text-[12px] font-semibold text-slate-500">issue</span></>} sub={`${new Set(myLogs.map((w) => issueOf(w.issue).project)).size} dự án`} />
       </div>
 
       <Panel
@@ -472,7 +474,7 @@ export const TimesheetV3Page: React.FC = () => {
           groupBy !== 'none' &&
           groups.length > 0 && (
             <Btn
-              className="!h-7 !px-3 text-[11.5px]"
+              className="!h-7 !px-2.5 text-[11.5px]"
               icon={groups.every((g) => expanded.has(g.id)) ? ChevronRight : ChevronDown}
               onClick={() => setExpanded(groups.every((g) => expanded.has(g.id)) ? new Set() : new Set(groups.map((g) => g.id)))}
             >
@@ -484,23 +486,23 @@ export const TimesheetV3Page: React.FC = () => {
         footer={
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="flex items-center gap-1">
-              <span className="w-3 h-3 rounded-[3px] bg-slate-200 border border-slate-300" /> T7, CN, ngày lễ
+              <span className="w-3 h-3 rounded-[2px] bg-[#eef1f6] border border-[#dfe1e6]" /> T7, CN, ngày lễ
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-3 h-3 rounded-[3px] bg-sky-100 border border-sky-200" /> Hôm nay
+              <span className="w-3 h-3 rounded-[2px] bg-[#e9f2ff] border border-[#b3d4ff]" /> Hôm nay
             </span>
             <span className="flex items-center gap-1">
               <span className={`inline-flex items-center gap-0.5 px-1 rounded-[4px] text-[10px] font-semibold ${LEAVE_META.approved.cell}`}>
-                <Plane size={8} />8
+                8
               </span>
-              Đơn phép đã duyệt (nét đứt: chờ duyệt, xám ✕: bị từ chối — không có hiệu lực)
+              Đơn phép đã duyệt (nét đứt: chờ duyệt, xám: bị từ chối — không có hiệu lực)
             </span>
             <span className="flex items-center gap-1">
               <span className="line-through decoration-2 decoration-slate-500 text-slate-500 font-semibold">8</span>
               Giờ bị gạch, không tính công (việc trùng ngày phép / log phép của đơn bị từ chối)
             </span>
             <span className="flex items-center gap-1">
-              <TriangleAlert size={11} className="text-amber-500" /> Phép cần xử lý (log phép ≠ giờ đơn, hoặc đơn bị từ chối mà còn log phép)
+              <span className="w-3 h-3 rounded-[2px] bg-white ring-2 ring-amber-400" /> Phép cần xử lý (log phép ≠ giờ đơn, hoặc đơn bị từ chối mà còn log phép)
             </span>
             <span className="text-rose-600 font-semibold">Số đỏ ở dòng Tổng giờ log task: task + log phép hợp lệ &lt; {STD_HOURS}h</span>
             <span className="flex items-center gap-1">
@@ -510,7 +512,7 @@ export const TimesheetV3Page: React.FC = () => {
           </span>
         }
       >
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-sky-100 bg-white" data-testid="status-legend">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 bg-[#f3f6fa]" data-testid="status-legend">
           <span className="text-[12px] font-semibold text-slate-600 mr-1">Trạng thái duyệt:</span>
           {hoursBy.map(({ st, h }) => (
             <button
@@ -518,25 +520,25 @@ export const TimesheetV3Page: React.FC = () => {
               type="button"
               title={`${STATUS_META[st].hint}. Bấm để làm nổi các ô trạng thái này.`}
               onClick={() => setFocus(focus === st ? null : st)}
-              className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full border text-[12px] cursor-pointer transition ${STATUS_META[st].tag} ${
-                focus === st ? 'ring-2 ring-offset-1 ring-[#3b82f6] font-semibold' : focus ? 'opacity-50 hover:opacity-100' : 'hover:shadow-sm'
+              className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] border text-[12px] cursor-pointer transition ${STATUS_META[st].tag} ${
+                focus === st ? 'ring-2 ring-offset-1 ring-[#1f5fa8] font-semibold' : focus ? 'opacity-50 hover:opacity-100' : 'hover:border-slate-400'
               }`}
             >
-              <span className={`w-3.5 h-3.5 rounded-[4px] ${STATUS_META[st].cell}`} />
+              <span className={`w-3.5 h-3.5 rounded-[2px] ${STATUS_META[st].cell}`} />
               {STATUS_META[st].label}
               <b className="tabular-nums">{fmtH(h)}h</b>
             </button>
           ))}
           {focus && (
-            <button type="button" onClick={() => setFocus(null)} className="text-[12px] text-[#1d4ed8] font-semibold hover:underline cursor-pointer">
+            <button type="button" onClick={() => setFocus(null)} className="text-[12px] text-[#1f5fa8] font-semibold hover:underline cursor-pointer">
               Bỏ làm nổi
             </button>
           )}
         </div>
         <div className="overflow-x-auto">
-          <table className="border-separate border-spacing-0 text-[12.5px] tabular-nums min-w-full">
+          <table className="border-separate border-spacing-0 text-[12px] text-[#172b4d] tabular-nums min-w-full">
             <thead>
-              <tr className="bg-sky-50">
+              <tr className="bg-white">
                 <th style={{ left: 0, width: W.issue, minWidth: W.issue }} className={`${thBase} ${stickyBase} px-3 py-2 text-left`}>
                   <button type="button" onClick={() => sortBy('issue')} className="flex items-center gap-1 cursor-pointer">
                     {groupBy === 'project' ? 'Mã dự án - Tên dự án' : groupBy === 'type' ? 'Loại issue / Issue' : 'Issue'} {sortIcon('issue')}
@@ -549,7 +551,7 @@ export const TimesheetV3Page: React.FC = () => {
                     </button>
                   </th>
                 )}
-                <th style={{ left: leftLogged, width: W.logged, minWidth: W.logged }} className={`${thBase} ${stickyBase} !border-r-2 px-3`}>
+                <th style={{ left: leftLogged, width: W.logged, minWidth: W.logged }} className={`${thBase} ${stickyBase} border-r border-r-[#dfe1e6] px-3`}>
                   <button type="button" onClick={() => sortBy('logged')} className="ml-auto flex items-center gap-1 cursor-pointer">
                     Logged {sortIcon('logged')}
                   </button>
@@ -558,10 +560,10 @@ export const TimesheetV3Page: React.FC = () => {
                   <th
                     key={d}
                     title={HOLIDAYS[d] || undefined}
-                    className={`${thBase} min-w-[46px] w-[46px] py-1 text-center leading-tight ${isWeekend(d) || HOLIDAYS[d] ? '!bg-none !bg-slate-200/70 text-slate-500' : ''} ${d === today ? '!bg-none !bg-sky-200 text-[#1d4ed8]' : ''}`}
+                    className={`${thBase} min-w-[44px] w-[44px] py-1 text-center leading-tight ${isWeekend(d) || HOLIDAYS[d] ? '!bg-[#eef1f6] text-[#6b778c]' : ''} ${d === today ? '!bg-[#e9f2ff] text-[#0052cc]' : ''}`}
                   >
-                    <div className="text-[12.5px]">{d.slice(8)}</div>
-                    <div className="text-[10.5px] font-medium">{HOLIDAYS[d] ? 'Lễ' : WD_SHORT[weekdayOf(d)]}</div>
+                    <div className="text-[12px] font-bold">{d.slice(8)}</div>
+                    <div className="text-[10px] font-semibold uppercase text-[#6b778c]">{HOLIDAYS[d] ? 'Lễ' : WD_SHORT[weekdayOf(d)]}</div>
                   </th>
                 ))}
               </tr>
@@ -569,13 +571,13 @@ export const TimesheetV3Page: React.FC = () => {
             <tbody>
               {(leaveReqs.length > 0 || clashDays.size > 0) && (
                 <tr className="bg-white hover:bg-orange-50/40">
-                  <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-b border-r border-slate-100 px-3 py-1.5 font-bold text-orange-700`}>
+                  <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5 font-bold text-orange-700`}>
                     <span className="flex items-center gap-1.5">
-                      <Plane size={13} /> Nghỉ phép — đơn phép
+                      Nghỉ phép — đơn phép
                       <span className="text-[11px] font-normal text-slate-500">({leaveReqs.length} đơn)</span>
                     </span>
                   </td>
-                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-slate-100 border-r-2 border-r-sky-200 px-3 text-right font-bold text-orange-700`} title="Giờ phép đã duyệt trong kỳ">
+                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right font-bold text-orange-700`} title="Giờ phép đã duyệt trong kỳ">
                     {fmtH(leaveApprovedH)}
                   </td>
                   {days.map((d) => {
@@ -596,11 +598,9 @@ export const TimesheetV3Page: React.FC = () => {
                       >
                         {(st || gap) && (
                           <span
-                            className={`relative inline-flex items-center justify-center gap-0.5 min-w-[30px] h-[22px] px-1 rounded-[6px] text-[12px] font-semibold tabular-nums ${st ? LEAVE_META[st].cell : 'bg-white text-amber-600 border border-dashed border-amber-400'}`}
+                            className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums ${st ? LEAVE_META[st].cell : 'bg-white text-amber-600 border border-dashed border-amber-400'} ${gap ? 'ring-2 ring-amber-400' : ''} ${st === 'rejected' ? 'line-through decoration-slate-400' : ''}`}
                           >
-                            {st === 'rejected' ? <X size={9} /> : st ? <Plane size={9} /> : null}
                             {st ? fmtH(h) : '—'}
-                            {gap && <TriangleAlert size={11} className="absolute -top-1.5 -right-1.5 text-amber-500 bg-white rounded-full" />}
                           </span>
                         )}
                       </td>
@@ -611,7 +611,7 @@ export const TimesheetV3Page: React.FC = () => {
               {leaveRows.map((r) => renderRow(r, true))}
               {(leaveReqs.length > 0 || leaveRows.length > 0) && (
                 <tr aria-hidden>
-                  <td colSpan={days.length + (mobile ? 2 : 3)} className="h-1.5 p-0 bg-slate-100 border-b border-slate-200" />
+                  <td colSpan={days.length + (mobile ? 2 : 3)} className="h-1.5 p-0 bg-[#f4f5f7] border-b border-[#dfe1e6]" />
                 </tr>
               )}
               {rows.length === 0 && (
@@ -626,11 +626,11 @@ export const TimesheetV3Page: React.FC = () => {
                   g.rows.map((r) => renderRow(r, false))
                 ) : (
                   <React.Fragment key={g.id}>
-                    <tr className="bg-white hover:bg-sky-50 font-bold text-[#1e3a5f]">
+                    <tr className="bg-white hover:bg-[#f4f5f7] font-bold text-[#0052cc]">
                       <td
                         colSpan={mobile ? 1 : 2}
                         style={{ left: 0, minWidth: leftLogged }}
-                        className={`${stickyBase} border-b border-r border-slate-100 px-3 py-1.5 cursor-pointer select-none`}
+                        className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5 cursor-pointer select-none`}
                         onClick={() => toggleSet(setExpanded, g.id)}
                       >
                         <span className="flex items-center gap-1.5">
@@ -639,7 +639,7 @@ export const TimesheetV3Page: React.FC = () => {
                           <span className="text-[11px] font-normal text-slate-500">({g.rows.length})</span>
                         </span>
                       </td>
-                      <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-slate-100 border-r-2 border-r-sky-200 px-3 text-right`}>
+                      <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right text-[#172b4d]`}>
                         {fmtH(g.rows.reduce((s, r) => s + r.total, 0))}
                       </td>
                       {days.map((d) => {
@@ -647,7 +647,7 @@ export const TimesheetV3Page: React.FC = () => {
                         const keys = g.rows.map((r) => r.issue.key);
                         const ci = cellInfo(keys, d);
                         return (
-                          <td key={d} className={`${dayCls(d)} h-[34px] px-0.5`} title={h && ci.st ? `${STATUS_META[ci.st].label}${ci.mixed ? ' (gộp nhiều trạng thái)' : ''}${leaveNote(keys, d, h)}${struckDay(d) && leaveIn(keys, d) < h ? struckNote(d) : ''}${invalidLeaveH(d) && leaveIn(keys, d) ? leaveStruckNote(d) : ''}` : undefined}>
+                          <td key={d} onClick={h ? (e) => openLogs(e, keys, d, groupBy === 'project' ? `${g.id} — ${projectOf(g.id).name}` : g.id, `g|${g.id}|${d}`) : undefined} className={`${dayCls(d)} h-[34px] px-0.5 ${h ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#1f5fa8]/50' : ''} ${selCls(`g|${g.id}|${d}`)}`} title={h && ci.st ? `${STATUS_META[ci.st].label}${ci.mixed ? ' (gộp nhiều trạng thái)' : ''}${leaveNote(keys, d, h)}${struckDay(d) && leaveIn(keys, d) < h ? struckNote(d) : ''}${invalidLeaveH(d) && leaveIn(keys, d) ? leaveStruckNote(d) : ''}` : undefined}>
                             {h && ci.st ? <HourChip h={h} st={ci.st} mixed={ci.mixed} dim={ci.dim} leave={leaveIn(keys, d) > 0} struck={(struckDay(d) && leaveIn(keys, d) === 0) || (invalidLeaveH(d) > 0 && leaveIn(keys, d) === h)} /> : ''}
                           </td>
                         );
@@ -659,12 +659,12 @@ export const TimesheetV3Page: React.FC = () => {
               )}
             </tbody>
             <tfoot>
-              <tr className="bg-amber-50 font-bold text-slate-800">
-                <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-r border-amber-100 px-3 py-2.5 text-[#1e3a5f]`}>
+              <tr className="bg-white font-bold text-[#172b4d]">
+                <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-t-2 border-t-[#dfe1e6] px-3 py-2.5`}>
                   Tổng giờ log task
                   <span className="ml-1.5 text-[11px] font-normal text-slate-500">(không gồm log phép)</span>
                 </td>
-                <td style={{ left: leftLogged }} className={`${stickyBase} border-r-2 border-r-sky-200 px-3 text-right text-[#1d4ed8]`}>
+                <td style={{ left: leftLogged }} className={`${stickyBase} border-t-2 border-t-[#dfe1e6] border-r border-r-[#dfe1e6] px-3 text-right`}>
                   {fmtH(grand)}
                 </td>
                 {days.map((d) => {
@@ -683,20 +683,25 @@ export const TimesheetV3Page: React.FC = () => {
                           ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h = ${fmtH(h + lvOk)}h — đủ giờ`
                           : undefined;
                   return (
-                    <td key={d} className={`${dayCls(d)} !border-b-0 py-2.5 ${short ? 'text-rose-600' : ''}`} title={tip}>
+                    <td
+                      key={d}
+                      onClick={h ? (e) => openLogs(e, rows.map((x) => x.issue.key), d, 'Tất cả issue đang hiện', `t|${d}`) : undefined}
+                      className={`${dayCls(d)} !border-b-0 border-t-2 !border-t-[#dfe1e6] py-2.5 ${short ? 'text-rose-600' : ''} ${h ? 'cursor-pointer hover:underline' : ''} ${selCls(`t|${d}`)}`}
+                      title={tip}
+                    >
                       {fmtH(h)}
                     </td>
                   );
                 })}
               </tr>
-              <tr className="bg-emerald-50/70 font-bold text-slate-800">
-                <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-t border-r border-emerald-100 px-3 py-2.5 text-emerald-800`}>
+              <tr className="bg-white font-bold text-[#172b4d]">
+                <td colSpan={mobile ? 1 : 2} style={{ left: 0 }} className={`${stickyBase} border-t border-[#ebecf0] px-3 py-2.5 text-emerald-800`}>
                   <span title={`Chỉ giờ task Đã duyệt, chỉ ngày làm việc, tối đa ${STD_HOURS}h − giờ phép đã duyệt của ngày. Chờ duyệt / Chưa nộp / Từ chối / BLOCK, giờ vượt và giờ log ngày nghỉ không tính. Số công = dòng này + giờ phép đã duyệt.`}>
                     Giờ log task tính công
                     <span className="ml-1.5 text-[11px] font-normal text-emerald-700/80">(task đã duyệt, ≤ {STD_HOURS}h − phép)</span>
                   </span>
                 </td>
-                <td style={{ left: leftLogged }} className={`${stickyBase} border-t border-emerald-100 border-r-2 border-r-sky-200 px-3 text-right text-emerald-700`}>
+                <td style={{ left: leftLogged }} className={`${stickyBase} border-t border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right text-emerald-700`}>
                   {fmtH(days.reduce((a, d) => a + congDay(d), 0))}
                 </td>
                 {days.map((d) => {
@@ -713,8 +718,8 @@ export const TimesheetV3Page: React.FC = () => {
                         leaveH(d) ? `Phép đã duyệt ${fmtH(leaveH(d))}h — tính ở thẻ Số công` : '',
                       ].filter(Boolean).join('\n');
                   return (
-                    <td key={d} className={`${dayCls(d)} !border-b-0 border-t border-t-emerald-100 py-2.5 ${c ? 'text-emerald-700' : 'text-slate-300 font-medium'}`} title={tip}>
-                      {d > today || off ? '' : leaveH(d) >= STD_HOURS && !log ? <span className="text-orange-400" title="Nghỉ phép cả ngày">✈</span> : fmtH(c)}
+                    <td key={d} className={`${dayCls(d)} !border-b-0 border-t !border-t-[#ebecf0] py-2.5 ${c ? 'text-emerald-700' : 'text-slate-300 font-medium'}`} title={tip}>
+                      {d > today || off ? '' : leaveH(d) >= STD_HOURS && !log ? <span className="text-[11px] font-semibold text-orange-500" title="Nghỉ phép cả ngày — tính ở thẻ Số công">Phép</span> : fmtH(c)}
                     </td>
                   );
                 })}
@@ -723,7 +728,15 @@ export const TimesheetV3Page: React.FC = () => {
           </table>
         </div>
       </Panel>
-    </SoftPage>
+      {dialog && (
+        <WorklogPanel
+          {...dialog}
+          user={personOf(person).name}
+          logs={myLogs.filter((w) => dialog.keys.includes(w.issue) && w.date === dialog.date).sort((a, b) => a.issue.localeCompare(b.issue))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </ErpPage>
   );
 };
 
@@ -742,24 +755,24 @@ const IssuePicker: React.FC<{
   return (
     <>
       <div className="fixed inset-0 z-[40]" onClick={onClose} />
-      <div className="absolute left-0 top-10 z-[41] w-[380px] max-w-[90vw] bg-white border border-sky-100 rounded-[12px] shadow-xl overflow-hidden">
-        <div className="p-2.5 border-b border-sky-100" style={{ background: 'linear-gradient(90deg,#eff6ff 0%,#f5f3ff 100%)' }}>
+      <div className="absolute left-0 top-8 z-[41] w-[380px] max-w-[90vw] bg-white border border-slate-300 rounded-[4px] shadow-lg overflow-hidden">
+        <div className="p-2 border-b border-slate-200 bg-[#f3f6fa]">
           <div className="relative">
             <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm key hoặc tên issue" className={`${erp.inputFull} pl-7`} />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm key hoặc tên issue" className={`${erp.inputFull} h-7 pl-7`} />
           </div>
         </div>
         <div className="max-h-72 overflow-y-auto py-1">
           {PROJECTS.filter((p) => list.some((i) => i.project === p.code)).map((p) => (
             <div key={p.code}>
-              <p className="px-3 pt-1.5 pb-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#7c3aed]">
+              <p className="px-3 pt-1.5 pb-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#1e3a5f]">
                 {p.code} · {p.name}
               </p>
               {list
                 .filter((i) => i.project === p.code)
                 .map((i) => (
-                  <label key={i.key} className="flex items-center gap-2 px-3 py-1.5 hover:bg-sky-50 cursor-pointer">
-                    <input type="checkbox" checked={isVisible(i.key)} onChange={(e) => onToggle(i.key, e.target.checked)} className="accent-[#3b82f6] w-3.5 h-3.5" />
+                  <label key={i.key} className="flex items-center gap-2 px-3 py-1.5 hover:bg-[#eaf2fc] cursor-pointer">
+                    <input type="checkbox" checked={isVisible(i.key)} onChange={(e) => onToggle(i.key, e.target.checked)} className="accent-[#1f5fa8] w-3.5 h-3.5" />
                     <TypeDot t={i.type} />
                     <span className="truncate flex-1 text-[12px]">{i.summary}</span>
                     <span className="font-mono text-[11px] text-slate-500">{i.key}</span>
@@ -770,7 +783,7 @@ const IssuePicker: React.FC<{
           ))}
           {!list.length && <p className="px-3 py-4 text-center text-[12px] text-slate-500">Không có issue phù hợp</p>}
         </div>
-        <div className="px-3 py-2 border-t border-sky-100 bg-sky-50/50 text-[11px] text-slate-500">Issue thuộc dự án nhân sự đang xem là thành viên và hoạt động nội bộ. Chấm xanh = có log trong kỳ.</div>
+        <div className="px-3 py-2 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">Issue thuộc dự án nhân sự đang xem là thành viên và hoạt động nội bộ. Chấm xanh = có log trong kỳ.</div>
       </div>
     </>
   );
@@ -786,22 +799,20 @@ const LeaveView: React.FC<{ date: string; leaves: TsLeave[]; logs: TsWorklog[]; 
       initial={{ scale: 0.97, opacity: 0, y: 12 }}
       animate={{ scale: 1, opacity: 1, y: 0 }}
       exit={{ scale: 0.97, opacity: 0, y: 12 }}
-      className="relative z-10 w-full max-w-lg bg-white border border-sky-100 rounded-[14px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-[13px]"
+      className="relative z-10 w-full max-w-lg bg-white border border-slate-300 rounded-[4px] shadow-xl overflow-hidden flex flex-col max-h-[90vh] text-[12.5px]"
     >
-      <header className="flex items-center justify-between px-4 py-3 border-b border-sky-100" style={{ background: 'linear-gradient(90deg,#eff6ff 0%,#f5f3ff 100%)' }}>
-        <h3 className="font-extrabold text-[#1e3a5f] flex items-center gap-2">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-orange-100 text-orange-700">
-            <Plane size={14} />
-          </span>
+      <header className="shrink-0 flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white">
+        <h3 className="text-[13px] font-bold flex items-center gap-2 min-w-0 truncate">
+          <Plane size={14} />
           Nghỉ phép · {dmy(date)}
         </h3>
-        <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white cursor-pointer">
+        <button type="button" onClick={onClose} className="text-white/80 hover:text-white cursor-pointer">
           <X size={16} />
         </button>
       </header>
       <div className="p-4 space-y-2 overflow-y-auto">
         {leaves.map((l) => (
-          <table key={l.id} className={`${erp.table} rounded-[10px] overflow-hidden`}>
+          <table key={l.id} className={erp.table}>
             <tbody>
               {[
                 ['Loại phép', l.type],
@@ -812,7 +823,7 @@ const LeaveView: React.FC<{ date: string; leaves: TsLeave[]; logs: TsWorklog[]; 
                 ['Lý do', l.reason],
               ].map(([k, v]) => (
                 <tr key={String(k)}>
-                  <th className="w-36 bg-[#f3f6fa] border border-slate-100 px-3 py-1.5 text-left font-medium text-slate-600">{k}</th>
+                  <th className="w-36 bg-[#f3f6fa] border border-slate-200 px-3 py-1.5 text-left font-medium text-slate-600">{k}</th>
                   <td className={erp.td}>{v}</td>
                 </tr>
               ))}
@@ -820,7 +831,7 @@ const LeaveView: React.FC<{ date: string; leaves: TsLeave[]; logs: TsWorklog[]; 
           </table>
         ))}
         {leaves.length === 0 && <p className="text-slate-600">Không có đơn nghỉ phép ngày này.</p>}
-        <div className={`rounded-[10px] border px-3 py-2 ${check ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
+        <div className={`rounded-[3px] border px-3 py-2 ${check ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
           <p className={`font-semibold flex items-center gap-1.5 ${check ? 'text-amber-700' : 'text-emerald-700'}`}>
             {check ? <TriangleAlert size={13} /> : null}
             {check ?? (leaves.some((l) => l.status === 'approved') ? 'Log phép khớp với đơn phép đã duyệt' : 'Đã log phép — đơn đang chờ duyệt, chưa tính công')}
@@ -834,79 +845,121 @@ const LeaveView: React.FC<{ date: string; leaves: TsLeave[]; logs: TsWorklog[]; 
         </div>
         <p className="text-[11.5px] text-slate-500">Mọi đơn phép đều log giờ phép vào issue "Nghỉ phép" của dự án đang làm, đúng số giờ của đơn. Đơn bị từ chối thì log phép bị gạch, không tính công.</p>
       </div>
-      <footer className="flex justify-end px-4 py-3 border-t border-sky-100 bg-sky-50/50">
+      <footer className="shrink-0 flex justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50">
         <Btn onClick={onClose}>Đóng</Btn>
       </footer>
     </motion.div>
   </div>
 );
 
-const WorklogView: React.FC<{ issue: string; date: string; logs: TsWorklog[]; onClose: () => void }> = ({ issue, date, logs, onClose }) => {
-  const iss = issueOf(issue);
+/** Khung worklog kiểu Jira / Tempo: hiện ngay dưới (hoặc trên) ô vừa bấm, liệt kê từng task đã log trong ngày. Chỉ xem. */
+const WorklogPanel: React.FC<{ title: string; date: string; user: string; logs: TsWorklog[]; top: number; bottom: number; x: number; onClose: () => void }> = ({
+  title,
+  date,
+  user,
+  logs,
+  top,
+  bottom,
+  x,
+  onClose,
+}) => {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const vw = typeof window === 'undefined' ? 1200 : window.innerWidth;
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const width = Math.min(1080, vw - 32);
+  const left = Math.max(16, Math.min(x - width / 2, vw - width - 16));
+  // Đủ chỗ phía dưới ô ⇒ mở xuống; không thì mở lên trên ô
+  const down = vh - bottom > Math.min(380, 120 + logs.length * 52);
+  const total = logs.reduce((s, w) => s + w.hours, 0);
+  const notes = [...new Map<TsStatus, TsWorklog>(logs.filter((w) => w.by || w.reason).map((w) => [w.status, w])).values()];
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-black/40" />
-      <motion.div
-        initial={{ scale: 0.97, opacity: 0, y: 12 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.97, opacity: 0, y: 12 }}
-        className="relative z-10 w-full max-w-lg bg-white border border-sky-100 rounded-[14px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-[13px]"
+    <>
+      <div className="fixed inset-0 z-[110]" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label={`Worklog ${dmy(date)}`}
+        className="fixed z-[111] bg-white border border-[#dfe1e6] rounded-[4px] shadow-[0_8px_24px_rgba(9,30,66,0.25)] flex flex-col text-[12.5px] text-[#172b4d]"
+        style={{ left, width, ...(down ? { top: bottom + 6, maxHeight: vh - bottom - 22 } : { bottom: vh - top + 6, maxHeight: top - 22 }) }}
+        data-testid="ts3-log-panel"
       >
-        <header className="flex items-center justify-between px-4 py-3 border-b border-sky-100" style={{ background: 'linear-gradient(90deg,#eff6ff 0%,#f5f3ff 100%)' }}>
-          <h3 className="font-extrabold text-[#1e3a5f] flex items-center gap-2">
-            <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-white ${SOFT_GRADIENT}`}>
-              <Eye size={14} />
-            </span>
-            Worklog · <span className={erp.code}>{issue}</span> · {dmy(date)}
-          </h3>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white cursor-pointer">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b border-[#ebecf0]">
+          <p className="min-w-0 truncate">
+            <b>{dmy(date)}</b>
+            <span className="text-[#6b778c]"> · {title} · </span>
+            <b>{logs.length}</b> task · <b>{fmtH(total)}h</b>
+          </p>
+          <button type="button" onClick={onClose} title="Đóng (Esc)" className="text-[#6b778c] hover:text-[#172b4d] cursor-pointer">
             <X size={16} />
           </button>
-        </header>
-        <div className="p-4 space-y-3 overflow-y-auto">
-          <p className="text-[12px] text-slate-600 flex items-center gap-1.5">
-            <TypeDot t={iss.type} /> {iss.summary} · {projectOf(iss.project).name}
-          </p>
-          <table className={`${erp.table} rounded-[10px] overflow-hidden`}>
+        </div>
+        <div className="overflow-auto min-h-0">
+          <table className="w-full border-separate border-spacing-0">
             <thead>
-              <tr>
-                <th className={`${erp.th} text-left`}>Mô tả công việc</th>
-                <th className={`${erp.th} text-right w-14`}>Giờ</th>
-                <th className={`${erp.th} text-left w-32`}>Trạng thái</th>
+              <tr className="text-left text-[12px] text-[#172b4d]">
+                {['Ngày', 'Người log', 'Issue', 'Mô tả công việc', 'Giờ', 'Trạng thái'].map((h, i) => (
+                  <th key={h} className={`sticky top-0 bg-white px-3 py-2 font-semibold border-b-2 border-[#dfe1e6] whitespace-nowrap ${i === 4 ? 'text-right' : ''}`}>
+                    {h}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {logs.map((w) => (
-                <tr key={w.id} className={erp.tr}>
-                  <td className={erp.td}>{w.note}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmtH(w.hours)}</td>
-                  <td className={erp.td}>
-                    <Tag cls={STATUS_META[w.status].tag}>{STATUS_META[w.status].label}</Tag>
+              {logs.map((w) => {
+                const iss = issueOf(w.issue);
+                return (
+                  <tr key={w.id} className="hover:bg-[#f4f5f7]" data-testid="ts3-log-row">
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] whitespace-nowrap">{dmy(w.date)}</td>
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] whitespace-nowrap text-[#0052cc]">{user}</td>
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] min-w-[220px]">
+                      <span className="inline-flex items-center gap-1.5 max-w-full px-2 py-1 border border-[#dfe1e6] rounded-[3px] bg-white">
+                        <TypeDot t={iss.type} />
+                        <b className="font-mono text-[12px] text-[#0052cc] whitespace-nowrap">{w.issue}:</b>
+                        <span className="truncate">{iss.summary}</span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] text-[#0052cc]">{w.note}</td>
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] text-right font-semibold tabular-nums whitespace-nowrap">{fmtH(w.hours)}h</td>
+                    <td className="px-3 py-2.5 border-b border-[#ebecf0] whitespace-nowrap">
+                      <Tag cls={STATUS_META[w.status].tag}>{STATUS_META[w.status].label}</Tag>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!logs.length && (
+                <tr>
+                  <td colSpan={6} className="px-3 py-6 text-center text-[#6b778c]">
+                    Không có worklog.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
-            <tfoot>
-              <tr className={erp.totalRow}>
-                <td className={erp.td}>Tổng</td>
-                <td className={`${erp.td} ${erp.num}`}>{fmtH(logs.reduce((s, w) => s + w.hours, 0))}</td>
-                <td className={erp.td} />
-              </tr>
-            </tfoot>
           </table>
-          {[...new Map<TsStatus, TsWorklog>(logs.map((w) => [w.status, w])).values()].map((w) => (
-            <div key={w.status} className={`rounded-[10px] border px-3 py-2 text-[12px] ${STATUS_META[w.status].tag}`}>
-              <b>{STATUS_META[w.status].label}</b> — {STATUS_META[w.status].hint}
-              {w.by && <> · Người xử lý: <b>{personOf(w.by).name}</b></>}
-              {w.at && <> · Ngày: {dmy(w.at)}</>}
-              {w.reason && <div className="mt-0.5">Lý do: {w.reason}</div>}
+          {notes.length > 0 && (
+            <div className="px-4 py-2 space-y-1 text-[12px]">
+              {notes.map((w) => (
+                <p key={w.status} className="text-[#6b778c]">
+                  <b className="text-[#172b4d]">{STATUS_META[w.status].label}</b> — {STATUS_META[w.status].hint}
+                  {w.by && <> · Người xử lý: {personOf(w.by).name}</>}
+                  {w.at && <> · {dmy(w.at)}</>}
+                  {w.reason && <> · Lý do: {w.reason}</>}
+                </p>
+              ))}
             </div>
-          ))}
+          )}
         </div>
-        <footer className="flex justify-end px-4 py-3 border-t border-sky-100 bg-sky-50/50">
-          <Btn onClick={onClose}>Đóng</Btn>
-        </footer>
-      </motion.div>
-    </div>
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[#ebecf0]">
+          <span className="text-[12px] text-[#6b778c]">
+            Tổng <b className="text-[#172b4d] tabular-nums">{fmtH(total)}h</b> · chỉ xem
+          </span>
+          <Btn onClick={onClose} data-testid="ts3-log-close">
+            Đóng
+          </Btn>
+        </div>
+      </div>
+    </>
   );
 };
