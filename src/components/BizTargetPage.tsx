@@ -26,7 +26,7 @@
 import React, { createContext, useContext, useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Eye, Flag, History, LogOut, Pencil, PenLine, Plus, RotateCcw, Save, Send, Target, Trash2, Upload, X, XCircle } from 'lucide-react';
 import { DIVISIONS, currentFiscalYear, fiscalYearOf, useBusinessProjects } from '../business/BusinessProjectContext';
-import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel as BasePanel, Segmented, Tag, erp as baseErp } from './erp/Erp';
+import { ErpTitleBar, KpiBox, Panel as BasePanel, Tag, erp as baseErp } from './erp/Erp';
 import { MonthPickerButton } from './erp/MonthPicker';
 
 import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
@@ -84,20 +84,32 @@ export interface TargetPlan {
 
 
 // ==========================================================================
-// Giao diện màn Mục tiêu kinh doanh: theo bộ ERP chung như Công nợ phải thu / phải trả (anh Nam chốt 18/12/2026).
-// Nút / nhóm chọn / tab / ô nhập / bảng dùng của ./erp/Erp; riêng khung (Panel) giữ cách ẩn bằng CSS để dữ liệu đang nhập không mất.
-// Màu biểu đồ (giá trị xanh, LN gộp xanh lá, % LN gộp tím) giữ nguyên.
+// Giao diện màn Mục tiêu kinh doanh (16/12/2026, D-35): khung bo tròn nền sáng, tiêu đề dải màu, bảng viền nhạt — đồng nhất với khối Tổng hợp.
+// Chỉ đổi cách vẽ: ghi đè Panel / erp dùng chung trong riêng file này, không ảnh hưởng màn khác.
 // ==========================================================================
-const erp = baseErp;
+const SOFT_INPUT = 'h-9 border border-sky-200 rounded-[10px] px-3 text-[13px] text-slate-800 bg-white outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 disabled:bg-slate-100 disabled:text-slate-500';
+const erp = {
+  ...baseErp,
+  input: SOFT_INPUT,
+  inputFull: `${SOFT_INPUT} w-full`,
+  th: 'bg-gradient-to-b from-sky-50 to-sky-100 border border-sky-200 px-2.5 py-2 font-bold text-[#1e3a5f] text-[12px] whitespace-nowrap',
+  td: 'border border-slate-100 px-2.5 py-1.5',
+  tr: 'even:bg-sky-50/40 hover:bg-sky-100/60',
+  totalRow: 'bg-amber-50 font-bold text-slate-800 [&>td]:border-amber-100',
+};
 const Panel: React.FC<React.ComponentProps<typeof BasePanel>> = ({ title, icon: Icon, actions, children, noPad, className = '', footer, defaultOpen = true }) => {
   // Ẩn / hiện nội dung khung: chỉ ẩn bằng CSS (không huỷ) để dữ liệu đang nhập trong khung không mất.
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className={`bg-white border border-slate-300 rounded-[4px] overflow-hidden min-w-0 ${className}`}>
-      <header className={`flex flex-wrap items-center justify-between gap-2 px-3 min-h-9 py-1 bg-gradient-to-b from-[#f7f9fc] to-[#edf1f6] ${open ? 'border-b border-slate-300' : ''}`}>
-        <h2 className="text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f] flex items-center gap-1.5 cursor-pointer select-none" onClick={() => setOpen(!open)}>
-          <span className="w-[3px] h-3.5 bg-[#1f5fa8] rounded-sm" />
-          {Icon && <Icon size={13} className="text-[#1f5fa8]" />}
+    <section className={`bg-white rounded-[12px] border border-sky-100 shadow-sm overflow-hidden min-w-0 ${className}`}>
+      <header className={`flex flex-wrap items-center justify-between gap-2 px-4 min-h-11 py-1.5 ${open ? 'border-b border-sky-100' : ''}`} style={{ background: 'linear-gradient(90deg,#eff6ff 0%,#f5f3ff 100%)' }}>
+        <h2 className="text-[13.5px] font-extrabold text-[#1e3a5f] flex items-center gap-2 cursor-pointer select-none" onClick={() => setOpen(!open)}>
+          <span className="w-1 h-5 rounded-full" style={{ background: 'linear-gradient(180deg,#3b82f6,#8b5cf6)' }} />
+          {Icon && (
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-sm text-[#3b82f6]">
+              <Icon size={13} />
+            </span>
+          )}
           {title}
         </h2>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 max-w-full min-w-0">
@@ -108,7 +120,7 @@ const Panel: React.FC<React.ComponentProps<typeof BasePanel>> = ({ title, icon: 
             title={open ? 'Ẩn khối' : 'Hiện khối'}
             aria-expanded={open}
             data-testid="panel-toggle"
-            className="inline-flex items-center gap-1 h-7 px-2 rounded-[3px] border border-slate-300 bg-white text-[11.5px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-sky-200 bg-white text-[11.5px] font-semibold text-slate-600 hover:bg-sky-50 cursor-pointer"
           >
             {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             {open ? 'Ẩn' : 'Hiện'}
@@ -116,12 +128,70 @@ const Panel: React.FC<React.ComponentProps<typeof BasePanel>> = ({ title, icon: 
         </div>
       </header>
       <div className={open ? '' : 'hidden'}>
-        <div className={`max-md:overflow-x-auto ${noPad ? '' : 'p-3'}`}>{children}</div>
-        {footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">{footer}</div>}
+        <div className={`max-md:overflow-x-auto ${noPad ? '' : 'p-4'}`}>{children}</div>
+        {footer && <div className="px-4 py-2 border-t border-sky-100 bg-sky-50/50 text-[11.5px] text-slate-500">{footer}</div>}
       </div>
     </section>
   );
 };
+
+
+/** Nút bo tròn, gradient xanh – tím cho nút chính (chỉ trong màn này). */
+const BTN_CLS: Record<'primary' | 'default' | 'success' | 'danger', string> = {
+  primary: 'text-white border-transparent shadow-sm hover:brightness-110 bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]',
+  success: 'text-white border-transparent shadow-sm hover:brightness-110 bg-gradient-to-r from-[#10b981] to-[#059669]',
+  default: 'bg-white border-sky-200 text-slate-700 hover:bg-sky-50',
+  danger: 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50',
+};
+const Btn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN_CLS; icon?: React.ElementType }> = ({ variant = 'default', icon: Icon, children, className = '', ...rest }) => (
+  <button
+    type="button"
+    {...rest}
+    className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full border text-[12.5px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${BTN_CLS[variant]} ${className}`}
+  >
+    {Icon && <Icon size={14} />}
+    {children}
+  </button>
+);
+
+/** Nhóm nút chọn 1 dạng viên thuốc. */
+function Segmented<K extends string>({ options, value, onChange }: { options: { key: K; label: React.ReactNode }[]; value: K; onChange: (k: K) => void }) {
+  return (
+    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar-x p-0.5 gap-0.5 rounded-full border border-sky-200 bg-white shadow-sm">
+      {options.map(({ key, label }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={`shrink-0 h-8 px-4 rounded-full text-[12.5px] cursor-pointer whitespace-nowrap ${value === key ? 'text-white font-semibold shadow-sm bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]' : 'text-slate-600 hover:bg-sky-50'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tab dạng viên thuốc, tab đang chọn tô gradient. */
+function FolderTabs<K extends string>({ tabs, value, onChange }: { tabs: { key: K; label: React.ReactNode; icon?: React.ElementType }[]; value: K; onChange: (k: K) => void }) {
+  return (
+    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar-x py-1">
+      {tabs.map(({ key, label, icon: Icon }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 h-9 px-5 rounded-full border text-[13px] cursor-pointer ${
+            value === key ? 'text-white font-bold border-transparent shadow-md bg-gradient-to-r from-[#3b82f6] to-[#7c3aed]' : 'bg-white/80 border-sky-200 text-slate-600 hover:bg-white'
+          }`}
+        >
+          {Icon && <Icon size={14} />}
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const MAX_VALUE = 9_999_999_999_999; // trần HĐ ký mới (VNĐ)
 const MAX_RATE = 10_000; // trần |% LN gộp|
@@ -884,33 +954,32 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
   const lead = (key: (c: { value: number; grossProfit: number }) => number) => [...detail].sort((x, y) => key(y) - key(x))[0];
   const leadValue = lead((c) => c.value);
   const leadRate = lead((c) => (c.value ? c.grossProfit / c.value : -Infinity));
-  const KPI: { label: string; value: string; unit?: string; sub: React.ReactNode; border: string; text: string; bg: string }[] = [
-    { label: 'Tổng giá trị mục tiêu', value: fmt(t.value), unit: 'VNĐ · HĐ ký mới', border: '#3b82f6', text: '#1d4ed8', bg: 'linear-gradient(180deg,#eff6ff,#fff 60%)', sub: leadValue && detail.length > 1 ? <>Dẫn đầu: <b>{leadValue.label}</b> · {t.value ? pct(leadValue.value / t.value) : '—'}</> : <>{detail.length} nhóm · {rows.length} dự án</> },
-    { label: 'Lợi nhuận gộp mục tiêu', value: fmt(t.grossProfit), unit: 'VNĐ', border: '#10b981', text: t.grossProfit < 0 ? '#be123c' : '#047857', bg: 'linear-gradient(180deg,#ecfdf5,#fff 60%)', sub: <>LN gộp / Giá trị mục tiêu</> },
-    { label: '% Lợi nhuận gộp', value: t.value ? pct(t.rate) : '—', border: '#8b5cf6', text: '#6d28d9', bg: 'linear-gradient(180deg,#f5f3ff,#fff 60%)', sub: leadRate && detail.length > 1 && leadRate.value ? <>Dẫn đầu: <b>{leadRate.label}</b> · {pct(leadRate.grossProfit / leadRate.value)}</> : <>Σ LN gộp / Σ Giá trị</> },
+  const KPI: { label: string; value: string; unit?: string; sub: React.ReactNode; border: string; text: string }[] = [
+    { label: 'Tổng giá trị mục tiêu', value: fmt(t.value), unit: 'VNĐ · HĐ ký mới', border: '#3b82f6', text: '#1d4ed8', sub: leadValue && detail.length > 1 ? <>Dẫn đầu: <b>{leadValue.label}</b> · {t.value ? pct(leadValue.value / t.value) : '—'}</> : <>{detail.length} nhóm · {rows.length} dự án</> },
+    { label: 'Lợi nhuận gộp mục tiêu', value: fmt(t.grossProfit), unit: 'VNĐ', border: '#10b981', text: t.grossProfit < 0 ? '#be123c' : '#047857', sub: <>LN gộp / Giá trị mục tiêu</> },
+    { label: '% Lợi nhuận gộp', value: t.value ? pct(t.rate) : '—', border: '#8b5cf6', text: '#6d28d9', sub: leadRate && detail.length > 1 && leadRate.value ? <>Dẫn đầu: <b>{leadRate.label}</b> · {pct(leadRate.grossProfit / leadRate.value)}</> : <>Σ LN gộp / Σ Giá trị</> },
   ];
   return (
-    <div className="space-y-2.5" data-testid="target-summary">
-      {/* Ô số kiểu KpiBox ERP; viền trên / màu số theo màu biểu đồ (giữ nguyên) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+    <div className="space-y-3 rounded-[14px] p-3 border border-sky-100" style={{ background: 'linear-gradient(135deg,#eaf3ff 0%,#f6f3ff 55%,#ecfdf5 100%)' }} data-testid="target-summary">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {KPI.map((k) => (
-          <div key={k.label} className="flex flex-col bg-white border border-slate-300 rounded-[4px] min-w-0" style={{ borderTop: `3px solid ${k.border}` }}>
-            <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k.label}</p>
-            <p className="px-3 py-1 flex items-baseline gap-1.5 min-w-0">
-              <span className="text-[22px] max-md:text-[18px] font-bold tabular-nums whitespace-nowrap" style={{ color: k.text }}>
+          <div key={k.label} className="rounded-[10px] bg-white px-4 py-3 border border-slate-100" style={{ borderTop: `3px solid ${k.border}` }}>
+            <p className="text-[12.5px] font-semibold text-slate-600">{k.label}</p>
+            <p className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-[30px] leading-9 font-extrabold tabular-nums" style={{ color: k.text }}>
                 {k.value}
               </span>
-              {k.unit && <span className="text-[11.5px] text-slate-500 truncate">{k.unit}</span>}
+              {k.unit && <span className="text-[12px] text-slate-500">{k.unit}</span>}
             </p>
-            <div className="mt-auto px-3 py-1 border-t border-slate-100 bg-slate-50/70 text-[11px] text-slate-500 truncate">{k.sub}</div>
+            <p className="mt-0.5 text-[11.5px] text-slate-500">{k.sub}</p>
           </div>
         ))}
       </div>
       <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_440px] gap-3">
-        <div className="bg-white border border-slate-300 rounded-[4px] p-3 min-w-0">
+        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
             <div>
-              <p className="text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f]">{title}</p>
+              <p className="text-[16px] font-extrabold text-[#1e3a5f]">{title}</p>
               <p className="text-[11.5px] text-slate-500">{chartData.length} nhóm có số liệu · so sánh giá trị, LN gộp và % LN gộp</p>
             </div>
             <span className="flex items-center gap-2 text-[12px] text-slate-600">
@@ -928,15 +997,15 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
           </div>
           <TargetChart data={chartData} />
         </div>
-        <div className="bg-white border border-slate-300 rounded-[4px] p-3 min-w-0">
-          <p className="text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f]">{by === 'division' ? 'Chi tiết theo khối' : 'Chi tiết theo khách hàng'}</p>
+        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
+          <p className="text-[16px] font-extrabold text-[#1e3a5f]">{by === 'division' ? 'Chi tiết theo khối' : 'Chi tiết theo khách hàng'}</p>
           <p className="text-[11.5px] text-slate-500 mb-2">Tỷ trọng theo tổng số trong khoảng lọc</p>
           <div className="overflow-x-auto">
-            <table className={erp.table}>
+            <table className="w-full text-[12.5px] border-collapse">
               <thead>
-                <tr>
+                <tr className="bg-slate-50 text-slate-600">
                   {[by === 'division' ? 'Khối' : 'Khách hàng', 'Giá trị', 'LN gộp', '% LN gộp'].map((h, i) => (
-                    <th key={h} className={`${erp.th} ${i ? 'text-right' : 'text-left'}`}>
+                    <th key={h} className={`px-2.5 py-2 font-bold border-b border-slate-200 ${i ? 'text-right' : 'text-left'}`}>
                       {h}
                     </th>
                   ))}
@@ -946,17 +1015,17 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
                 {detail.map((c) => {
                   const r = c.value ? c.grossProfit / c.value : 0;
                   return (
-                    <tr key={c.label} className={erp.tr}>
-                      <td className={`${erp.td} font-semibold text-[#1e3a5f] align-top`}>{c.label}</td>
-                      <td className={`${erp.td} text-right tabular-nums align-top`}>
+                    <tr key={c.label} className="border-b border-slate-100 hover:bg-sky-50/50">
+                      <td className="px-2.5 py-2 font-bold text-[#1e3a5f] align-top">{c.label}</td>
+                      <td className="px-2.5 py-2 text-right tabular-nums align-top">
                         <b>{fmt(c.value)}</b>
                         <span className="block text-[10.5px] text-slate-400">{t.value ? pct(c.value / t.value) : '—'}</span>
                       </td>
-                      <td className={`${erp.td} text-right tabular-nums align-top ${c.grossProfit < 0 ? 'text-rose-700' : ''}`}>
+                      <td className={`px-2.5 py-2 text-right tabular-nums align-top ${c.grossProfit < 0 ? 'text-rose-700' : ''}`}>
                         <b>{fmt(c.grossProfit)}</b>
                         <span className="block text-[10.5px] text-slate-400">{t.grossProfit ? pct(c.grossProfit / t.grossProfit) : '—'}</span>
                       </td>
-                      <td className={`${erp.td} text-right tabular-nums align-top font-bold`} style={{ color: r < 0 ? '#be123c' : '#7c3aed' }}>
+                      <td className="px-2.5 py-2 text-right tabular-nums align-top font-extrabold" style={{ color: r < 0 ? '#be123c' : '#7c3aed' }}>
                         {c.value ? `${Math.round(r * 100)}%` : '—'}
                       </td>
                     </tr>
@@ -964,11 +1033,11 @@ const PlanSummary: React.FC<{ rows: TargetRow[]; title?: string; totalLabel?: st
                 })}
               </tbody>
               <tfoot>
-                <tr className={erp.totalRow}>
-                  <td className={erp.td}>{totalLabel}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(t.value)}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{fmt(t.grossProfit)}</td>
-                  <td className={`${erp.td} ${erp.num}`} style={{ color: '#7c3aed' }}>
+                <tr className="bg-amber-50 font-bold text-slate-800">
+                  <td className="px-2.5 py-2">{totalLabel}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{fmt(t.value)}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{fmt(t.grossProfit)}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums" style={{ color: '#7c3aed' }}>
                     {t.value ? `${Math.round(t.rate * 100)}%` : '—'}
                   </td>
                 </tr>
@@ -2163,7 +2232,7 @@ export const BizTargetPage: React.FC = () => {
   };
   const waiting = plans.filter((p) => canDecide(p.status, role)).length;
   return (
-    <ErpPage>
+    <div className="min-h-[calc(100vh-48px)] p-2 sm:p-4 space-y-2 sm:space-y-3 text-[13px] text-slate-800 font-sans" style={{ background: 'linear-gradient(135deg,#eaf3ff 0%,#f6f3ff 50%,#ecfdf5 100%)' }}>
       {toast && (
         <div className={`fixed top-5 right-5 z-[120] text-white px-4 py-2.5 rounded-[4px] shadow-lg flex items-center gap-2 text-[12px] font-semibold max-w-md ${toast.kind === 'error' ? 'bg-rose-700' : 'bg-[#1e3a5f]'}`}>
           {toast.kind === 'error' ? <AlertCircle size={14} className="shrink-0" /> : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />} {toast.msg}
@@ -2191,6 +2260,6 @@ export const BizTargetPage: React.FC = () => {
         onChange={setTab}
       />
       {tab === 'gdk' ? <GdkTab key={role} flash={flash} role={role} /> : <BodTab flash={flash} role={role} />}
-    </ErpPage>
+    </div>
   );
 };
