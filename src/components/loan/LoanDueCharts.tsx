@@ -1,27 +1,30 @@
 /**
  * Khế ước vay › tab "Biểu đồ" (anh Nam 22/12/2026, theo mẫu ảnh anh gửi).
  *  - Bộ lọc: Cách chọn thời gian (Theo năm 01–12 / Theo năm tài chính 04/N – 03/N+1 / 12 tháng tới), Năm có dữ liệu, Ngân hàng, Đơn vị.
- *  - 3 ô số: Gốc vay đến hạn · Tiết kiệm đến hạn tất toán · Bảo lãnh đến hạn tất toán — bấm 1 ô để đổi số liệu của các biểu đồ bên dưới.
- *  - Biểu đồ cột theo tháng (tỷ đồng) — bấm 1 cột tháng ⇒ biểu đồ từng ngày của tháng đó ⇒ bấm 1 ngày ⇒ danh sách chỉ còn ngày đó.
+ *  - 3 ô số: Gốc vay đến hạn · Tiết kiệm đến hạn tất toán · Bảo lãnh đến hạn tất toán — bấm 1 ô để phần từng ngày đổi sang loại đó.
+ *  - 3 biểu đồ cột theo tháng (tỷ đồng) hiện cùng lúc, mỗi loại 1 biểu đồ — bấm 1 cột tháng ⇒ biểu đồ từng ngày của loại và tháng đó
+ *    ⇒ bấm 1 ngày ⇒ bảng chi tiết chỉ còn ngày đó.
  *  - Ngay dưới biểu đồ từng ngày: bảng "Chi tiết đến hạn · tháng / ngày · n khoản" thu gọn / mở (▼), phân trang 10 / 20 / 50 / 100.
  * Nguồn: Gốc vay = Dư nợ còn lại của khế ước tại Ngày đến hạn (khế ước đã tất toán không tính) — tab Khế ước vay.
  *        Tiết kiệm = tài sản loại Sổ tiết kiệm chưa giải chấp, theo Ngày đến hạn, số tiền = Giá trị định giá — tab Tài sản đảm bảo.
  *        Bảo lãnh = bảo lãnh / LC chưa tất toán, theo Ngày hết hạn, số tiền = Giá trị — tab Bảo lãnh / LC.
  * Vẽ bằng HTML/CSS (không thêm thư viện), dùng chung ô ghi chú của Công nợ phải thu.
+ * Màu / khung theo phong cách màn Mục tiêu kinh doanh (anh Nam 22/12/2026): khung bo tròn tiêu đề dải màu (SoftPanel), cột tô gradient
+ * xanh dương #3b82f6→#1d4ed8 / xanh lá #10b981→#047857 / tím #8b5cf6→#6d28d9, lưới nét đứt, ô số nền trắng viền trên màu (không đổ bóng màu).
  */
 import React, { useMemo, useState } from 'react';
-import { Panel, erp } from '../erp/Erp';
+import { SoftPanel as Panel, softErp as erp } from '../erp/Soft';
 import { PagedRows } from '../erp/Paging';
 import { TipRow, niceMax, useTip } from '../ReceivableCharts';
 import { bankCode, bankName, dmy, entityCode, entityName, guaranteeActive, guaranteeName, money, outstanding, todayIso, useLoans } from '../../business/loanStore';
 
 type Metric = 'loan' | 'saving' | 'bl';
-const M: Record<Metric, { label: string; color: string; soft: string; text: string; unit: string; foot: string; listTitle: string; codeHead: string; amtHead: string }> = {
+const M: Record<Metric, { label: string; color: string; dark: string; text: string; unit: string; foot: string; listTitle: string; codeHead: string; amtHead: string }> = {
   loan: {
     label: 'Gốc vay đến hạn',
-    color: '#2f5fd0',
-    soft: '#eef3fd',
-    text: '#1e40af',
+    color: '#3b82f6',
+    dark: '#1d4ed8',
+    text: '#1d4ed8',
     unit: 'khoản đến hạn',
     foot: 'Cộng số gốc còn phải trả (Dư nợ) theo Ngày đến hạn của từng khế ước vay; khế ước đã tất toán không tính.',
     listTitle: 'Khế ước vay đến hạn',
@@ -30,9 +33,9 @@ const M: Record<Metric, { label: string; color: string; soft: string; text: stri
   },
   saving: {
     label: 'Tiết kiệm đến hạn tất toán',
-    color: '#0f8a6a',
-    soft: '#ecf8f3',
-    text: '#0f6e56',
+    color: '#10b981',
+    dark: '#047857',
+    text: '#047857',
     unit: 'khoản đến hạn',
     foot: 'Cộng Giá trị định giá của tài sản loại Sổ tiết kiệm chưa giải chấp, theo Ngày đến hạn của sổ.',
     listTitle: 'Sổ tiết kiệm đến hạn',
@@ -41,9 +44,9 @@ const M: Record<Metric, { label: string; color: string; soft: string; text: stri
   },
   bl: {
     label: 'Bảo lãnh đến hạn tất toán',
-    color: '#b5650d',
-    soft: '#fdf4ea',
-    text: '#8a4b08',
+    color: '#8b5cf6',
+    dark: '#6d28d9',
+    text: '#6d28d9',
     unit: 'khoản đến hạn',
     foot: 'Cộng Giá trị bảo lãnh / LC chưa tất toán, theo Ngày hết hạn.',
     listTitle: 'Bảo lãnh / LC đến hạn',
@@ -72,9 +75,9 @@ const mLong = (key: string) => `${key.slice(5, 7)}/${key.slice(0, 4)}`;
 /** Năm tài chính của 1 ngày: 04/N – 03/N+1 ⇒ N. */
 const fyOf = (iso: string) => (Number(iso.slice(5, 7)) >= 4 ? Number(iso.slice(0, 4)) : Number(iso.slice(0, 4)) - 1);
 
-const SEL = `${erp.input} h-8 min-w-[150px]`;
+const SEL = `${erp.input} min-w-[160px]`;
 const FilterBox: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <label className="flex flex-col gap-1 text-[11.5px] text-slate-500">
+  <label className="flex flex-col gap-1 text-[12px] font-semibold text-slate-600">
     {label}
     {children}
   </label>
@@ -147,10 +150,12 @@ export const LoanDueCharts: React.FC = () => {
   const items = inPeriod.filter((x) => x.metric === metric);
 
   // ---------- Theo tháng ----------
-  const byMonth = months.map((k) => {
-    const xs = items.filter((x) => ym(x.date) === k);
-    return { k, v: xs.reduce((s, x) => s + x.amount, 0), n: xs.length };
-  });
+  const monthsOf = (m: Metric) =>
+    months.map((k) => {
+      const xs = inPeriod.filter((x) => x.metric === m && ym(x.date) === k);
+      return { k, v: xs.reduce((t, x) => t + x.amount, 0), n: xs.length };
+    });
+  const byMonth = monthsOf(metric);
   const [monthPick, setMonthPick] = useState<string | null>(null);
   const firstWithData = byMonth.find((m) => m.v > 0)?.k;
   const month = monthPick && months.includes(monthPick) ? monthPick : months.includes(ym(today)) && byMonth.find((m) => m.k === ym(today))!.v > 0 ? ym(today) : firstWithData ?? months[0];
@@ -173,9 +178,9 @@ export const LoanDueCharts: React.FC = () => {
   const bankText = bank ? bankName(bank) || bankCode(bank) : 'Tất cả ngân hàng';
 
   return (
-    <div className="space-y-3" data-testid="ln-charts">
+    <div className="space-y-3 rounded-[14px] p-3 border border-sky-100" style={{ background: 'linear-gradient(135deg,#eaf3ff 0%,#f6f3ff 55%,#ecfdf5 100%)' }} data-testid="ln-charts">
       {/* Bộ lọc */}
-      <div className="bg-white border border-slate-300 rounded-[3px] px-3 py-2.5 flex flex-wrap items-end gap-3">
+      <div className="bg-white border border-sky-100 rounded-[12px] px-4 py-3 flex flex-wrap items-end gap-3">
         <FilterBox label="Cách chọn thời gian">
           <select className={SEL} value={mode} onChange={(e) => (setMode(e.target.value as Mode), setYearPick(null), setMonthPick(null))} data-testid="ln-ch-mode">
             {MODES.map((x) => (
@@ -187,7 +192,7 @@ export const LoanDueCharts: React.FC = () => {
         </FilterBox>
         {mode !== 'next12' && (
           <FilterBox label={mode === 'fy' ? 'Năm tài chính có dữ liệu' : 'Năm có dữ liệu'}>
-            <select className={`${erp.input} h-8 min-w-[100px]`} value={year} onChange={(e) => (setYearPick(Number(e.target.value)), setMonthPick(null))} data-testid="ln-ch-year">
+            <select className={`${erp.input} min-w-[110px]`} value={year} onChange={(e) => (setYearPick(Number(e.target.value)), setMonthPick(null))} data-testid="ln-ch-year">
               {(years.length ? years : [year]).map((y) => (
                 <option key={y} value={y}>
                   {mode === 'fy' ? `${y} (04/${y} – 03/${y + 1})` : y}
@@ -228,16 +233,16 @@ export const LoanDueCharts: React.FC = () => {
               key={k}
               type="button"
               onClick={() => (setMetric(k), setMonthPick(null), setDayPick(null))}
-              className={`text-left rounded-[4px] border px-4 py-3 cursor-pointer transition-colors ${on ? '' : 'bg-white border-slate-300 hover:border-slate-400'}`}
-              style={on ? { borderColor: M[k].color, outline: `1px solid ${M[k].color}`, outlineOffset: -2, background: M[k].soft } : undefined}
+              className={`text-left rounded-[10px] bg-white border border-slate-100 px-4 py-3 cursor-pointer select-none ${on ? 'ring-2 ring-offset-1' : 'hover:border-sky-200'}`}
+              style={{ borderTop: `3px solid ${M[k].color}`, ...(on ? ({ '--tw-ring-color': M[k].color } as React.CSSProperties) : {}) }}
               aria-pressed={on}
               data-testid={`ln-ch-kpi-${k}`}
             >
-              <span className="flex items-center gap-2 text-[12px] font-semibold text-slate-700">
-                <span className="w-2 h-2 rounded-full" style={{ background: M[k].color }} />
+              <span className="flex items-center justify-between gap-2 text-[12.5px] font-semibold text-slate-600">
                 {M[k].label}
+                {on && <span className="shrink-0 px-2 py-px rounded-full text-[10.5px] font-bold text-white" style={{ background: M[k].color }}>Đang xem từng ngày</span>}
               </span>
-              <span className="block mt-1 text-[26px] leading-8 font-bold tabular-nums" style={{ color: M[k].text }}>
+              <span className="block mt-1 text-[30px] leading-9 font-extrabold tabular-nums" style={{ color: M[k].text }}>
                 {ty(s.v)} tỷ
               </span>
               <span className="block text-[11.5px] text-slate-500">
@@ -248,43 +253,55 @@ export const LoanDueCharts: React.FC = () => {
         })}
       </div>
 
-      {/* Theo tháng */}
-      <Panel
-        title={`${cur.label} theo tháng`}
-        noPad
-        actions={<span className="px-2 py-0.5 rounded-[3px] border border-slate-300 bg-slate-50 text-[11px] font-semibold text-slate-600">{bankText}</span>}
-        footer={`${cur.foot} Bấm 1 cột tháng để xem từng ngày.`}
-      >
-        <p className="px-3 pt-2 text-[11.5px] text-slate-500">{periodText}</p>
-        <Bars
-          testid="ln-ch-month"
-          color={cur.color}
-          bars={byMonth.map((b) => ({ key: b.k, label: mLabel(b.k), v: b.v, n: b.n, tip: `Tháng ${mLong(b.k)}` }))}
-          active={month}
-          onPick={(k) => (setMonthPick(k), setDayPick(null))}
-          unit={cur.unit}
-        />
-      </Panel>
+      {/* Theo tháng — hiện cùng lúc 3 biểu đồ (anh Nam 22/12/2026); bấm cột tháng ở biểu đồ nào thì phần từng ngày bên dưới theo loại đó */}
+      {(Object.keys(M) as Metric[]).map((k) => {
+        const rows = monthsOf(k);
+        return (
+          <Panel
+            key={k}
+            title={`${M[k].label} theo tháng`}
+            noPad
+            actions={<span className="px-2.5 py-0.5 rounded-full border border-sky-200 bg-white text-[11px] font-bold text-[#1d4ed8]">{bankText}</span>}
+            footer={`${M[k].foot} Bấm 1 cột tháng để xem từng ngày.`}
+          >
+            <p className="px-4 pt-2.5 text-[11.5px] text-slate-500">{periodText}</p>
+            {rows.some((b) => b.n > 0) ? (
+              <Bars
+                testid={`ln-ch-month-${k}`}
+                color={M[k].color}
+                dark={M[k].dark}
+                bars={rows.map((b) => ({ key: b.k, label: mLabel(b.k), v: b.v, n: b.n, tip: `Tháng ${mLong(b.k)}` }))}
+                active={k === metric ? month : null}
+                onPick={(x) => (setMetric(k), setMonthPick(x), setDayPick(null))}
+                unit={M[k].unit}
+              />
+            ) : (
+              <p className="py-8 text-center text-[12px] text-slate-400">Không có khoản đến hạn trong kỳ này.</p>
+            )}
+          </Panel>
+        );
+      })}
 
       {/* Theo ngày + bảng chi tiết đến hạn (thu gọn / mở) — theo mẫu "báo cáo số 2" anh Nam gửi 22/12/2026 */}
-      <Panel title={`Chi tiết từng ngày · ${mLong(month)}`} noPad footer={day ? 'Đang xem 1 ngày — bấm lại cột ngày đó để xem cả tháng. ĐVT bảng: đồng.' : 'Bấm 1 cột ngày để bảng chi tiết chỉ còn ngày đó. ĐVT bảng: đồng.'}>
-        <p className="px-3 pt-2 text-[11.5px] text-slate-500">
+      <Panel title={`Chi tiết từng ngày · ${cur.label} · ${mLong(month)}`} noPad footer={day ? 'Đang xem 1 ngày — bấm lại cột ngày đó để xem cả tháng. ĐVT bảng: đồng.' : 'Bấm 1 cột ngày để bảng chi tiết chỉ còn ngày đó. ĐVT bảng: đồng.'}>
+        <p className="px-4 pt-2.5 text-[11.5px] text-slate-500">
           {ty(monthTotal)} tỷ đồng · {daysWith} ngày có khoản đến hạn
         </p>
         <Bars
           testid="ln-ch-day"
           color={cur.color}
+          dark={cur.dark}
           compact
           bars={byDay.map((b) => ({ key: b.d, label: b.d.slice(8, 10), v: b.v, n: b.n, tip: `Ngày ${dmy(b.d)}` }))}
           active={day}
           onPick={(k) => setDayPick(day === k ? null : k)}
           unit={cur.unit}
         />
-        <div className="border-t border-slate-200">
+        <div className="border-t border-sky-100">
           <button
             type="button"
             onClick={() => setOpenList((v) => !v)}
-            className="w-full flex items-center gap-1.5 px-3 py-2 text-left text-[12.5px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+            className="w-full flex items-center gap-1.5 px-4 py-2 text-left text-[12.5px] font-bold text-[#1e3a5f] hover:bg-sky-50 cursor-pointer"
             aria-expanded={openList}
             data-testid="ln-ch-list-toggle"
           >
@@ -292,7 +309,7 @@ export const LoanDueCharts: React.FC = () => {
             Chi tiết đến hạn · {day ? dmy(day) : mLong(month)} · {list.length} khoản
           </button>
           {openList && (
-            <div className="overflow-auto px-3 pb-3">
+            <div className="overflow-auto px-4 pb-3">
               <table className={erp.table} data-testid="ln-ch-list">
                 <thead>
                   <tr>
@@ -357,21 +374,22 @@ const Bars: React.FC<{
   active: string | null;
   onPick: (k: string) => void;
   color: string;
+  dark: string;
   unit: string;
   compact?: boolean;
   testid?: string;
-}> = ({ bars, active, onPick, color, unit, compact, testid }) => {
+}> = ({ bars, active, onPick, color, dark, unit, compact, testid }) => {
   const tip = useTip();
   const max = niceMax(Math.max(...bars.map((b) => b.v), 0) / B) * B;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
-  const H = compact ? 150 : 190;
+  const H = compact ? 150 : 160;
   return (
-    <div ref={tip.ref} className="relative px-3 pt-2 pb-3" onMouseLeave={tip.hide} data-testid={testid}>
+    <div ref={tip.ref} className="relative px-4 pt-6 pb-3" onMouseLeave={tip.hide} data-testid={testid}>
       <div className="flex">
         {/* Trục tung */}
         <div className="relative w-8 shrink-0" style={{ height: H }}>
           {ticks.map((t) => (
-            <span key={t} className="absolute right-1.5 text-[10.5px] text-slate-400 tabular-nums" style={{ bottom: `${(t / max) * 100}%`, transform: 'translateY(50%)' }}>
+            <span key={t} className="absolute right-1.5 text-[10.5px] text-slate-500 tabular-nums" style={{ bottom: `${(t / max) * 100}%`, transform: 'translateY(50%)' }}>
               {ty(t, 2)}
             </span>
           ))}
@@ -379,7 +397,7 @@ const Bars: React.FC<{
         <div className="relative flex-1 min-w-0">
           <div className="relative" style={{ height: H }}>
             {ticks.map((t) => (
-              <div key={t} className={`absolute inset-x-0 border-t ${t === 0 ? 'border-slate-400' : 'border-slate-200'}`} style={{ bottom: `${(t / max) * 100}%` }} />
+              <div key={t} className={`absolute inset-x-0 border-t ${t === 0 ? 'border-slate-300' : 'border-dashed border-slate-200'}`} style={{ bottom: `${(t / max) * 100}%` }} />
             ))}
             <div className="absolute inset-0 flex">
               {bars.map((b) => {
@@ -401,13 +419,13 @@ const Bars: React.FC<{
                         </>,
                       )
                     }
-                    className={`relative flex-1 h-full flex flex-col justify-end items-center cursor-pointer ${on ? 'bg-[#e8f0fd]' : 'hover:bg-slate-50'}`}
+                    className={`relative flex-1 h-full flex flex-col justify-end items-center cursor-pointer rounded-[6px] ${on ? 'bg-sky-100/70' : 'hover:bg-sky-100/50'}`}
                     aria-label={`${b.tip}: ${ty(b.v)} tỷ`}
                     aria-pressed={on}
                     data-testid={testid ? `${testid}-${b.key}` : undefined}
                   >
-                    {b.v > 0 && <span className={`mb-0.5 tabular-nums font-semibold text-slate-700 ${compact ? 'text-[10px]' : 'text-[11px]'}`}>{ty(b.v)}</span>}
-                    <span className={`block rounded-t-[3px] ${compact ? 'w-[60%] max-w-[22px]' : 'w-[52%] max-w-[46px]'}`} style={{ height: `${h}%`, minHeight: b.v > 0 ? 2 : 0, background: color, opacity: active && !on ? 0.72 : 1 }} />
+                    {b.v > 0 && <span className={`shrink-0 mb-0.5 tabular-nums font-bold ${compact ? 'text-[10px]' : 'text-[11px]'}`} style={{ color: dark }}>{ty(b.v)}</span>}
+                    <span className={`block shrink-0 ${compact ? 'w-[60%] max-w-[22px] rounded-t-[4px]' : 'w-[52%] max-w-[46px] rounded-t-[6px]'}`} style={{ height: `${h}%`, minHeight: b.v > 0 ? 3 : 0, background: `linear-gradient(180deg, ${color}, ${dark})`, opacity: active && !on ? 0.8 : 1 }} />
                   </button>
                 );
               })}
@@ -415,7 +433,7 @@ const Bars: React.FC<{
           </div>
           <div className="flex">
             {bars.map((b) => (
-              <span key={b.key} className={`flex-1 text-center pt-1 tabular-nums ${compact ? 'text-[10.5px]' : 'text-[11.5px]'} ${b.key === active ? 'font-bold text-[#1f5fa8] underline' : 'text-slate-600'}`}>
+              <span key={b.key} className={`flex-1 text-center pt-1 tabular-nums ${compact ? 'text-[10.5px]' : 'text-[11.5px]'} ${b.key === active ? 'font-bold text-[#1d4ed8]' : 'text-slate-600'}`}>
                 {b.label}
               </span>
             ))}
