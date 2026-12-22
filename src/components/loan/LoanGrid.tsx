@@ -12,6 +12,7 @@ import { useColumnFilters } from '../erp/ColumnFilter';
 import { DateRange, DateRangeButton, inDateRange, rangeText } from '../erp/DateRangeFilter';
 import { ColumnChooser, useHiddenColumns } from '../erp/ColumnChooser';
 import { erp } from '../erp/Erp';
+import { COL_HINTS, ColHint, HintBody, useColNotes, type HintDef } from './FormulaNote';
 
 type FilterVal = string | number | null | undefined | (string | number | null | undefined)[];
 export interface GridCol<T> {
@@ -38,6 +39,8 @@ export interface GridCol<T> {
   /** Bảng có nhóm dòng (groupBy): ô này gộp dọc (rowSpan) cho cả nhóm. */
   merge?: boolean;
   hiddenByDefault?: boolean;
+  /** Chú thích cạnh tiêu đề cột (ⓘ). Bỏ trống ⇒ lấy theo COL_HINTS[id bảng][key cột]. */
+  hint?: HintDef;
 }
 
 export function useGrid<T>(id: string, cols: GridCol<T>[], base: T[]) {
@@ -158,19 +161,46 @@ export function GridTable<T>({
   const rows = rowsOverride ?? grid.rows;
   const n = visible.length;
   const edge = (i: number) => `${i === 0 ? 'border-l-0' : ''} ${i === n - 1 ? 'border-r-0' : ''}`;
+  const notesOn = useColNotes();
+  const hintOf = (c: GridCol<T>) => c.hint ?? COL_HINTS[grid.id]?.[c.key];
+  // @an-giao-dien CHỈ-PROTOTYPE: dòng chú thích dưới tiêu đề cột + biểu tượng ⓘ chỉ để chốt công thức với người dùng — không đưa vào tài liệu nghiệp vụ.
+  const noteRow =
+    notesOn && visible.some((c) => hintOf(c)) ? (
+      <tr data-testid={`ln-notes-${grid.id}`}>
+        {visible.map((c, i) => {
+          const h = hintOf(c);
+          return (
+            <th key={c.key} className={`bg-[#fbfcfe] border border-slate-300 ${edge(i)} px-2 py-1.5 align-top text-left font-normal text-[11px] leading-[1.5] text-slate-600 whitespace-normal ${h ? 'min-w-[170px] max-w-[280px]' : ''}`}>
+              {h && <HintBody hint={h} grid={grid.id} colKey={c.key} />}
+            </th>
+          );
+        })}
+      </tr>
+    ) : null;
+  const labelOf = (c: GridCol<T>) => {
+    const hint = hintOf(c);
+    return hint ? (
+      <>
+        {c.label}
+        <ColHint hint={hint} title={c.group ? `${c.group} › ${c.label}` : c.label} grid={grid.id} colKey={c.key} testid={`ln-hint-${grid.id}-${c.key}`} />
+      </>
+    ) : (
+      c.label
+    );
+  };
   const headOf = (c: GridCol<T>) =>
     c.head ? c.head() : c.date ? (
       <span className="inline-flex items-center gap-1">
-        {c.label}
+        {labelOf(c)}
         <DateRangeButton label={c.group ? `${c.group} · ${c.label}` : c.label} value={ranges[c.key] || null} onApply={(r) => setRange(c.key, r)} testid={`daterange-btn-${c.key}`} />
       </span>
     ) : c.filter ? (
       <span className="inline-flex items-center gap-1">
-        {c.label}
+        {labelOf(c)}
         {colF.funnel(c.key, c.group ? `${c.group} · ${c.label}` : c.label)}
       </span>
     ) : (
-      c.label
+      <span className="inline-flex items-center gap-1">{labelOf(c)}</span>
     );
   const hasGroup = visible.some((c) => c.group);
   const top: React.ReactNode[] = [];
@@ -249,6 +279,7 @@ export function GridTable<T>({
             ))}
           </tr>
         )}
+        {noteRow}
       </thead>
       <tbody>
         {(pinned || []).map((r) => renderRow(r))}

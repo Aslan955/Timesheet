@@ -48,6 +48,7 @@ import {
   usageOf,
 } from '../../business/loanStore';
 import { ACTOR, AssetModal, DeleteModal, Filter, GuaranteeModal, LoanModal, Modal, RepayModal, SettleModal, type Flash } from './LoanForms';
+import { FormulaNote } from './FormulaNote';
 
 const LOAN_CLS: Record<LoanState2, string> = {
   'Đang vay': 'bg-sky-50 text-sky-800 border-sky-300',
@@ -358,7 +359,22 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm khế ước
           </Btn>
         }
-        footer="Dư nợ = Giá trị vay − Σ các lần trả gốc. Kỳ hạn tối đa 6 tháng; đến hạn phải trả hết 100% dư nợ. Lãi = Dư nợ × lãi suất × số ngày ÷ 365, kỳ 25 → 25 (kỳ đầu từ ngày giải ngân, tất toán giữa kỳ chốt tại ngày tất toán), làm tròn đến đồng theo kỳ, trả theo từng khế ước. Lãi kỳ này của kỳ chưa kết thúc là dự kiến theo dư nợ hiện tại. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
+        footer={
+          <FormulaNote
+            testid="ln-loan-formula"
+            items={[
+              { col: 'Số khế ước, Ngân hàng, Đơn vị, Mục đích, Ngày giải ngân, Lãi suất, Giá trị vay', f: 'nhập trong popup Thêm khế ước' },
+              { col: 'Ngày đến hạn', f: 'nhập, mặc định Ngày giải ngân + 6 tháng (tối đa 6 tháng); dòng dưới = số ngày còn lại' },
+              { col: 'Giá trị vay', f: 'không vượt Được dùng tối đa = min(Còn theo hạn mức; Còn được vay theo TSBĐ) phần Vay, BLTT, LC', src: 'tab Hạn mức tín dụng' },
+              { col: 'Lãi suất', f: 'lãi suất lúc giải ngân (đổi giữa kỳ ở bảng Đổi lãi suất)', src: 'tab Lãi vay' },
+              { col: 'Đã trả gốc', f: 'Σ các lần Trả gốc của khế ước' },
+              { col: 'Dư nợ', f: 'Giá trị vay − Đã trả gốc; cộng vào Đã sử dụng › Vay, BLTT, LC ở tab Hạn mức tín dụng' },
+              { col: 'Lãi kỳ này', f: 'Lãi kỳ của kỳ đang chạy (hoặc kỳ kế tiếp) · "trả dd/mm" = Ngày trả lãi', src: 'tab Lãi vay' },
+              { col: 'Trạng thái', f: 'Đã tất toán (Dư nợ = 0) · Quá hạn (qua Ngày đến hạn) · Sắp đến hạn (còn ≤ 7 ngày) · Đang vay' },
+            ]}
+            note="Thao tác: bấm 1 dòng xem chi tiết, Trả gốc, lịch sử. Kỳ hạn tối đa 6 tháng; đến hạn phải trả hết 100% dư nợ."
+          />
+        }
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <SearchBox value={q} onChange={setQ} placeholder="Tìm số khế ước, mục đích…" />
@@ -564,7 +580,20 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             </Btn>
           </span>
         }
-        footer="LC dùng hạn mức Vay, BLTT, LC; bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành và bảo lãnh khác dùng hạn mức bảo lãnh khác. Bảo lãnh chiếm hạn mức cho tới khi tất toán — đến hạn thì tick chọn từng bảo lãnh rồi bấm Tất toán (như trả nợ khế ước). Tỷ lệ TSBĐ lấy cố định từ hạn mức lúc phát hành; TSBĐ cần có = Giá trị × tỷ lệ. ĐVT: VNĐ."
+        footer={
+          <FormulaNote
+            testid="ln-bl-formula"
+            items={[
+              { col: 'Loại bảo lãnh, Số thư, Ngân hàng, Đơn vị, Ngày phát hành, Ngày hết hạn, Giá trị', f: 'nhập trong popup Thêm bảo lãnh' },
+              { col: 'Dự án', f: 'chọn mã dự án (hoặc "Không có mã dự án", vd làm quân xanh)', src: 'Danh sách dự án' },
+              { col: 'Giá trị', f: 'không vượt Được dùng tối đa của nhóm (LC: Vay, BLTT, LC · loại khác: BL khác)', src: 'tab Hạn mức tín dụng' },
+              { col: 'Tỷ lệ TSBĐ (lưu cùng bảo lãnh)', f: 'Tỷ lệ của loại đó trên hợp đồng hạn mức lúc phát hành — cố định, đổi hạn mức sau không ảnh hưởng', src: 'tab Hạn mức tín dụng' },
+              { col: 'Ngày hết hạn (dòng dưới)', f: 'còn n ngày · Quá hạn n ngày (chưa tất toán) · Tất toán dd/mm' },
+              { col: 'Đi đâu', f: 'Giá trị chưa tất toán cộng vào Đã sử dụng (LC ⇒ Vay, BLTT, LC; loại khác ⇒ BL khác) và Giá trị × Tỷ lệ TSBĐ cộng vào TSBĐ cần có', src: 'tab Hạn mức tín dụng' },
+            ]}
+            note="Thao tác: bảo lãnh chiếm hạn mức đến khi tất toán (quá ngày hết hạn vẫn tính) — tick chọn từng bảo lãnh rồi bấm Tất toán."
+          />
+        }
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <SearchBox value={q} onChange={setQ} placeholder="Tìm số thư, tên, mã / tên dự án…" />
@@ -753,7 +782,22 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm tài sản
           </Btn>
         }
-        footer="Giá trị TSBĐ = Giá trị định giá × Tỷ lệ nhận thế chấp. 1 tài sản có thể bảo đảm cho nhiều đơn vị vay tại ngân hàng nhận thế chấp (phân bổ theo % hoặc theo giá trị). Tài sản Đang thế chấp và Dự kiến được cộng vào Hạn mức còn được vay theo TSBĐ phần Vay, BLTT, LC; phần BL khác chỉ tính tài sản Đang thế chấp. Đã giải chấp không tính. ĐVT: VNĐ."
+        footer={
+          <FormulaNote
+            testid="ln-asset-formula"
+            items={[
+              { col: 'Ngân hàng, Chi nhánh, Tài sản, Loại tài sản, Chủ sở hữu, Ngày đến hạn, Lãi suất, Trạng thái', f: 'nhập trong popup Thêm tài sản' },
+              { col: 'Ngày nhận', f: 'tự lấy theo Ngày định giá, sửa được' },
+              { col: 'Đơn vị', f: 'đơn vị được phân bổ — 1 tài sản chia cho nhiều đơn vị thì mỗi đơn vị 1 dòng' },
+              { col: 'Giá trị định giá (từng dòng)', f: 'Giá trị định giá tài sản × % phân bổ của đơn vị' },
+              { col: 'Tỷ lệ', f: 'Tỷ lệ ngân hàng nhận thế chấp (nhập)' },
+              { col: 'Giá trị TSBĐ', f: 'Giá trị định giá × Tỷ lệ (phần của đơn vị)' },
+              { col: 'Phân bổ', f: '% phân bổ · số tiền; theo % ⇒ số tiền = Giá trị TSBĐ tài sản × %; theo giá trị ⇒ % = số tiền ÷ Giá trị TSBĐ tài sản; tổng phân bổ ≤ Giá trị TSBĐ' },
+              { col: 'Đi đâu', f: 'Đang thế chấp ⇒ cả 2 cột Còn được vay theo TSBĐ · Dự kiến ⇒ chỉ cột Vay, BLTT, LC · Đã giải chấp ⇒ không tính', src: 'tab Hạn mức tín dụng' },
+            ]}
+            note="Ngày đến hạn (sổ tiết kiệm) của tài sản Đang thế chấp hiện ở tab Lịch đến hạn."
+          />
+        }
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả" options={o.banks} />
@@ -775,7 +819,19 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           />
         </div>
       </Panel>
-      <Panel title="Tổng hợp tài sản đảm bảo theo ngân hàng – đơn vị" icon={Gem} noPad footer="TSBĐ cần có = Σ dư nợ vay, bảo lãnh đang hiệu lực × tỷ lệ TSBĐ từng loại trên hợp đồng hạn mức. Còn lại âm = thiếu tài sản, cần bổ sung.">
+      <Panel title="Tổng hợp tài sản đảm bảo theo ngân hàng – đơn vị" icon={Gem} noPad footer={
+          <FormulaNote
+            testid="ln-asset-pairs-formula"
+            items={[
+              { col: 'Hạn mức', f: 'hợp đồng hạn mức đang áp dụng của cặp Ngân hàng × Đơn vị', src: 'tab Hạn mức tín dụng' },
+              { col: 'Tỷ lệ TSBĐ Vay / BL khác', f: 'Tỷ lệ Vay / tỷ lệ cao nhất trong các loại bảo lãnh', src: 'tab Hạn mức tín dụng' },
+              { col: 'TSBĐ đã phân bổ', f: 'Σ Giá trị TSBĐ của tài sản Đang thế chấp phân bổ cho đơn vị tại ngân hàng' },
+              { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
+              { col: 'Còn lại', f: 'TSBĐ đã phân bổ − TSBĐ cần có' },
+              { col: 'Đánh giá', f: 'Còn lại < 0 ⇒ Thiếu tài sản (cần bổ sung), ngược lại Đủ' },
+            ]}
+          />
+        }>
         <div className="overflow-auto">
           <table className={erp.table} data-testid="ln-asset-pairs">
             <thead>

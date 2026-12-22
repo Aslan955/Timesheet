@@ -1,0 +1,337 @@
+/**
+ * Dòng chú thích công thức cuối bảng (anh Nam chốt 22/12/2026): mỗi cột ghi rõ cách tính hoặc lấy dữ liệu từ cột / màn nào,
+ * để đem đi chốt với người dùng. Dạng: "ĐVT: VNĐ · Cột = công thức ← nguồn · …", dòng sau là ghi chú thao tác (nếu có).
+ */
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { Info } from 'lucide-react';
+
+export interface FormulaItem {
+  /** Tên cột (đúng như tiêu đề trên bảng). */
+  col: string;
+  /** Công thức / cách lấy dữ liệu. */
+  f: React.ReactNode;
+  /** Lấy từ màn / tab nào (nếu khác bảng đang xem). */
+  src?: string;
+}
+
+export const FormulaNote: React.FC<{ items: FormulaItem[]; unit?: string | false; note?: React.ReactNode; testid?: string }> = ({ items, unit = 'VNĐ', note, testid }) => (
+  <div className="leading-[1.6]" data-testid={testid}>
+    <p>
+      {unit && (
+        <>
+          ĐVT: {unit}
+          {items.length > 0 && ' · '}
+        </>
+      )}
+      {items.map((x, i) => (
+        <React.Fragment key={x.col}>
+          {i > 0 && ' · '}
+          <b className="font-semibold text-slate-700">{x.col}</b> = {x.f}
+          {x.src && <span className="text-[#1f5fa8]"> ← {x.src}</span>}
+        </React.Fragment>
+      ))}
+    </p>
+    {note && <p className="mt-0.5 text-slate-400">{note}</p>}
+  </div>
+);
+
+// ==========================================================================
+// Chú thích ngay cạnh tiêu đề cột (anh Nam chốt 22/12/2026): biểu tượng ⓘ — rê chuột / bấm để xem cột tính thế nào,
+// lấy dữ liệu từ đâu (←) và đổ sang đâu (→).
+// ==========================================================================
+export type HintDef = string | { f: string; src?: string; to?: string };
+
+/** Nội dung chú thích 1 cột: số cột, tên, công thức, lấy từ (←), đổ sang (→). */
+export const HintBody: React.FC<{ hint: HintDef; title?: string; grid?: string; colKey?: string }> = ({ hint, title, grid, colKey }) => {
+  const h = typeof hint === 'string' ? { f: hint } : hint;
+  const no = grid && colKey ? colNo(grid, colKey) : 0;
+  const r = (t: string) => resolveRefs(t, grid);
+  return (
+    <>
+      {(no > 0 || title) && (
+        <p className="font-semibold text-slate-800 mb-0.5">
+          {no > 0 && <span className="inline-block mr-1.5 px-1.5 rounded-[3px] bg-[#1f5fa8] text-white text-[11px] font-semibold">Cột {no}</span>}
+          {title}
+        </p>
+      )}
+      <p>{r(h.f)}</p>
+      {h.src && <p className="mt-1 text-[#1f5fa8]">← Lấy từ: {r(h.src)}</p>}
+      {h.to && <p className="mt-0.5 text-emerald-700">→ Đổ sang: {r(h.to)}</p>}
+    </>
+  );
+};
+
+// --------------------------------------------------------------------------
+// Dòng chú thích hiện sẵn ngay dưới tiêu đề cột (anh Nam 22/12/2026): bật để chốt với người dùng, chốt xong bấm ẩn.
+// Lưu theo trình duyệt; mặc định hiện.
+// --------------------------------------------------------------------------
+const NOTE_KEY = 'imis.loan.colNotes';
+let notesOn = (() => {
+  try {
+    return localStorage.getItem(NOTE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+})();
+const NSUBS = new Set<() => void>();
+export const useColNotes = () => useSyncExternalStore((cb) => (NSUBS.add(cb), () => void NSUBS.delete(cb)), () => notesOn);
+export const setColNotes = (v: boolean) => {
+  notesOn = v;
+  try {
+    localStorage.setItem(NOTE_KEY, v ? '1' : '0');
+  } catch {
+    /* trình duyệt chặn lưu ⇒ chỉ giữ trong phiên */
+  }
+  NSUBS.forEach((f) => f());
+};
+
+export const ColHint: React.FC<{ hint: HintDef; title: string; grid?: string; colKey?: string; testid?: string }> = ({ hint, title, grid, colKey, testid }) => {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const W = 300;
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ x: Math.max(8, Math.min(r.left + r.width / 2 - W / 2, window.innerWidth - W - 8)), y: r.bottom + 6 });
+  };
+  useEffect(() => {
+    if (!pinned) return;
+    const close = () => (setPinned(false), setPos(null));
+    const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    // Cuộn trang / bảng ⇒ khung chú thích chạy theo biểu tượng (không đóng)
+    const follow = () => place();
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', follow, true);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', follow, true);
+    };
+    // place chỉ đọc vị trí biểu tượng
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinned]);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={`Cách tính cột ${title}`}
+        onMouseEnter={place}
+        onMouseLeave={() => !pinned && setPos(null)}
+        onFocus={place}
+        onBlur={() => !pinned && setPos(null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (pinned) {
+            setPinned(false);
+            setPos(null);
+          } else {
+            place();
+            setPinned(true);
+          }
+        }}
+        className={`inline-flex shrink-0 cursor-pointer ${pos ? 'text-[#1f5fa8]' : 'text-slate-400'} hover:text-[#1f5fa8]`}
+        data-testid={testid}
+      >
+        <Info size={12} />
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="fixed z-[300] bg-white border border-slate-300 rounded-[3px] shadow-lg px-3 py-2 text-[11.5px] leading-[1.55] text-slate-600 font-normal normal-case tracking-normal text-left whitespace-normal"
+            style={{ left: pos.x, top: pos.y, width: W }}
+            data-testid={testid ? `${testid}-tip` : undefined}
+          >
+            <HintBody hint={hint} title={title} grid={grid} colKey={colKey} />
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+};
+
+// --------------------------------------------------------------------------
+// Số thứ tự cột (anh Nam 22/12/2026): đánh theo thứ tự cột đầy đủ của bảng (không đếm cột Chọn / Thao tác),
+// cố định kể cả khi ẩn bớt cột — để khi chốt với người dùng gọi "cột 10 = cột 8 − cột 9".
+// Trong chú thích viết {bảng.cột} ⇒ hiện "Tên cột (cột n)"; cùng bảng thì chỉ "Tên cột (cột n)", khác bảng thêm tên tab.
+// --------------------------------------------------------------------------
+export const COL_TAB: Record<string, string> = {
+  line: 'tab Hạn mức tín dụng',
+  asset: 'tab Tài sản đảm bảo',
+  loan: 'tab Khế ước vay',
+  guarantee: 'tab Bảo lãnh / LC',
+  interest: 'tab Lãi vay',
+};
+export const COL_LABELS: Record<string, [string, string][]> = {
+  line: [
+    ['bank', 'Ngân hàng'],
+    ['branch', 'Chi nhánh'],
+    ['entity', 'Đơn vị'],
+    ['contract', 'Hợp đồng tín dụng'],
+    ['from', 'Thời hạn › Từ ngày'],
+    ['to', 'Thời hạn › Đến ngày'],
+    ['limitLoan', 'Hạn mức được cấp › Vay, BLTT, LC'],
+    ['limitBl', 'Hạn mức được cấp › BL khác'],
+    ['u1', 'Đã sử dụng › Vay, BLTT, LC'],
+    ['u2', 'Đã sử dụng › BL khác'],
+    ['r1', 'Còn theo hạn mức › Vay, BLTT, LC'],
+    ['r2', 'Còn theo hạn mức › BL khác'],
+    ['c1', 'Hạn mức còn được vay theo TSBĐ › Vay, BLTT, LC'],
+    ['c2', 'Hạn mức còn được vay theo TSBĐ › BL khác'],
+  ],
+  asset: [
+    ['bank', 'Ngân hàng'],
+    ['branch', 'Chi nhánh'],
+    ['entity', 'Đơn vị'],
+    ['name', 'Tài sản'],
+    ['type', 'Loại tài sản'],
+    ['owner', 'Chủ sở hữu'],
+    ['value', 'Giá trị định giá'],
+    ['ratio', 'Tỷ lệ'],
+    ['credit', 'Giá trị TSBĐ'],
+    ['received', 'Ngày nhận'],
+    ['maturity', 'Ngày đến hạn'],
+    ['rate', 'Lãi suất'],
+    ['alloc', 'Phân bổ'],
+    ['status', 'Trạng thái'],
+  ],
+  loan: [
+    ['number', 'Số khế ước'],
+    ['bank', 'Ngân hàng'],
+    ['entity', 'Đơn vị'],
+    ['purpose', 'Mục đích'],
+    ['disb', 'Ngày giải ngân'],
+    ['due', 'Ngày đến hạn'],
+    ['rate', 'Lãi suất'],
+    ['amount', 'Giá trị vay'],
+    ['paid', 'Đã trả gốc'],
+    ['rest', 'Dư nợ'],
+    ['interest', 'Lãi kỳ này'],
+  ],
+  guarantee: [
+    ['kind', 'Loại bảo lãnh'],
+    ['number', 'Số thư'],
+    ['bank', 'Ngân hàng'],
+    ['entity', 'Đơn vị'],
+    ['project', 'Dự án'],
+    ['from', 'Ngày phát hành'],
+    ['to', 'Ngày hết hạn'],
+    ['amount', 'Giá trị'],
+  ],
+  interest: [
+    ['bank', 'Ngân hàng'],
+    ['entity', 'Đơn vị'],
+    ['number', 'Số khế ước'],
+    ['no', 'Kỳ'],
+    ['from', 'Từ ngày'],
+    ['to', 'Ngày trả lãi'],
+    ['days', 'Số ngày'],
+    ['balance', 'Dư nợ đầu kỳ'],
+    ['rate', 'Lãi suất'],
+    ['interest', 'Lãi kỳ'],
+    ['paid', 'Đã trả'],
+    ['state', 'Trạng thái'],
+  ],
+};
+/** Số thứ tự cột (1, 2, …) theo COL_LABELS; 0 = không đánh số. */
+export const colNo = (grid: string, key: string) => (COL_LABELS[grid]?.findIndex((x) => x[0] === key) ?? -1) + 1;
+/** Thay {bảng.cột} trong chú thích ⇒ "Tên cột (cột n)", khác bảng đang xem thì thêm tên tab. */
+export const resolveRefs = (text: string, here?: string) =>
+  text.replace(/\{(\w+)\.(\w+)\}/g, (_, g: string, k: string) => {
+    const n = colNo(g, k);
+    const label = COL_LABELS[g]?.[n - 1]?.[1] ?? k;
+    return `${g === here ? '' : `${COL_TAB[g]} › `}${label} (cột ${n})`;
+  });
+
+const DM = 'tab Danh mục';
+const HM = 'tab Hạn mức tín dụng';
+const TSBD_NEED = 'TSBĐ cần có = Σ {loan.rest} × Tỷ lệ TSBĐ Vay + Σ {guarantee.amount} chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành';
+const LIMIT_RULE =
+  '2 nhóm dùng chung trần = hạn mức lớn hơn. Nhóm có hạn mức nhỏ hơn: min(Hạn mức được cấp − Đã sử dụng của nhóm; Hạn mức lớn hơn − Đã sử dụng cả 2 nhóm). Nhóm có hạn mức lớn hơn: min(Hạn mức được cấp − Đã sử dụng của nhóm; Còn của nhóm nhỏ + chênh lệch 2 hạn mức). Hợp đồng hết hạn chưa cấp lại = 0.';
+/** Chú thích từng cột theo bảng (id của useGrid) — khoá = key cột. */
+export const COL_HINTS: Record<string, Record<string, HintDef>> = {
+  line: {
+    bank: { f: 'Ngân hàng cấp hạn mức — chọn khi thêm hạn mức.', src: DM },
+    branch: 'Chi nhánh ngân hàng, nhập tay — bấm ô để sửa trực tiếp.',
+    entity: { f: 'Đơn vị (pháp nhân) được cấp hạn mức — chọn khi thêm hạn mức.', src: DM },
+    contract:
+      'Số hợp đồng nhập tay (bấm để sửa). Tình trạng: so {line.from} / {line.to} với hôm nay — Sắp hết hạn khi còn ≤ 30 ngày. "HĐ cũ — đã cấp lại": cặp ngân hàng – đơn vị đã có hợp đồng mới, hợp đồng này không còn tính đã dùng / còn lại.',
+    from: 'Ngày bắt đầu hiệu lực hợp đồng hạn mức, nhập tay.',
+    to: { f: 'Ngày hết hiệu lực, nhập tay. Qua ngày này mà chưa cấp lại ⇒ cột 11, 12 = 0, không vay / bảo lãnh mới được.', to: 'tab Lịch đến hạn (Hạn mức hết hạn)' },
+    limitLoan: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC — nhập tay.',
+    limitBl: 'Hạn mức cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác — nhập tay.',
+    u1: { f: '= Σ {loan.rest} + Σ {guarantee.amount} của LC chưa tất toán (cùng ngân hàng – đơn vị).', src: '{loan.rest}; {guarantee.amount}' },
+    u2: { f: '= Σ {guarantee.amount} của bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán (quá hạn chưa tất toán vẫn tính).', src: '{guarantee.amount}' },
+    r1: `Cột 11 = min(cột 7 − cột 9; …). ${LIMIT_RULE}`,
+    r2: `Cột 12 = min(cột 8 − cột 10; …). ${LIMIT_RULE}`,
+    c1: { f: `= (TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay. ${TSBD_NEED}. "—" = không yêu cầu TSBĐ.`, src: '{asset.credit}' },
+    c2: { f: `= (TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất. Tài sản Dự kiến không tính. ${TSBD_NEED}.`, src: '{asset.credit}' },
+  },
+  asset: {
+    bank: { f: 'Ngân hàng nhận thế chấp — chọn khi thêm tài sản.', src: DM },
+    branch: 'Chi nhánh ngân hàng nhận thế chấp, nhập tay.',
+    entity: 'Đơn vị được phân bổ tài sản. 1 tài sản chia cho nhiều đơn vị ⇒ mỗi đơn vị 1 dòng.',
+    name: 'Tên tài sản (dòng dưới là mục đích), nhập tay.',
+    type: 'Chọn: Sổ tiết kiệm / Bất động sản / Phương tiện / Khác.',
+    owner: 'Chủ sở hữu tài sản, nhập tay.',
+    value: '= Giá trị định giá tài sản (nhập) × % phân bổ của đơn vị ở dòng này ({asset.alloc}). Dòng tổng không đếm trùng.',
+    ratio: 'Tỷ lệ ngân hàng nhận thế chấp (%), nhập tay.',
+    credit: {
+      f: '= {asset.value} × {asset.ratio}. Đang thế chấp ⇒ tính cho cả 2 nhóm; Dự kiến ⇒ chỉ nhóm Vay, BLTT, LC; Đã giải chấp ⇒ không tính ({asset.status}).',
+      to: '{line.c1}; {line.c2}',
+    },
+    received: 'Tự lấy theo Ngày định giá khi thêm tài sản, sửa được.',
+    maturity: { f: 'Ngày đáo hạn (sổ tiết kiệm), nhập tay. Dòng dưới = số ngày còn lại.', to: 'tab Lịch đến hạn (tài sản Đang thế chấp)' },
+    rate: 'Lãi suất sổ tiết kiệm, nhập tay.',
+    alloc: '% phân bổ · số tiền. Theo %: số tiền = Giá trị TSBĐ tài sản × %. Theo giá trị: % = số tiền ÷ Giá trị TSBĐ tài sản. Tổng phân bổ ≤ Giá trị TSBĐ.',
+    status: { f: 'Chọn: Đang thế chấp / Dự kiến / Đã giải chấp — quyết định {asset.credit} có được tính vào hạn mức không.', to: '{line.c1}; {line.c2}' },
+  },
+  loan: {
+    number: 'Số khế ước nhận nợ, nhập tay.',
+    bank: { f: 'Chọn khi thêm khế ước.', src: DM },
+    entity: { f: 'Đơn vị vay — chọn khi thêm khế ước.', src: DM },
+    purpose: 'Mục đích vay, nhập tay.',
+    disb: { f: 'Ngày nhận tiền vay, nhập tay. Kỳ lãi đầu tính từ ngày này.', to: '{interest.from}' },
+    due: { f: 'Mặc định = {loan.disb} + 6 tháng (tối đa 6 tháng). Dòng dưới = số ngày còn lại. Qua ngày này còn dư nợ ⇒ Quá hạn; còn ≤ 7 ngày ⇒ Sắp đến hạn.', to: 'tab Lịch đến hạn' },
+    rate: { f: 'Lãi suất %/năm lúc giải ngân. Đổi lãi suất giữa kỳ ghi ở bảng Đổi lãi suất.', to: '{interest.rate}' },
+    amount: { f: 'Nhập tay, không vượt Được dùng tối đa = min({line.r1}; {line.c1}).', src: '{line.r1}; {line.c1}' },
+    paid: 'Σ các lần Trả gốc của khế ước (nút Trả gốc).',
+    rest: { f: 'Cột 10 = cột 8 − cột 9 ({loan.amount} − {loan.paid}). Dư nợ = 0 ⇒ Đã tất toán.', to: '{line.u1}; {interest.balance}' },
+    interest: { f: 'Lãi kỳ của kỳ đang chạy (hoặc kỳ kế tiếp); "trả dd/mm" = {interest.to}.', src: '{interest.interest}' },
+  },
+  guarantee: {
+    kind: 'Chọn: dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, Phát hành LC, khác (nhập tên). LC dùng hạn mức Vay, BLTT, LC; loại khác dùng hạn mức BL khác.',
+    number: 'Số thư bảo lãnh, nhập tay.',
+    bank: { f: 'Chọn khi thêm bảo lãnh.', src: DM },
+    entity: { f: 'Chọn khi thêm bảo lãnh.', src: DM },
+    project: { f: 'Chọn mã dự án, hoặc "Không có mã dự án" (vd làm quân xanh).', src: 'Danh sách dự án' },
+    from: 'Ngày phát hành, nhập tay.',
+    to: { f: 'Nhập tay. Dòng dưới: còn n ngày / Quá hạn n ngày (chưa tất toán, vẫn chiếm hạn mức) / Tất toán dd/mm.', to: 'tab Lịch đến hạn' },
+    amount: {
+      f: 'Nhập tay, không vượt Được dùng tối đa của nhóm (LC: min({line.r1}; {line.c1}) · loại khác: min({line.r2}; {line.c2})). Giá trị × Tỷ lệ TSBĐ (chốt lúc phát hành) cộng vào TSBĐ cần có.',
+      src: `${HM} (Được dùng tối đa, Tỷ lệ TSBĐ)`,
+      to: 'LC ⇒ {line.u1}; loại khác ⇒ {line.u2}; TSBĐ cần có ⇒ {line.c1}, {line.c2}',
+    },
+  },
+  interest: {
+    bank: { f: 'Lấy từ khế ước.', src: '{loan.bank}' },
+    entity: { f: 'Lấy từ khế ước.', src: '{loan.entity}' },
+    number: { f: 'Lấy từ khế ước.', src: '{loan.number}' },
+    no: 'Số thứ tự kỳ lãi của khế ước.',
+    from: { f: 'Kỳ 1 = Ngày giải ngân; kỳ sau = {interest.to} của kỳ trước.', src: '{loan.disb}' },
+    to: 'Ngày 25 kế tiếp; kỳ cuối = ngày trả hết gốc (tất toán) hoặc Ngày đến hạn.',
+    days: 'Cột 7 = cột 6 − cột 5 ({interest.to} − {interest.from}; tính ngày đầu, không tính ngày cuối).',
+    balance: { f: '= Giá trị vay − Σ trả gốc trước {interest.from}.', src: '{loan.amount}; {loan.paid}' },
+    rate: { f: 'Lãi suất khế ước; đổi giữa kỳ thì áp dụng từ ngày hiệu lực.', src: '{loan.rate}; bảng Đổi lãi suất' },
+    interest: {
+      f: 'Cột 10 = Σ từng đoạn (cột 8 × cột 9 × số ngày của đoạn ÷ 365) — Dư nợ × Lãi suất × Số ngày ÷ 365. Mỗi lần trả gốc / đổi lãi suất cắt 1 đoạn, làm tròn đến đồng. Kỳ chưa kết thúc = dự kiến theo dư nợ hiện tại.',
+      to: '{loan.interest}; tab Lịch đến hạn',
+    },
+    paid: 'Số tiền ghi khi bấm Trả lãi. Màu vàng = lệch so với {interest.interest}.',
+    state: 'Đã trả · Đến hạn trả (qua {interest.to}, chưa ghi trả) · Kỳ hiện tại · Dự kiến.',
+  },
+};

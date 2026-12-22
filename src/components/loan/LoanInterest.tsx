@@ -30,6 +30,7 @@ import {
 } from '../../business/loanStore';
 import { ACTOR, Field, Filter, Modal, NumInput, type Flash } from './LoanForms';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
+import { FormulaNote } from './FormulaNote';
 
 export const INTEREST_CLS: Record<InterestState, string> = {
   'Đã trả': 'bg-emerald-50 text-emerald-700 border-emerald-300',
@@ -340,7 +341,19 @@ const MonthSummary: React.FC<{ rows: IRow[] }> = ({ rows }) => {
   const tot = cols(rows);
   const H = ['Tháng trả lãi', ...banks.map((b) => bankCode(b)), 'Tổng lãi', 'Đã trả', 'Đến hạn chưa trả', 'Kỳ hiện tại / dự kiến'];
   return (
-    <Panel title="Tổng hợp lãi theo tháng" icon={CalendarRange} noPad footer="Theo tháng của ngày trả lãi (ngày 25, hoặc ngày tất toán / đến hạn). Lấy theo bộ lọc Ngân hàng / Đơn vị / khế ước ở trên (mọi trạng thái). Kỳ chưa kết thúc là dự kiến theo dư nợ hiện tại. ĐVT: VNĐ.">
+    <Panel title="Tổng hợp lãi theo tháng" icon={CalendarRange} noPad footer={
+        <FormulaNote
+          testid="ln-int-month-formula"
+          items={[
+            { col: 'Tháng trả lãi', f: 'tháng của Ngày trả lãi (ngày 25, hoặc ngày tất toán / đến hạn)' },
+            { col: 'Cột từng ngân hàng, Tổng lãi', f: 'Σ Lãi kỳ của các kỳ trong tháng' },
+            { col: 'Đã trả', f: 'Σ Đã trả' },
+            { col: 'Đến hạn chưa trả', f: 'Σ Lãi kỳ có trạng thái Đến hạn trả' },
+            { col: 'Kỳ hiện tại / dự kiến', f: 'Σ Lãi kỳ có trạng thái Kỳ hiện tại + Dự kiến (theo dư nợ hiện tại)' },
+          ]}
+          note="Lấy theo bộ lọc Ngân hàng / Đơn vị / khế ước ở trên (mọi trạng thái)."
+        />
+      }>
       <div className="overflow-auto">
         <table className={erp.table} data-testid="ln-int-month">
           <thead>
@@ -549,7 +562,25 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Trả lãi đã chọn ({picked.length})
           </Btn>
         }
-        footer="Mỗi dòng là 1 kỳ lãi của 1 khế ước: kỳ 25 → 25, kỳ đầu từ ngày giải ngân; trả hết gốc giữa kỳ thì kỳ cuối chốt tại ngày tất toán (không cộng tới ngày 25). Lãi = Dư nợ × Lãi suất × Số ngày ÷ 365, mỗi lần trả gốc / đổi lãi suất cắt 1 đoạn, làm tròn đến đồng theo kỳ. Kỳ chưa kết thúc là dự kiến theo dư nợ hiện tại. Bấm 1 dòng xem các đoạn. ĐVT: VNĐ."
+        footer={
+          <FormulaNote
+            testid="ln-int-formula"
+            items={[
+              { col: 'Ngân hàng, Đơn vị, Số khế ước', f: 'lấy từ khế ước', src: 'tab Khế ước vay' },
+              { col: 'Kỳ', f: 'số thứ tự kỳ lãi của khế ước' },
+              { col: 'Từ ngày', f: 'kỳ 1 = Ngày giải ngân; kỳ sau = Ngày trả lãi kỳ trước', src: 'tab Khế ước vay' },
+              { col: 'Ngày trả lãi', f: 'ngày 25 kế tiếp; kỳ cuối = ngày trả hết gốc (ngày tất toán) hoặc Ngày đến hạn' },
+              { col: 'Số ngày', f: 'Ngày trả lãi − Từ ngày (tính ngày đầu, không tính ngày cuối)' },
+              { col: 'Dư nợ đầu kỳ', f: 'Giá trị vay − Σ trả gốc trước Từ ngày', src: 'tab Khế ước vay' },
+              { col: 'Lãi suất', f: 'lãi suất khế ước, đổi từ ngày hiệu lực', src: 'bảng Đổi lãi suất' },
+              { col: 'Lãi kỳ', f: 'Σ từng đoạn (Dư nợ × Lãi suất × Số ngày ÷ 365), mỗi lần trả gốc / đổi lãi suất cắt 1 đoạn, làm tròn đến đồng; kỳ chưa kết thúc = dự kiến theo dư nợ hiện tại' },
+              { col: 'Đã trả', f: 'số tiền ghi khi bấm Trả lãi (màu vàng = lệch Lãi kỳ)' },
+              { col: 'Trạng thái', f: 'Đã trả · Đến hạn trả (qua Ngày trả lãi, chưa ghi trả) · Kỳ hiện tại · Dự kiến' },
+              { col: 'Đi đâu', f: 'Lãi kỳ của kỳ đang chạy ⇒ cột Lãi kỳ này ở tab Khế ước vay và tab Lịch đến hạn; lãi không ảnh hưởng hạn mức' },
+            ]}
+            note="Thao tác: bấm 1 dòng xem các đoạn tính lãi."
+          />
+        }
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <span className="relative max-md:w-full">

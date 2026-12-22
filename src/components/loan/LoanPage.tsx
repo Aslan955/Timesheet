@@ -4,7 +4,7 @@
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem, Eye, EyeOff } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import {
@@ -29,6 +29,7 @@ import {
   usageOf,
 } from '../../business/loanStore';
 import { ACTOR, Filter, LineModal, liveFormat, parseNum } from './LoanForms';
+import { FormulaNote, setColNotes, useColNotes } from './FormulaNote';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
 import { InterestTab, LOAN_TAB_EVENT } from './LoanInterest';
 
@@ -299,7 +300,25 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             Thêm hạn mức
           </Btn>
         }
-        footer="Sửa trực tiếp: bấm vào ô Chi nhánh, Số hợp đồng, Từ ngày, Đến ngày, Hạn mức được cấp ⇒ nhập ⇒ bấm Lưu (hoặc Enter, bấm ra ngoài), Huỷ / Esc để bỏ; nút Sửa mở popup đủ thông tin (ngân hàng, đơn vị, tỷ lệ TSBĐ, ghi chú, file). Đã sử dụng Vay, BLTT, LC = dư nợ khế ước + LC chưa tất toán; BL khác = bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác chưa tất toán (đến hạn vẫn tính cho tới khi tất toán). Còn theo hạn mức: trần chung = hạn mức lớn hơn; nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn còn = số đó + phần chênh 2 hạn mức (không vượt hạn mức riêng). Vd 40 / 60, đã dùng 22.6 / 25.5 ⇒ Vay còn 11.9, BL khác còn 31.9. Còn được vay theo TSBĐ = (TSBĐ phân bổ cho đơn vị − TSBĐ cần có) ÷ tỷ lệ TSBĐ (— = không yêu cầu TSBĐ); phần Vay, BLTT, LC tính tài sản Đang thế chấp + Dự kiến, phần BL khác chỉ tính Đang thế chấp. Hợp đồng cũ đã cấp lại không tính đã dùng; hợp đồng hết hạn chưa cấp lại: còn lại = 0. ĐVT: VNĐ."
+        footer={
+          <FormulaNote
+            testid="ln-line-formula"
+            items={[
+              { col: 'Ngân hàng, Đơn vị', f: 'chọn trong popup Thêm hạn mức', src: 'tab Danh mục' },
+              { col: 'Chi nhánh, Hợp đồng tín dụng, Từ ngày, Đến ngày, Hạn mức được cấp', f: 'nhập tay (sửa trực tiếp trên bảng)' },
+              { col: 'Tình trạng hợp đồng', f: 'so Từ ngày / Đến ngày với hôm nay (Sắp hết hạn: còn ≤ 30 ngày)' },
+              { col: 'Đã sử dụng › Vay, BLTT, LC', f: 'Σ Dư nợ khế ước + Σ Giá trị LC chưa tất toán', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
+              { col: 'Đã sử dụng › BL khác', f: 'Σ Giá trị bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán', src: 'tab Bảo lãnh / LC' },
+              { col: 'Còn theo hạn mức (nhóm có hạn mức nhỏ hơn)', f: 'min(Hạn mức được cấp − Đã sử dụng của nhóm; Hạn mức lớn hơn − Đã sử dụng cả 2 nhóm)' },
+              { col: 'Còn theo hạn mức (nhóm có hạn mức lớn hơn)', f: 'min(Hạn mức được cấp − Đã sử dụng của nhóm; Còn của nhóm nhỏ + chênh lệch 2 hạn mức); hợp đồng hết hạn chưa cấp lại = 0' },
+              { col: 'Còn được vay theo TSBĐ › Vay, BLTT, LC', f: '(TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay', src: 'tab Tài sản đảm bảo' },
+              { col: 'Còn được vay theo TSBĐ › BL khác', f: '(TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất', src: 'tab Tài sản đảm bảo' },
+              { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành; tỷ lệ = 0 ⇒ "—" (không yêu cầu TSBĐ)' },
+              { col: 'Dòng tổng', f: 'Hạn mức được cấp chỉ cộng hợp đồng chưa hết hạn; Đã sử dụng, Còn chỉ cộng hợp đồng đang áp dụng (hợp đồng cũ đã cấp lại hiện "—")' },
+            ]}
+            note="Thao tác: bấm ô Chi nhánh, Số hợp đồng, Từ ngày, Đến ngày, Hạn mức được cấp ⇒ nhập ⇒ Lưu (Enter) / Huỷ (Esc); nút Sửa mở popup đủ thông tin (tỷ lệ TSBĐ, ghi chú, file)."
+          />
+        }
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Filter label="Ngân hàng" value={fBank} onChange={setFBank} all="Tất cả ngân hàng" options={st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` }))} testid="ln-f-bank" />
@@ -420,6 +439,7 @@ export const LoanPage: React.FC = () => {
     return () => window.removeEventListener(LOAN_TAB_EVENT, h);
   }, []);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
+  const notesOn = useColNotes();
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
     setTimeout(() => setToast(null), 2600);
@@ -435,17 +455,23 @@ export const LoanPage: React.FC = () => {
         crumbs={CRUMBS}
         title="Khế ước vay"
         actions={
-          // @an-giao-dien CHỈ-PROTOTYPE: nút "Nạp lại dữ liệu mẫu" chỉ để thử trên prototype — không đưa vào tài liệu nghiệp vụ.
-          <Btn
-            icon={RotateCcw}
-            onClick={() => {
-              loanActions.reset();
-              flash('Đã nạp lại dữ liệu mẫu');
-            }}
-            title="Chỉ có ở prototype"
-          >
-            Nạp lại dữ liệu mẫu
-          </Btn>
+          <div className="flex items-center gap-2">
+            {/* @an-giao-dien CHỈ-PROTOTYPE: nút bật / tắt chú thích công thức dưới tiêu đề cột — để chốt với người dùng, không đưa vào tài liệu nghiệp vụ. */}
+            <Btn icon={notesOn ? EyeOff : Eye} onClick={() => setColNotes(!notesOn)} title="Chú thích công thức ngay dưới tiêu đề cột — để chốt với người dùng" data-testid="ln-notes-toggle">
+              {notesOn ? 'Ẩn chú thích cột' : 'Hiện chú thích cột'}
+            </Btn>
+            {/* @an-giao-dien CHỈ-PROTOTYPE: nút "Nạp lại dữ liệu mẫu" chỉ để thử trên prototype — không đưa vào tài liệu nghiệp vụ. */}
+            <Btn
+              icon={RotateCcw}
+              onClick={() => {
+                loanActions.reset();
+                flash('Đã nạp lại dữ liệu mẫu');
+              }}
+              title="Chỉ có ở prototype"
+            >
+              Nạp lại dữ liệu mẫu
+            </Btn>
+          </div>
         }
         meta={[
           { label: 'ĐVT', value: 'VNĐ' },
