@@ -9,7 +9,6 @@ import { CalendarClock, Check, CheckCircle2, ChevronRight, Flag, SkipForward, X,
 import { BizProject, BizRole, CLOSE_EXTRA_FIELDS, closeOutsourceError, CLOSE_REVIEW_FIELDS, CloseExtraCost, CloseExtraKey, CloseReview, closeReviewMissing, closeApproveTo, closeEntryState, closePendingStep, closeStateLabel, closeTargetLabel, PAKD_STEP_LABEL, pendingOutsource } from '../business/BusinessProjectContext';
 import { CASH_SPEED_RULE, CashSpeed, CloseLine, closeSummary, closeTrack, isFast, lineTone, parseCloseAmount, pctText, roundHalfUp, timeText } from '../business/projectClose';
 import { Btn, FolderTabs, KpiBox, Tag, erp } from './erp/Erp';
-import { useMgmtMm } from '../business/mgmtHours';
 import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
 import { useFinCost } from '../business/finCostStore';
 
@@ -59,10 +58,9 @@ export const ProjectCloseModal: React.FC<{
   const [extraErr, setExtraErr] = useState<CloseExtraKey[]>([]);
   // Đọc số kiểm chặt của P-08 (BR-019 (c), D-33); trống / sai dạng ⇒ null ⇒ E-010
   const parsed = (k: CloseExtraKey) => parseCloseAmount(draft[k]);
-  // Chi phí quản lý: hệ thống lấy cứng = luỹ kế CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất các tháng đã chốt), Kế toán không sửa
-  const { st: mg, src: mmSrc } = useMgmtMm();
+  // Chi phí quản lý: hệ thống lấy cứng = luỹ kế CP quản lý phân bổ từ tập đoàn (số MM import × định mức từng tháng), Kế toán không sửa
   const fin = useFinCost();
-  const groupMgmt = useMemo(() => groupMgmtMonths(fin, mg).reduce((a, m) => a + (groupMgmtCostOf(fin, mg, mmSrc, p, m) ?? 0), 0), [fin, mg, mmSrc, p]);
+  const groupMgmt = useMemo(() => groupMgmtMonths(fin).reduce((a, m) => a + (groupMgmtCostOf(fin, p, m) ?? 0), 0), [fin, p]);
   const draftNums = { finance: parsed('finance') ?? 0, mgmt: acctStep ? groupMgmt : parsed('mgmt') ?? 0, other: parsed('other') ?? 0 };
   // Gửi yêu cầu mới ⇒ chưa có số Kế toán nhập (bỏ số của lần bị từ chối — D-8); bước Kế toán ⇒ xem trước số đang nhập
   const s = useMemo(() => (acctStep ? closeSummary(p, undefined, draftNums) : closeSummary(p, undefined, mode === 'request' ? null : undefined)), [p, acctStep, mode, draft, groupMgmt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -284,7 +282,7 @@ export const ProjectCloseModal: React.FC<{
             {acctStep && tab === 'compare' && (
               <p className="px-3 py-1.5 border-t border-amber-200 bg-amber-50 text-[12px] text-amber-800" data-testid="extra-hint">
                 <b>Kế toán nhập</b> Chi phí tài chính, Chi phí khác (bắt buộc, không có thì nhập 0); <b>Chi phí quản lý</b> hệ thống tự lấy = luỹ kế CP quản lý phân bổ từ tập đoàn
-                (ver chốt mới nhất các tháng đã chốt), không sửa được — cả 3 khoản cộng vào Tổng chi phí thực tế và lợi nhuận trước thuế.
+                (số MM import × định mức từng tháng), không sửa được — cả 3 khoản cộng vào Tổng chi phí thực tế và lợi nhuận trước thuế.
                 {extraErr.length > 0 && <span className="text-rose-600 font-semibold"> Nhập đủ {extraErr.map((k) => CLOSE_EXTRA_FIELDS.find((f) => f.key === k)!.label.toLowerCase()).join(', ')}.</span>}
               </p>
             )}
@@ -442,7 +440,7 @@ const CompareTable: React.FC<{ lines: CloseLine[]; time: ReturnType<typeof close
           {l.extra === 'mgmt' ? (
             <span
               className="ml-1.5 text-[10.5px] px-1 py-px rounded-[2px] border border-sky-300 bg-sky-50 text-sky-700 align-middle"
-              title="Luỹ kế CP quản lý phân bổ từ tập đoàn của dự án (ver chốt mới nhất các tháng Kế toán đã chốt) — hệ thống tự lấy ở bước Kế toán, không sửa"
+              title="Luỹ kế CP quản lý phân bổ từ tập đoàn của dự án (số MM import × định mức từng tháng) — hệ thống tự lấy ở bước Kế toán, không sửa"
               data-testid="extra-mgmt-auto"
             >
               {l.pendingExtra && !edit ? 'Tự lấy ở bước Kế toán' : 'Tự động — CP phân bổ tập đoàn'}

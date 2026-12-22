@@ -829,7 +829,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
         <Field label="Lãi suất (%/năm)" hint={d.type === 'Sổ tiết kiệm' ? 'Lãi suất sổ tiết kiệm' : undefined}>
           <input inputMode="decimal" defaultValue={d.rate || ''} onChange={(ev) => set('rate', parseNum(ev.target.value))} className={`${INP} text-right`} />
         </Field>
-        <Field label="Ngày đến hạn" hint={d.type === 'Sổ tiết kiệm' ? 'Ngày đáo hạn sổ — hiện ở Lịch đến hạn' : 'Ngày hết hạn thế chấp / định giá lại (nếu có)'}>
+        <Field label="Ngày đến hạn" hint={d.type === 'Sổ tiết kiệm' ? 'Ngày đáo hạn sổ — hiện ở tab Biểu đồ' : 'Ngày hết hạn thế chấp / định giá lại (nếu có)'}>
           <input type="date" value={d.maturityDate} onChange={(ev) => set('maturityDate', ev.target.value)} className={INP} data-testid="ln-asset-maturity" />
         </Field>
         <Field label="Mục đích" className="sm:col-span-3">

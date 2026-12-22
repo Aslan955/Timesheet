@@ -1,6 +1,6 @@
 /**
  * LoanPage — "Khế ước vay" (module Quản trị dự án & Tài chính), anh Nam chốt 15/12/2026.
- * Tab: Hạn mức tín dụng · Tài sản đảm bảo · Khế ước vay · Bảo lãnh / LC · Lãi vay · Lịch đến hạn · Danh mục.
+ * Tab: Hạn mức tín dụng · Tài sản đảm bảo · Khế ước vay · Bảo lãnh / LC · Lãi vay · Biểu đồ · Danh mục (tab Lịch đến hạn đang ẩn).
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -430,6 +430,8 @@ const CatalogTab: React.FC<{ flash: Flash }> = ({ flash }) => {
 // ==========================================================================
 // Trang
 // ==========================================================================
+/** Tab "Lịch đến hạn": đang ẩn khỏi giao diện, code giữ nguyên. */
+const SHOW_SCHEDULE_TAB: boolean = false;
 type TabKey = 'line' | 'loan' | 'int' | 'bl' | 'asset' | 'schedule' | 'chart' | 'catalog';
 export const LoanPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('line');
@@ -487,7 +489,8 @@ export const LoanPage: React.FC = () => {
           { key: 'loan' as TabKey, label: 'Khế ước vay', icon: FileSignature },
           { key: 'bl' as TabKey, label: 'Bảo lãnh / LC', icon: ShieldCheck },
           { key: 'int' as TabKey, label: 'Lãi vay', icon: Percent },
-          { key: 'schedule' as TabKey, label: 'Lịch đến hạn', icon: CalendarClock },
+          // @an-giao-dien KHỐI: tab "Lịch đến hạn" đã ẩn (anh Nam 22/12/2026) — dùng tab Biểu đồ. Hiện lại: đổi SHOW_SCHEDULE_TAB = true.
+          ...(SHOW_SCHEDULE_TAB ? [{ key: 'schedule' as TabKey, label: 'Lịch đến hạn', icon: CalendarClock }] : []),
           { key: 'chart' as TabKey, label: 'Biểu đồ', icon: BarChart3 },
           { key: 'catalog' as TabKey, label: 'Danh mục', icon: Pencil },
         ]}
@@ -499,7 +502,7 @@ export const LoanPage: React.FC = () => {
       {tab === 'int' && <InterestTab flash={flash} />}
       {tab === 'bl' && <GuaranteeTab flash={flash} />}
       {tab === 'asset' && <AssetTab flash={flash} />}
-      {tab === 'schedule' && <ScheduleTab />}
+      {SHOW_SCHEDULE_TAB && tab === 'schedule' && <ScheduleTab />}
       {tab === 'chart' && <LoanDueCharts />}
       {tab === 'catalog' && <CatalogTab flash={flash} />}
     </ErpPage>

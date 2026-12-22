@@ -98,16 +98,36 @@ export const PEOPLE: TsPerson[] = [
   { id: 'u3', name: 'Nguyễn Thu Hà', division: 'Khối Sản xuất 2', title: 'Tester' },
   { id: 'u4', name: 'Đỗ Đức Long', division: 'Khối Sản xuất 1', title: 'Project Manager' },
   { id: 'u5', name: 'Vũ Thanh Mai', division: 'Hành chính nhân sự', title: 'HCNS' },
+  // Nhân sự thêm cho tab "Tổng quan nhân sự" của HCNS (22/12/2026) — tên giả lập
+  { id: 'u6', name: 'Lê Hoàng Nam', division: 'Khối Sản xuất 1', title: 'Developer' },
+  { id: 'u7', name: 'Hoàng Thị Lan', division: 'Khối Sản xuất 1', title: 'Tester' },
+  { id: 'u8', name: 'Bùi Văn Tùng', division: 'Khối Sản xuất 2', title: 'Developer' },
+  { id: 'u9', name: 'Đặng Thu Trang', division: 'Khối Sản xuất 2', title: 'Business Analyst' },
+  { id: 'u10', name: 'Ngô Minh Khoa', division: 'Khối Sản xuất 2', title: 'Developer' },
+  { id: 'u11', name: 'Phan Thị Hồng', division: 'Khối Sản xuất 3', title: 'Tester' },
+  { id: 'u12', name: 'Trịnh Quang Huy', division: 'Khối Sản xuất 3', title: 'Developer' },
+  { id: 'u13', name: 'Mai Anh Tuấn', division: 'Khối Sản xuất 3', title: 'Developer' },
+  { id: 'u14', name: 'Lý Thanh Thảo', division: 'Khối BFSI', title: 'Business Analyst' },
+  { id: 'u15', name: 'Cao Đức Thịnh', division: 'Khối BFSI', title: 'Developer' },
+  { id: 'u16', name: 'Tạ Ngọc Ánh', division: 'Khối BFSI', title: 'Tester' },
+  { id: 'u17', name: 'Võ Minh Quân', division: 'Khối BFSI', title: 'Developer' },
+  { id: 'u18', name: 'Hà Phương Linh', division: 'Back Office', title: 'Kế toán' },
+  { id: 'u19', name: 'Dương Văn Hải', division: 'Back Office', title: 'IT Helpdesk' },
 ];
 export const personOf = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 export const PROJECTS: TsProject[] = [
-  { code: 'NBSNDIMIS', name: 'iMIS nội bộ', pm: 'u4', members: ['u1', 'u2', 'u4'] },
+  { code: 'NBSNDIMIS', name: 'iMIS nội bộ', pm: 'u4', members: ['u1', 'u2', 'u4', 'u5'] },
   { code: 'TI', name: 'Tích hợp hệ thống TI', pm: 'u4', members: ['u1', 'u3'] },
   { code: '8110062', name: 'Cổng dịch vụ khách hàng', pm: 'u4', members: ['u2', 'u3'] },
   { code: '9979981', name: 'Hệ thống quản lý kho', pm: 'u4', members: ['u1', 'u3'] },
   { code: '4445043', name: 'CRM bảo hành', pm: 'u4', members: ['u1', 'u2'] },
   { code: '1000011', name: 'Hoạt động nội bộ', pm: 'u4', members: [], internal: true },
+  { code: '8110062B', name: 'Cổng dịch vụ khách hàng — giai đoạn 2', pm: 'u4', members: ['u6', 'u7', 'u8'] },
+  { code: '5550310', name: 'ERP sản xuất', pm: 'u4', members: ['u9', 'u10', 'u11', 'u12'] },
+  { code: '6660417', name: 'Cổng thông tin nhà máy', pm: 'u4', members: ['u12', 'u13', 'u11'] },
+  { code: '7770021', name: 'Ngân hàng số BFSI', pm: 'u4', members: ['u14', 'u15', 'u16', 'u17'] },
+  { code: 'BOIMIS', name: 'Vận hành nội bộ Back Office', pm: 'u4', members: ['u18', 'u19', 'u6', 'u5'] },
 ];
 export const projectOf = (code: string) => PROJECTS.find((p) => p.code === code)!;
 
@@ -124,7 +144,15 @@ export const ISSUES: TsIssue[] = [
   { key: '1000011-1', summary: 'Họp nội bộ, đào tạo', project: '1000011', type: 'Nội bộ' },
   { key: '1000011-2', summary: 'Nghiên cứu công nghệ (Innovation)', project: '1000011', type: 'Nội bộ' },
   // Mỗi dự án có 1 issue "Nghỉ phép": giờ phép phải log vào dự án đang làm (đối chiếu với đơn phép)
-  ...['NBSNDIMIS', 'TI', '8110062', '9979981', '4445043'].map((c) => ({ key: `${c}-NP`, summary: 'Nghỉ phép', project: c, type: 'Nghỉ phép' as IssueType })),
+  { key: '8110062B-1', summary: 'Phát triển cổng dịch vụ giai đoạn 2', project: '8110062B', type: 'Story' },
+  { key: '8110062B-2', summary: 'Kiểm thử hồi quy cổng dịch vụ', project: '8110062B', type: 'Task' },
+  { key: '5550310-1', summary: 'Phân hệ kho vật tư ERP', project: '5550310', type: 'Story' },
+  { key: '5550310-2', summary: 'Sửa lỗi phân hệ giá thành', project: '5550310', type: 'Bug' },
+  { key: '6660417-1', summary: 'Trang tin nhà máy', project: '6660417', type: 'Task' },
+  { key: '7770021-1', summary: 'Mở tài khoản trực tuyến', project: '7770021', type: 'Story' },
+  { key: '7770021-2', summary: 'Kiểm thử chuyển tiền liên ngân hàng', project: '7770021', type: 'Task' },
+  { key: 'BOIMIS-1', summary: 'Hỗ trợ vận hành hệ thống nội bộ', project: 'BOIMIS', type: 'Task' },
+  ...['NBSNDIMIS', 'TI', '8110062', '9979981', '4445043', '8110062B', '5550310', '6660417', '7770021', 'BOIMIS'].map((c) => ({ key: `${c}-NP`, summary: 'Nghỉ phép', project: c, type: 'Nghỉ phép' as IssueType })),
 ];
 export const isLeaveIssue = (key: string) => key.endsWith('-NP');
 export const issueOf = (key: string) => ISSUES.find((i) => i.key === key)!;
@@ -147,21 +175,27 @@ function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-let demoSeen = new Set<string>();
+/** Người có dữ liệu minh hoạ đủ tình huống: nhân viên mặc định (u1) và HCNS (u5 — tab Timesheet cá nhân giống nhân viên). */
+const DEMO_USERS = ['u1', 'u5'];
+let demoSeen = new Map<string, Set<string>>();
 const REJECT_REASONS = ['Mô tả công việc chưa rõ, bổ sung chi tiết', 'Giờ log vượt ước lượng task', 'Log nhầm dự án, chuyển sang mã đúng'];
 /** Trạng thái duyệt theo người × dự án × tuần: tuần hiện tại chủ yếu chưa nộp, tuần trước chờ duyệt / đã xử lý, tuần cũ hơn phần lớn đã duyệt. */
 function approvalOf(rand: () => number, user: string, project: string, wk: string, w0: string): Pick<TsWorklog, 'status' | 'by' | 'at' | 'reason'> {
   const w1 = addDays(w0, -7);
   // Minh hoạ đủ trạng thái cho người mặc định: tuần trước gán lần lượt theo thứ tự dự án xuất hiện
-  if (user === 'u1' && wk === w1) {
+  if (DEMO_USERS.includes(user) && wk === w1) {
     const seq: TsStatus[] = ['rejected', 'review', 'block', 'approved'];
-    const n = demoSeen.size;
-    demoSeen.add(project);
+    const seen = demoSeen.get(user) ?? new Set<string>();
+    demoSeen.set(user, seen);
+    const n = seen.size;
+    seen.add(project);
     return stamp(seq[Math.min(n, seq.length - 1)], wk, rand);
   }
-  if (user === 'u1' && wk === w0) return stamp(project === 'NBSNDIMIS' ? 'review' : 'draft', wk, rand);
-  if (user === 'u1' && wk === addDays(w0, -14)) return stamp('approved', wk, rand);
+  if (DEMO_USERS.includes(user) && wk === w0) return stamp(project === 'NBSNDIMIS' ? 'review' : 'draft', wk, rand);
+  if (DEMO_USERS.includes(user) && wk === addDays(w0, -14)) return stamp('approved', wk, rand);
   const r = rand();
+  // Nhân sự thêm cho tab Tổng quan (u6+): ít bị từ chối / BLOCK hơn để danh sách có cả người "sạch"
+  if (Number(user.slice(1)) >= 6 && wk < w0) return stamp(wk === w1 ? (r < 0.5 ? 'review' : r < 0.94 ? 'approved' : r < 0.97 ? 'rejected' : 'block') : r < 0.96 ? 'approved' : r < 0.98 ? 'rejected' : 'block', wk, rand);
   if (wk >= w0) return stamp(r < 0.8 ? 'draft' : 'review', wk, rand);
   if (wk === w1) return stamp(r < 0.45 ? 'review' : r < 0.8 ? 'approved' : r < 0.92 ? 'rejected' : 'block', wk, rand);
   return stamp(r < 0.86 ? 'approved' : r < 0.93 ? 'rejected' : 'block', wk, rand);
@@ -183,17 +217,21 @@ export function seedData(): { logs: TsWorklog[]; leaves: TsLeave[] } {
   const rand = rng(20261217);
   const w0 = weekRange(today).start;
   const approvals = new Map<string, Pick<TsWorklog, 'status' | 'by' | 'at' | 'reason'>>();
-  demoSeen = new Set<string>();
+  demoSeen = new Map<string, Set<string>>();
   const out: TsWorklog[] = [];
   const leaves: TsLeave[] = [];
   let n = 0;
-  for (const p of PEOPLE.filter((x) => x.id !== 'u5')) {
+  // HCNS cũng log work (dự án vận hành nội bộ) — có timesheet cá nhân
+  for (const p of PEOPLE) {
+    const steady = Number(p.id.slice(1)) >= 6; // nhân sự thêm: ít ngày thiếu giờ hơn
     const pool = issuesFor(p.id).filter((i) => i.type !== 'Nghỉ phép');
     // Giờ phép log vào issue Nghỉ phép của dự án chính (dự án đầu tiên không phải nội bộ)
     const leaveProj = pool.find((i) => !projectOf(i.project).internal)!.project;
     const leaveKey = `${leaveProj}-NP`;
     const work = daysBetween(addDays(today, -90), today).filter(isWorkday);
-    const at = (k: number) => (p.id === 'u1' ? work[work.length - k] : '');
+    const demo = DEMO_USERS.includes(p.id);
+    const pre = p.id === 'u1' ? '' : `${p.id}-`; // mã đơn minh hoạ không trùng giữa 2 người
+    const at = (k: number) => (demo ? work[work.length - k] : '');
     // Minh hoạ cho người mặc định (k = số ngày làm việc tính lùi, 1 = hôm nay).
     // Luật: mọi đơn phép đều log giờ phép vào issue Nghỉ phép của dự án (log cùng lúc tạo đơn).
     const demoLeaveFull = at(3); // nghỉ cả ngày, đã duyệt
@@ -204,16 +242,16 @@ export function seedData(): { logs: TsWorklog[]; leaves: TsLeave[] } {
     const demoHalfOk = at(9); // nghỉ sáng, đã duyệt — log phép 4h + việc 4h
     const demoFullDay = at(12); // nghỉ cả ngày, đã duyệt
     const demoSick = [at(29), at(30)]; // nghỉ ốm 2 ngày, đã duyệt
-    if (p.id === 'u1') {
+    if (demo) {
       leaves.push(
-        { id: 'L1', user: p.id, from: demoLeaveFull, to: demoLeaveFull, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc gia đình', by: 'u4' },
-        { id: 'L2', user: p.id, from: demoLeaveHalf, to: demoLeaveHalf, hours: 4, session: 'Chiều', type: 'Phép năm', status: 'approved', reason: 'Khám sức khoẻ', by: 'u4' },
-        { id: 'L3', user: p.id, from: demoLeaveRejected, to: demoLeaveRejected, hours: 8, type: 'Phép năm', status: 'rejected', reason: 'Việc cá nhân', by: 'u4' },
-        { id: 'L4', user: p.id, from: demoSick[1], to: demoSick[0], hours: 8, type: 'Nghỉ ốm', status: 'approved', reason: 'Ốm, có giấy bác sĩ', by: 'u4' },
-        { id: 'L6', user: p.id, from: demoHalfOk, to: demoHalfOk, hours: 4, session: 'Sáng', type: 'Phép năm', status: 'approved', reason: 'Đưa con đi khám', by: 'u4' },
-        { id: 'L7', user: p.id, from: demoFullDay, to: demoFullDay, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc gia đình', by: 'u4' },
-        { id: 'L8', user: p.id, from: demoLeaveWork, to: demoLeaveWork, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc cá nhân', by: 'u4' },
-        { id: 'L5', user: p.id, from: nextWorkday(today), to: nextWorkday(today), hours: 8, type: 'Phép năm', status: 'pending', reason: 'Về quê' },
+        { id: `${pre}L1`, user: p.id, from: demoLeaveFull, to: demoLeaveFull, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc gia đình', by: 'u4' },
+        { id: `${pre}L2`, user: p.id, from: demoLeaveHalf, to: demoLeaveHalf, hours: 4, session: 'Chiều', type: 'Phép năm', status: 'approved', reason: 'Khám sức khoẻ', by: 'u4' },
+        { id: `${pre}L3`, user: p.id, from: demoLeaveRejected, to: demoLeaveRejected, hours: 8, type: 'Phép năm', status: 'rejected', reason: 'Việc cá nhân', by: 'u4' },
+        { id: `${pre}L4`, user: p.id, from: demoSick[1], to: demoSick[0], hours: 8, type: 'Nghỉ ốm', status: 'approved', reason: 'Ốm, có giấy bác sĩ', by: 'u4' },
+        { id: `${pre}L6`, user: p.id, from: demoHalfOk, to: demoHalfOk, hours: 4, session: 'Sáng', type: 'Phép năm', status: 'approved', reason: 'Đưa con đi khám', by: 'u4' },
+        { id: `${pre}L7`, user: p.id, from: demoFullDay, to: demoFullDay, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc gia đình', by: 'u4' },
+        { id: `${pre}L8`, user: p.id, from: demoLeaveWork, to: demoLeaveWork, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc cá nhân', by: 'u4' },
+        { id: `${pre}L5`, user: p.id, from: nextWorkday(today), to: nextWorkday(today), hours: 8, type: 'Phép năm', status: 'pending', reason: 'Về quê' },
       );
     }
     const logLeave = (d: string, h: number) => {
@@ -232,15 +270,19 @@ export function seedData(): { logs: TsWorklog[]; leaves: TsLeave[] } {
       // Nghỉ cả ngày (kể cả đơn bị từ chối) ⇒ không log việc; riêng ngày minh hoạ vẫn log việc 2h
       if (lh >= STD_HOURS && d !== demoLeaveWork) continue;
       const isDemo = [demoLeaveWork, demoLeaveHalf, demoHalfOk, demoOver].includes(d);
-      if (r < 0.06 && !isDemo && !lh) {
+      if ((steady ? r < 0.04 : r < 0.06) && !isDemo && !lh) {
         // Người khác: một nửa số ngày không log là nghỉ phép đã duyệt (có log phép), còn lại là quên log
-        if (p.id !== 'u1' && r < 0.03) {
+        if (!demo && r < 0.03) {
           leaves.push({ id: `L${p.id}${d}`, user: p.id, from: d, to: d, hours: 8, type: 'Phép năm', status: 'approved', reason: 'Việc cá nhân', by: 'u4' });
+          logLeave(d, STD_HOURS);
+        } else if (!demo && r < 0.036) {
+          // Đơn phép bị từ chối nhưng vẫn log phép ⇒ HCNS cần xử lý
+          leaves.push({ id: `L${p.id}${d}`, user: p.id, from: d, to: d, hours: 8, type: 'Phép năm', status: 'rejected', reason: 'Việc cá nhân', by: 'u4' });
           logLeave(d, STD_HOURS);
         }
         continue;
       }
-      let total = d === demoLeaveWork ? 2 : lh ? STD_HOURS - lh : d === demoOver ? 10 : d === today ? 4 : r < 0.16 ? 6 : r > 0.95 ? 10 : STD_HOURS; // thiếu giờ / OT
+      let total = d === demoLeaveWork ? 2 : lh ? STD_HOURS - lh : d === demoOver ? 10 : d === today ? 4 : (steady ? r < 0.05 : r < 0.16) ? 6 : r > 0.95 ? 10 : STD_HOURS; // thiếu giờ / OT
       const k = 1 + Math.floor(rand() * 3);
       const picks = [...pool].sort(() => rand() - 0.5).slice(0, k);
       picks.forEach((iss, i) => {
@@ -257,4 +299,57 @@ export function seedData(): { logs: TsWorklog[]; leaves: TsLeave[] } {
     for (const [d, h] of leaveDay) if (d > today) logLeave(d, h);
   }
   return { logs: out, leaves };
+}
+
+// ==========================================================================
+// Tổng hợp theo nhân sự (tab "Tổng quan nhân sự" của HCNS) — cùng cách tính với lưới chi tiết
+// ==========================================================================
+export interface PersonSummary {
+  user: string;
+  projects: number; // số dự án có giờ log task
+  taskH: number; // giờ log task (không gồm log phép)
+  leaveLogH: number; // giờ log vào issue Nghỉ phép
+  overH: number; // giờ vượt chuẩn (đến hôm nay)
+  congWork: number; // giờ task đã duyệt được tính công
+  congLeave: number; // giờ phép đã duyệt được tính công
+  shortDays: string[]; // ngày làm việc đã qua log < 8h (gồm log phép hợp lệ)
+  clashDays: string[]; // ngày log phép lệch đơn phép (thiếu / thừa / đơn bị từ chối)
+  byStatus: Record<TsStatus, number>; // giờ log theo trạng thái duyệt (gồm log phép)
+  leaveReqs: number; // số đơn phép chạm kỳ
+  leavePending: number;
+}
+export function summarizePerson(logsOfUser: TsWorklog[], leaves: TsLeave[], user: string, days: string[], today: string): PersonSummary {
+  const start = days[0], end = days[days.length - 1];
+  const my = logsOfUser.filter((w) => w.date >= start && w.date <= end);
+  const byDay = new Map<string, TsWorklog[]>();
+  my.forEach((w) => byDay.set(w.date, [...(byDay.get(w.date) || []), w]));
+  const sum = (ws: TsWorklog[] | undefined, f: (w: TsWorklog) => boolean) => (ws || []).filter(f).reduce((a, w) => a + w.hours, 0);
+  const leaveH = (d: string) => approvedLeaveHours(leaves, user, d);
+  const backedH = (d: string) => Math.min(STD_HOURS, leavesOn(leaves, user, d).filter((l) => l.status !== 'rejected').reduce((a, l) => a + l.hours, 0));
+  const required = (d: string) => (isWorkday(d) ? STD_HOURS : 0);
+  const out: PersonSummary = {
+    user, projects: new Set(my.filter((w) => !isLeaveIssue(w.issue)).map((w) => issueOf(w.issue).project)).size,
+    taskH: sum(my, (w) => !isLeaveIssue(w.issue)), leaveLogH: sum(my, (w) => isLeaveIssue(w.issue)),
+    overH: 0, congWork: 0, congLeave: 0, shortDays: [], clashDays: [],
+    byStatus: { approved: 0, review: 0, draft: 0, rejected: 0, block: 0 },
+    leaveReqs: 0, leavePending: 0,
+  };
+  my.forEach((w) => (out.byStatus[w.status] += w.hours));
+  for (const d of days) {
+    const ws = byDay.get(d);
+    const all = sum(ws, () => true);
+    const lvLog = sum(ws, (w) => isLeaveIssue(w.issue));
+    if (d <= today) out.overH += Math.max(0, all - required(d));
+    if (d <= today && isWorkday(d)) {
+      const lv = Math.min(leaveH(d), STD_HOURS);
+      out.congLeave += lv;
+      out.congWork += Math.min(sum(ws, (w) => w.status === 'approved' && !isLeaveIssue(w.issue)), STD_HOURS - lv);
+      if (lvLog !== backedH(d)) out.clashDays.push(d);
+    }
+    if (d < today && isWorkday(d) && all - Math.max(0, lvLog - backedH(d)) < STD_HOURS) out.shortDays.push(d);
+  }
+  const reqs = leaves.filter((l) => l.user === user && l.from <= end && l.to >= start);
+  out.leaveReqs = reqs.length;
+  out.leavePending = reqs.filter((l) => l.status === 'pending').length;
+  return out;
 }

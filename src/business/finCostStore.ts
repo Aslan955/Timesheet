@@ -2,14 +2,14 @@
  * finCostStore — "CP tài chính" của dự án (Quản trị dự án & Tài chính).
  *
  * Theo từng tháng của dự án (kỳ đầu tiên = tháng bắt đầu dự án, Luỹ kế kỳ trước = 0; dự án Đóng ⇒ dừng ở tháng đóng — D-11):
- *   Dòng tiền thu      = số thực tế Dòng tiền thu của Báo cáo hiệu quả dự án (lần thu ở Công nợ phải thu + sổ Dòng tiền thu đã import — D-12)
+ *   Dòng tiền thu      = chỉ tiêu Dòng tiền thu (thực tế) của Báo cáo hiệu quả dự án (D-43)
  *   Dòng tiền chi      = CP sản xuất + CP kinh doanh + CP vận hành chung (số thực tế — Báo cáo hiệu quả dự án)
- *                        + CP quản lý phân bổ từ tập đoàn (màn CP quản lý phân bổ) + CP tài chính CÙNG THÁNG (chốt 09/12/2026)
+ *                        + CP quản lý phân bổ từ tập đoàn (số MM import × định mức tháng — tab CP quản lý phân bổ) + CP tài chính CÙNG THÁNG (chốt 09/12/2026)
  *   Chênh lệch kỳ này  = Thu − Chi
  *   Luỹ kế cuối kỳ     = Luỹ kế kỳ trước + Chênh lệch kỳ này
  *   CP tài chính       = IF(Luỹ kế cuối kỳ > 0, 0, −Luỹ kế cuối kỳ × Lãi suất tháng)
- *   Lãi suất           = CFO nhập theo mốc hiệu lực (theo NGÀY), chung toàn công ty; chỉ áp từ ngày hiệu lực trở đi.
- *                        Tháng có mốc đổi giữa tháng ⇒ lãi suất tháng = bình quân theo số ngày áp từng mức.
+ *   Lãi suất           = CFO nhập theo mốc "Hiệu lực từ tháng" (tháng / năm, áp từ ngày 01), chung toàn công ty (D-19);
+ *                        mỗi tháng 1 mức = mốc gần nhất có tháng hiệu lực ≤ tháng đó, trước mốc đầu ⇒ chưa có lãi suất.
  *
  * CP tài chính nằm trong Dòng tiền chi của chính tháng đó ⇒ công thức vòng; giải dạng đóng (giống Excel bật tính lặp):
  *   X = Luỹ kế kỳ trước + Thu − (các khoản chi khác). X ≥ 0 ⇒ CP tài chính = 0.
@@ -28,8 +28,8 @@ export type FinPerm = 'view' | 'viewAll' | 'editRate' | 'importMgmt' | 'export';
 export const FIN_PERMS: { key: FinPerm; code: string; label: string; desc: string }[] = [
   { key: 'view', code: 'FinanceCost.View', label: 'Xem (khối phụ trách)', desc: 'Vào màn, xem CP tài chính các dự án thuộc khối mình phụ trách.' },
   { key: 'viewAll', code: 'FinanceCost.ViewAll', label: 'Xem toàn công ty', desc: 'Xem mọi khối, mọi dự án.' },
-  { key: 'editRate', code: 'FinanceCost.EditRate', label: 'Nhập / sửa lãi suất', desc: 'Thêm mốc lãi suất mới, sửa / xoá mốc lãi suất.' },
-  { key: 'importMgmt', code: 'FinanceCost.ImportMgmt', label: 'Import CP quản lý phân bổ', desc: 'Import / xoá số CP quản lý phân bổ từ tập đoàn theo dự án × tháng (giai đoạn chưa có số của màn CP quản lý phân bổ).' },
+  { key: 'editRate', code: 'FinanceCost.EditRate', label: 'Nhập / sửa lãi suất & định mức', desc: 'Thêm / sửa / xoá mốc lãi suất; nhập / sửa định mức CP quản lý phân bổ (VNĐ / MM) theo tháng.' },
+  { key: 'importMgmt', code: 'FinanceCost.ImportMgmt', label: 'Import CP quản lý phân bổ', desc: 'Import / xoá số MM của dự án theo tháng (CP quản lý phân bổ = số MM × định mức tháng).' },
   { key: 'export', code: 'FinanceCost.Export', label: 'Xuất Excel', desc: 'Xuất Excel bảng tổng hợp và bảng chi tiết dự án.' },
 ];
 export const finPermOf = (k: FinPerm) => FIN_PERMS.find((x) => x.key === k)!;
@@ -55,13 +55,23 @@ export interface FinLog {
   action: string;
   detail: string;
 }
-/** Số CP quản lý phân bổ từ tập đoàn do Kế toán import (dự án × tháng) — dùng khi tháng đó chưa có ver chốt ở màn CP quản lý phân bổ. */
+/** Dự án có mã (đã cấp mã) mới tính CP quản lý phân bổ / CP tài chính. */
+export const isAllocatable = (p: BizProject) => !!p.masterCode && p.status !== 'Chờ duyệt mã' && p.status !== 'Reject';
+
+/** Số MM của dự án × tháng do Kế toán import; CP quản lý phân bổ = số MM × định mức tháng (D-37). */
 export interface FinMgmtImport {
   code: string; // mã dự án
   month: string; // YYYY-MM
-  amount: number; // VNĐ
+  mm: number; // số MM (tối đa 2 số lẻ)
   note: string;
   file: string;
+  by: FinRole;
+  at: string;
+}
+/** Định mức CP quản lý phân bổ (VNĐ / MM) của 1 tháng — chung mọi dự án, CFO nhập. */
+export interface FinNorm {
+  value: number;
+  note: string;
   by: FinRole;
   at: string;
 }
@@ -71,30 +81,34 @@ interface State {
   logs: FinLog[];
   mgmtImports: FinMgmtImport[];
   importLogs: FinLog[];
-  /** Prototype: giả lập màn CP quản lý phân bổ đã có ver chốt hay chưa (go-live giai đoạn 1: chưa). */
-  mgmtModuleOn: boolean;
+  /** Định mức VNĐ / MM theo tháng 'YYYY-MM'. */
+  norms: Record<string, FinNorm>;
 }
 
-/** Số import mẫu: 6 dự án × 01–08/2026 (số giả, không phải dữ liệu thật). */
+/** Số MM import mẫu: 6 dự án × 01–08/2026 (số giả, không phải dữ liệu thật). */
 const SEED_IMPORTS: FinMgmtImport[] = (
   [
-    ['022.061', 38_000_000],
-    ['045.112', 26_000_000],
-    ['045.118', 21_500_000],
-    ['038.355', 18_000_000],
-    ['061.015', 32_000_000],
-    ['010.530', 14_500_000],
+    ['022.061', 1.6],
+    ['045.112', 1.1],
+    ['045.118', 0.9],
+    ['038.355', 0.75],
+    ['061.015', 1.3],
+    ['010.530', 0.6],
   ] as const
 ).flatMap(([code, base], i) =>
   ['01', '02', '03', '04', '05', '06', '07', '08'].map((mo, j) => ({
     code,
     month: `2026-${mo}`,
-    amount: base + ((i * 3 + j * 7) % 9) * 500_000,
+    mm: Math.round((base + ((i * 3 + j * 7) % 9) * 0.05) * 100) / 100,
     note: '',
-    file: 'CP_quan_ly_phan_bo_T01-T08_2026.xlsx',
+    file: 'MM_T01-T08_2026.xlsx',
     by: 'Kế toán' as FinRole,
     at: '2026-09-05T03:00:00.000Z',
   })),
+);
+/** Định mức mẫu: 24 triệu / MM từ 01–06/2026, 26 triệu / MM từ 07/2026. */
+const SEED_NORMS: Record<string, FinNorm> = Object.fromEntries(
+  ['01', '02', '03', '04', '05', '06', '07', '08'].map((mo) => [`2026-${mo}`, { value: +mo >= 7 ? 26_000_000 : 24_000_000, note: '', by: 'CFO' as FinRole, at: '2026-09-05T03:00:00.000Z' }]),
 );
 
 let S: State = {
@@ -110,10 +124,10 @@ let S: State = {
     { at: '2025-01-03T08:00:00.000Z', by: 'CFO', action: 'Thêm mốc lãi suất', detail: 'Từ 01/2025: 0.8%/tháng' },
   ],
   mgmtImports: SEED_IMPORTS,
+  norms: SEED_NORMS,
   importLogs: [
-    { at: '2026-09-05T03:00:00.000Z', by: 'Kế toán', action: 'Import CP quản lý phân bổ', detail: `File CP_quan_ly_phan_bo_T01-T08_2026.xlsx · ${SEED_IMPORTS.length} dòng (${SEED_IMPORTS.length} mới, 0 ghi đè) · tháng 01/2026 → 08/2026` },
+    { at: '2026-09-05T03:00:00.000Z', by: 'Kế toán', action: 'Import số MM', detail: `File MM_T01-T08_2026.xlsx · ${SEED_IMPORTS.length} dòng (${SEED_IMPORTS.length} mới, 0 ghi đè) · tháng 01/2026 → 08/2026` },
   ],
-  mgmtModuleOn: false,
 };
 const SUBS = new Set<() => void>();
 const set = (next: State) => {
@@ -133,7 +147,6 @@ export const addDay = (d: string, n: number) => {
   const x = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)) + n));
   return x.toISOString().slice(0, 10);
 };
-const daysIn = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
 export const addMonth = (m: string, n: number) => {
   const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1));
   return d.toISOString().slice(0, 7);
@@ -156,15 +169,23 @@ export const setFinPerm = (role: FinRole, perm: FinPerm, on: boolean) => {
 };
 export const resetFinPerms = () => set({ ...S, perms: DEFAULT_FIN_PERMS });
 
-// ---- CP quản lý phân bổ import (D-32) ----
+// ---- CP quản lý phân bổ = số MM import × định mức tháng (D-37) ----
 const mgmtKey = (code: string, month: string) => `${code}|${month}`;
-/** Số import của dự án × tháng; chưa import ⇒ null. */
-export const importedMgmtOf = (st: State, code: string, month: string): number | null =>
-  st.mgmtImports.find((x) => x.code === code && x.month === month)?.amount ?? null;
+/** Số MM import của dự án × tháng; chưa import ⇒ null. */
+export const importedMmOf = (st: State, code: string, month: string): number | null =>
+  st.mgmtImports.find((x) => x.code === code && x.month === month)?.mm ?? null;
+/** Định mức (VNĐ / MM) của tháng; chưa nhập ⇒ null. */
+export const normOf = (st: State, month: string): number | null => st.norms[month]?.value ?? null;
+/** CP quản lý phân bổ của dự án × tháng = số MM × định mức, làm tròn về đồng; thiếu số MM hoặc định mức ⇒ null (tính 0). */
+export const importedMgmtOf = (st: State, code: string, month: string): number | null => {
+  const mm = importedMmOf(st, code, month);
+  const n = normOf(st, month);
+  return mm === null || n === null ? null : Math.round(mm * n);
+};
 export interface MgmtImportRow {
   code: string;
   month: string;
-  amount: number;
+  mm: number;
   note: string;
 }
 /** Import: ghi đè theo dự án × tháng có trong file, dự án × tháng khác giữ nguyên (D-32). Trả { added, replaced }. */
@@ -181,12 +202,12 @@ export const importMgmt = (rows: MgmtImportRow[], file: string, by: FinRole): { 
     map.set(k, { ...r, file, by, at });
   });
   const months = [...new Set(rows.map((r) => r.month))].sort();
-  const total = rows.reduce((a, r) => a + r.amount, 0);
+  const total = rows.reduce((a, r) => a + r.mm, 0);
   set({
     ...S,
     mgmtImports: [...map.values()].sort((a, b) => b.month.localeCompare(a.month) || a.code.localeCompare(b.code)),
     importLogs: [
-      log(by, 'Import CP quản lý phân bổ', `File ${file} · ${rows.length} dòng (${added} mới, ${replaced} ghi đè) · tháng ${months.map(fmtMonth).join(', ')} · tổng ${total.toLocaleString('en-US')} VNĐ`),
+      log(by, 'Import số MM', `File ${file} · ${rows.length} dòng (${added} mới, ${replaced} ghi đè) · tháng ${months.map(fmtMonth).join(', ')} · tổng ${fmtMm(total)} MM`),
       ...S.importLogs,
     ],
   });
@@ -199,11 +220,52 @@ export const removeMgmtImport = (code: string, month: string, by: FinRole): stri
   set({
     ...S,
     mgmtImports: S.mgmtImports.filter((r) => r !== x),
-    importLogs: [log(by, 'Xoá số import', `${code} · ${fmtMonth(month)}: ${x.amount.toLocaleString('en-US')} VNĐ`), ...S.importLogs],
+    importLogs: [log(by, 'Xoá số MM', `${code} · ${fmtMonth(month)}: ${fmtMm(x.mm)} MM`), ...S.importLogs],
   });
   return null;
 };
-export const setMgmtModuleOn = (on: boolean) => set({ ...S, mgmtModuleOn: on });
+export const fmtMm = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const NORM_REASON_MSG = 'Thay đổi định mức tháng đã qua làm đổi CP quản lý phân bổ / CP tài chính — bắt buộc nhập lý do điều chỉnh.';
+/** CFO nhập định mức cho các tháng from…to (YYYY-MM). Tháng đã qua mà đổi số ⇒ bắt buộc lý do. Trả lỗi hoặc null. */
+export const saveNorm = (from: string, to: string, value: number, note: string, by: FinRole, reason = ''): string | null => {
+  if (!finCan(S, by, 'editRate')) return finDenyMsg(by, 'editRate');
+  if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return 'Chọn tháng áp dụng.';
+  if (to < from) return 'Đến tháng không được trước Từ tháng.';
+  if (!Number.isFinite(value) || value <= 0) return 'Định mức phải lớn hơn 0.';
+  if (!Number.isInteger(value)) return 'Định mức nhập số nguyên (VNĐ / MM).';
+  if (value > 1_000_000_000) return 'Định mức quá lớn.';
+  const months = monthRange(from, to);
+  if (months.length > 60) return 'Tối đa 60 tháng mỗi lần nhập.';
+  const changed = months.filter((m) => S.norms[m]?.value !== value);
+  if (!changed.length && months.every((m) => S.norms[m]?.note === note.trim())) return null;
+  const cur = currentMonth();
+  const past = changed.filter((m) => m < cur && S.norms[m]);
+  if (past.length && !reason.trim()) return NORM_REASON_MSG;
+  const norms = { ...S.norms };
+  const at = new Date().toISOString();
+  months.forEach((m) => (norms[m] = { value, note: note.trim(), by, at }));
+  const old = S.norms[from]?.value;
+  set({
+    ...S,
+    norms,
+    importLogs: [
+      log(by, old === undefined ? 'Nhập định mức' : 'Sửa định mức', `${fmtMonth(from)}${to !== from ? `–${fmtMonth(to)}` : ''}: ${old !== undefined ? `${old.toLocaleString('en-US')} → ` : ''}${value.toLocaleString('en-US')} VNĐ/MM${note.trim() ? ` · ${note.trim()}` : ''}${past.length ? ` · Tính lại CP tháng ${fmtMonth(past[0])}${past.length > 1 ? `–${fmtMonth(past[past.length - 1])}` : ''} · Lý do: ${reason.trim()}` : ''}`),
+      ...S.importLogs,
+    ],
+  });
+  return null;
+};
+export const removeNorm = (month: string, by: FinRole, reason = ''): string | null => {
+  if (!finCan(S, by, 'editRate')) return finDenyMsg(by, 'editRate');
+  const old = S.norms[month];
+  if (!old) return null;
+  const isPast = month < currentMonth();
+  if (isPast && !reason.trim()) return NORM_REASON_MSG;
+  const norms = { ...S.norms };
+  delete norms[month];
+  set({ ...S, norms, importLogs: [log(by, 'Xoá định mức', `${fmtMonth(month)}: ${old.value.toLocaleString('en-US')} VNĐ/MM${isPast ? ` · Tính lại CP tháng ${fmtMonth(month)} · Lý do: ${reason.trim()}` : ''}`), ...S.importLogs] });
+  return null;
+};
 
 // ---- Lãi suất ----
 const sortRates = (xs: FinRate[]) => [...xs].sort((a, b) => a.from.localeCompare(b.from));
@@ -213,39 +275,8 @@ export const rateOn = (rates: FinRate[], day: string): number | null => {
   for (const x of sortRates(rates)) if (x.from <= day) r = x.rate;
   return r;
 };
-export interface RateSegment {
-  from: string;
-  to: string;
-  days: number;
-  rate: number | null;
-}
-/** Các đoạn ngày trong tháng theo mức lãi suất đang áp. */
-export const rateSegments = (rates: FinRate[], month: string): RateSegment[] => {
-  const out: RateSegment[] = [];
-  for (let i = 1; i <= daysIn(month); i++) {
-    const d = `${month}-${String(i).padStart(2, '0')}`;
-    const r = rateOn(rates, d);
-    const last = out[out.length - 1];
-    if (last && last.rate === r) (last.to = d), last.days++;
-    else out.push({ from: d, to: d, days: 1, rate: r });
-  }
-  return out;
-};
-/** Lãi suất tháng: 1 mức ⇒ mức đó; đổi giữa tháng ⇒ bình quân theo số ngày (ngày chưa có lãi suất tính 0). Cả tháng chưa có ⇒ null. */
-export const rateAt = (rates: FinRate[], month: string): number | null => {
-  const seg = rateSegments(rates, month);
-  if (seg.every((x) => x.rate === null)) return null;
-  if (seg.length === 1) return seg[0].rate;
-  const total = seg.reduce((a, x) => a + x.days, 0);
-  return Math.round((seg.reduce((a, x) => a + (x.rate || 0) * x.days, 0) / total) * 1e6) / 1e6;
-};
-/** Diễn giải lãi suất tháng có đổi giữa tháng; 1 mức ⇒ ''. */
-export const rateMixText = (rates: FinRate[], month: string) => {
-  const seg = rateSegments(rates, month);
-  if (seg.length < 2) return '';
-  const parts = seg.map((x) => `${fmtRate(x.rate ?? 0)} × ${x.days} ngày (${fmtDate(x.from).slice(0, 5)}–${fmtDate(x.to).slice(0, 5)})`);
-  return `${fmtMonth(month)}: (${parts.join(' + ')}) ÷ ${daysIn(month)} ngày = ${fmtRate(rateAt(rates, month))}`;
-};
+/** Lãi suất tháng = mốc gần nhất có tháng hiệu lực ≤ tháng (mốc áp từ ngày 01 — D-19); trước mốc đầu ⇒ null. */
+export const rateAt = (rates: FinRate[], month: string): number | null => rateOn(rates, `${month}-01`);
 const log = (by: FinRole, action: string, detail: string): FinLog => ({ at: new Date().toISOString(), by, action, detail });
 
 /** Các tháng ĐÃ QUA bị tính lại khi thêm / sửa / xoá mốc ngày `from` (tháng của `from` đến tháng còn chịu ảnh hưởng trước mốc kế tiếp, tối đa tháng trước tháng hiện tại); null = không đụng kỳ đã qua. */

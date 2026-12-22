@@ -68,7 +68,6 @@ import { PmPlaceholderPage } from './components/PmPlaceholderPage';
 import { BizTargetPage, BizTargetProvider } from './components/BizTargetPage';
 import { PM_PLACEHOLDER_SCREENS } from './constants';
 import { BizReportPage } from './components/BizReportPage';
-import { MgmtAllocPage } from './components/MgmtAllocPage';
 import { FinCostPage } from './components/FinCostPage';
 import { CrmDashboardPage } from './components/crm/CrmDashboardPage';
 import { CrmCustomersPage } from './components/crm/CrmCustomersPage';
@@ -239,8 +238,6 @@ export default function App() {
         return <CrmAdminPage />;
       case 'Báo cáo hiệu quả dự án':
         return <BizReportPage onNavigate={setActiveItem} />;
-      case 'CP quản lý phân bổ':
-        return <MgmtAllocPage />;
       case 'CP tài chính':
         return <FinCostPage onNavigate={setActiveItem} />;
       // @an-giao-dien MÀN: Thông tin tài chính dự án, Kế hoạch thu chi, Toàn cảnh thu chi — đã ẩn khỏi menu Quản trị dự án & Tài chính (không có trong PM_VISIBLE_SCREENS), code vẫn giữ.

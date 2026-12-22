@@ -69,7 +69,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
           ? projects.flatMap((p) =>
               p.actual
                 .filter((r) => r.costMgmt)
-                .map((r) => ({ id: `MG-${p.id}-${r.month}`, projectCode: p.masterCode, month: r.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: r.costMgmt!, fin: 0, note: 'CP quản lý phân bổ từ tập đoàn — MM (giờ log Jira / bảng chấm công staffing) × định mức, ver chốt mới nhất (màn CP quản lý phân bổ)' })),
+                .map((r) => ({ id: `MG-${p.id}-${r.month}`, projectCode: p.masterCode, month: r.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: r.costMgmt!, fin: 0, note: 'CP quản lý phân bổ từ tập đoàn — số MM Kế toán import × định mức tháng CFO nhập (màn CP tài chính)' })),
             )
           : ledger.mgmt.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: 0, mgmt: e.value, fin: 0, note: e.note }))),
         ...ledger.opex.map((e) => ({ id: e.id, projectCode: e.projectCode, month: e.month, sx: 0, kd: 0, chung: 0, alloc: e.value, mgmt: 0, fin: 0, note: e.note })),
@@ -348,7 +348,7 @@ export const LedgerDetailModal: React.FC<LedgerDrill & { onClose: () => void }> 
                     <th className={`${th} text-right ${part && part !== 'fin' ? 'opacity-40' : ''}`} title="Tính ở màn CP tài chính: luỹ kế dòng tiền âm × lãi suất tháng">CP tài chính</th>
                       </>
                     )}
-                    {showMgmt && <th className={`${th} text-right`} title={mgmtFromGroup ? 'MM tính từ giờ log (Jira / bảng chấm công staffing) × định mức, ver chốt mới nhất — màn CP quản lý phân bổ từ tập đoàn' : 'Sổ Chi phí quản lý (Kế toán phân bổ theo dự án)'}>{mgmtLabel}</th>}
+                    {showMgmt && <th className={`${th} text-right`} title={mgmtFromGroup ? 'Số MM Kế toán import × định mức tháng CFO nhập — màn CP tài chính › CP quản lý phân bổ' : 'Sổ Chi phí quản lý (Kế toán phân bổ theo dự án)'}>{mgmtLabel}</th>}
                     <th className={`${th} text-left min-w-[240px]`}>Diễn giải</th>
                   </tr>
                 </thead>

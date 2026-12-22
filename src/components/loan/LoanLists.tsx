@@ -795,7 +795,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Phân bổ', f: '% phân bổ · số tiền; theo % ⇒ số tiền = Giá trị TSBĐ tài sản × %; theo giá trị ⇒ % = số tiền ÷ Giá trị TSBĐ tài sản; tổng phân bổ ≤ Giá trị TSBĐ' },
               { col: 'Đi đâu', f: 'Đang thế chấp ⇒ cả 2 cột Còn được vay theo TSBĐ · Dự kiến ⇒ chỉ cột Vay, BLTT, LC · Đã giải chấp ⇒ không tính', src: 'tab Hạn mức tín dụng' },
             ]}
-            note="Ngày đến hạn (sổ tiết kiệm) của tài sản Đang thế chấp hiện ở tab Lịch đến hạn."
+            note="Ngày đến hạn (sổ tiết kiệm) chưa giải chấp hiện ở tab Biểu đồ."
           />
         }
       >
@@ -889,7 +889,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
 };
 
 // ==========================================================================
-// Tab Lịch đến hạn
+// @an-giao-dien KHỐI: Tab Lịch đến hạn — đã ẩn khỏi màn Khế ước vay (22/12/2026), xem SHOW_SCHEDULE_TAB ở LoanPage.tsx
 // ==========================================================================
 type EvKind = 'Khế ước đến hạn' | 'Trả lãi' | 'Bảo lãnh đến hạn' | 'Hạn mức hết hạn' | 'Tài sản đến hạn';
 const EV_CLS: Record<EvKind, string> = {

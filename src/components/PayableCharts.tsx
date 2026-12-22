@@ -1,19 +1,16 @@
 /**
- * Công nợ phải trả › tab Dashboard — giống tab Biểu đồ của Công nợ phải thu: cột đứng + biểu đồ tròn,
- * MỖI biểu đồ có bộ lọc riêng Khối → Dự án (mặc định Toàn công ty).
- *  1. Công nợ phải trả: theo khối (tròn) · theo dự án · theo người đề nghị
- *  2. Đến hạn hôm nay: theo khối · theo dự án
- *  3. Đến hạn trong vòng 7 ngày (hôm nay → +7): theo khối · theo dự án
- *  4. Đã lên kế hoạch thanh toán hôm nay: theo khối · theo dự án · theo người đề nghị
- *  5. Đã lên kế hoạch thanh toán trong 7 ngày tới: theo khối · theo dự án · theo người đề nghị
+ * Công nợ phải trả › tab Dashboard — 5 tiêu chí, MỖI tiêu chí 1 biểu đồ (D-28): chọn "Nhóm theo" Khối / Dự án / Người đề nghị
+ * ngay trên tiêu đề, bộ lọc riêng Khối → Dự án (mặc định Toàn công ty). Mọi biểu đồ là cột đứng (bỏ biểu đồ tròn).
+ *  1. Công nợ phải trả · 2. Đến hạn hôm nay · 3. Đến hạn trong vòng 7 ngày (hôm nay → +7)
+ *  4. Đã lên kế hoạch thanh toán hôm nay · 5. Đã lên kế hoạch thanh toán trong 7 ngày tới
  * Số tiền = VNĐ. Công nợ = Σ còn phải thanh toán; kế hoạch = Σ còn phải chi của lần kế hoạch còn chờ chi (tỷ giá dòng).
- * Vẽ bằng HTML/CSS/SVG; mỗi biểu đồ có chế độ xem dạng bảng; kích đúp vào 1 cột / miếng ⇒ mở tab Thông số chính lọc đúng các khoản đó.
+ * Vẽ bằng HTML/CSS/SVG; mỗi biểu đồ có chế độ xem dạng bảng; kích đúp vào 1 cột ⇒ mở tab Thông số chính lọc đúng các khoản đó.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, CalendarCheck, CalendarClock, Filter, Hourglass, PieChart, Wallet } from 'lucide-react';
+import { BarChart3, CalendarCheck, CalendarClock, Filter, Hourglass, Wallet } from 'lucide-react';
 import { Panel, Segmented } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
-import { DataTable, Empty, TipRow, divRank, pct, short, useTip } from './ReceivableCharts';
+import { DataTable, TipRow, divRank, pct, short, useTip } from './ReceivableCharts';
 import { Payable, addDays, openPlansOf, planRemOf, remFxOf, remVndOf, todayIso } from '../business/payableStore';
 
 const NO_DIV = 'Chưa gán khối';
@@ -21,7 +18,6 @@ const NO_PROJ = '(Không có mã dự án)';
 const NO_REQ = '(Chưa có người đề nghị)';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
 const COLOR = { rem: '#1f4e79', dueToday: '#9f2a40', due7: '#f47230', planToday: '#0f766e', plan7: '#257de0' };
-const PIE_COLORS = ['#1f4e79', '#257de0', '#00b894', '#f47230', '#9f2a40', '#7c5cbf', '#c9a227', '#9ca3af'];
 
 type Dim = 'division' | 'project' | 'requester';
 type Metric = 'rem' | 'dueToday' | 'due7' | 'planToday' | 'plan7';
@@ -80,7 +76,7 @@ const groupBy = (items: Payable[], d: Dim, m: Metric, today: string): Row[] => {
 type OnPick = (label: string, ids: string[], div?: string) => void;
 
 // ---------- Bộ lọc riêng của từng biểu đồ: Khối → Dự án ----------
-const useChartFilter = (all: Payable[], id: string) => {
+const useChartFilter = (all: Payable[], id: string, lead?: React.ReactNode) => {
   const [div, setDivS] = useState('');
   const [proj, setProj] = useState('');
   const divOpts = useMemo(() => [...new Set(all.map((p) => p.division).filter(Boolean))].sort((a, b) => divRank(a) - divRank(b) || a.localeCompare(b, 'vi', { numeric: true })), [all]);
@@ -97,16 +93,16 @@ const useChartFilter = (all: Payable[], id: string) => {
   const scopeText = [div ? `Khối ${div}` : 'Toàn công ty', proj && `Dự án ${proj}`].filter(Boolean).join(' · ');
   const node = (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 -mx-3 -mt-3 mb-2.5 px-3 py-1.5 bg-[#f3f6fa] border-b border-slate-200 text-[12px] text-slate-600" data-testid={`${id}-filter`}>
-      <Filter size={12} className="text-[#1f5fa8] shrink-0" />
+      {lead ?? <Filter size={12} className="text-[#1f5fa8] shrink-0" />}
       <span className="flex items-center gap-1.5">
         Khối
         <SearchSelect
           value={div}
           onChange={(v) => (setDivS(v), setProj(''))}
           options={divOpts.map((d) => ({ value: d, label: d }))}
-          allLabel="Toàn công ty"
+          allLabel="Tất cả"
           placeholder="Tìm khối…"
-          className="w-28"
+          className="w-[96px]"
           menuWidth={200}
           testId={`${id}-f-div`}
         />
@@ -119,7 +115,7 @@ const useChartFilter = (all: Payable[], id: string) => {
           options={projOpts.map((x) => ({ value: x.code, label: x.code, sub: x.name }))}
           allLabel={`Tất cả dự án (${projOpts.length})`}
           placeholder="Tìm mã / tên dự án…"
-          className="w-40"
+          className="w-[146px]"
           menuWidth={300}
           testId={`${id}-f-proj`}
         />
@@ -154,8 +150,44 @@ const ViewSwitch: React.FC<{ value: View; onChange: (v: View) => void }> = ({ va
   />
 );
 
-const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: string; dim: Dim; rows: Row[]; note: string; f: Filt; onPick: OnPick; testId: string }> = ({ title, icon, color, dim, rows, note, f, onPick, testId }) => {
-  const [view, setView] = useState<View>('chart');
+const COLS = (n: number) => `repeat(${Math.max(1, n)}, minmax(0, 1fr))`;
+type PanelCtl = { view: View; actions: React.ReactNode; className?: string; side?: boolean };
+/** Danh sách tỷ trọng cạnh biểu đồ rộng: tên · số tiền · % (thanh nhỏ) · số khoản; kích đúp như cột. */
+const ShareList: React.FC<{ rows: Row[]; total: number; color: string; unitLabel: string; onPick: (r: Row) => void; testId: string }> = ({ rows, total, color, unitLabel, onPick, testId }) => {
+  const maxV = Math.max(0, ...rows.map((r) => r.value));
+  return (
+  <div className="rounded-[4px] border border-slate-200 bg-[#f8fafc]" data-testid={testId}>
+    <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+      <span>Tỷ trọng theo {unitLabel.toLowerCase()}</span>
+      <span className="font-normal text-slate-500">{rows.length} nhóm</span>
+    </div>
+    <div className="max-h-[232px] overflow-y-auto divide-y divide-slate-100">
+      {rows.map((r) => {
+        const sh = total ? r.value / total : 0;
+        const len = maxV ? Math.max(0.02, r.value / maxV) : 0; // thanh dài theo nhóm lớn nhất (như cột)
+        return (
+          <div
+            key={r.key}
+            className="grid grid-cols-[128px_minmax(0,1fr)_52px_44px_50px] items-center gap-2 px-3 py-[7px] text-[12px] cursor-pointer hover:bg-white"
+            title={`${r.tip}${r.sub ? ` · ${r.sub}` : ''} — kích đúp để xem các khoản`}
+            onDoubleClick={() => onPick(r)}
+          >
+            <span className="truncate text-slate-700">{r.label}</span>
+            <span className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+              <span className="block h-full rounded-full" style={{ width: `${len * 100}%`, background: color }} />
+            </span>
+            <b className="text-right text-slate-800 tabular-nums">{short(r.value)}</b>
+            <span className="text-right text-slate-500 tabular-nums">{(Math.round(sh * 1000) / 10).toLocaleString('en-US')}%</span>
+            <span className="text-right text-[11px] text-slate-500">{r.n} khoản</span>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+  );
+};
+
+const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: string; dim: Dim; rows: Row[]; note: string; f: Filt; onPick: OnPick; testId: string } & PanelCtl> = ({ title, icon, color, dim, rows, note, f, onPick, testId, view, actions, className, side }) => {
   const tip = useTip(true);
   const total = rows.reduce((a, r) => a + r.value, 0);
   const nKhoan = new Set(rows.flatMap((r) => r.ids)).size;
@@ -171,9 +203,9 @@ const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: str
   const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
   const pickOf = (r: Row) =>
-    onPick(`${title} · ${DIM_HEAD[dim]} ${r.label}${dim !== 'division' && f.scopeText !== 'Toàn công ty' ? ` · ${f.scopeText}` : ''}`, r.ids, dim === 'division' ? r.key : f.div);
+    onPick(`${title.replace(/^\d+\.\s*/, '')} · ${DIM_HEAD[dim]} ${r.label}${dim !== 'division' && f.scopeText !== 'Toàn công ty' ? ` · ${f.scopeText}` : ''}`, r.ids, dim === 'division' ? r.key : f.div);
   return (
-    <Panel title={`${title} (${unit.name})`} icon={icon} actions={<ViewSwitch value={view} onChange={setView} />}>
+    <Panel title={`${title} (${unit.name})`} icon={icon} actions={actions} className={className}>
       {f.node}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1 text-[11.5px] text-slate-500">
         <span>
@@ -193,21 +225,22 @@ const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: str
       ) : view === 'table' ? (
         <DataTable head={[DIM_HEAD[dim], 'Số khoản', 'Số tiền (VNĐ)']} rows={rows.map((r) => [r.tip, String(r.n), r.value])} total={['Tổng', String(nKhoan), total]} />
       ) : (
-        <div ref={tip.ref} className="relative select-none" onMouseLeave={tip.hide} data-testid={testId}>
+        <div className={side ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_430px] gap-4 items-start' : ''}>
+        <div ref={tip.ref} className="relative select-none min-w-0" onMouseLeave={tip.hide} data-testid={testId}>
           <div className="overflow-x-auto">
           <div className="grid grid-cols-[44px_minmax(0,1fr)] pt-3" style={{ minWidth: 44 + bars.length * 48 }}>
-            <div className="relative h-[230px]">
+            <div className="relative h-[200px]">
               {ticks.map((t) => (
                 <span key={t} className="absolute right-2 translate-y-1/2 text-[10.5px] text-slate-500 tabular-nums" style={{ bottom: pct(t, top) }}>
                   {t.toFixed(dec)}
                 </span>
               ))}
             </div>
-            <div className="relative h-[230px] border-b border-l border-slate-400">
+            <div className="relative h-[200px] border-b border-l border-slate-400">
               {ticks.slice(1).map((t) => (
                 <span key={t} className="absolute inset-x-0 border-t border-dashed border-slate-200" style={{ bottom: pct(t, top) }} />
               ))}
-              <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
+              <div className="absolute inset-0 grid" style={{ gridTemplateColumns: COLS(bars.length) }}>
                 {bars.map((b) => (
                   <div
                     key={b.key}
@@ -226,13 +259,17 @@ const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: str
                     }
                     data-testid={`${testId}-bar`}
                   >
-                    {b.value > 0 && <span className="w-[56%] max-w-[56px] rounded-t-[4px]" style={{ height: pct(b.value / unit.v, top), background: color }} />}
+                    {b.value > 0 && (
+                      <span className="relative w-[58%] max-w-[72px] rounded-t-[4px]" style={{ height: pct(b.value / unit.v, top), background: color }}>
+                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-0.5 text-[10.5px] font-semibold text-slate-600 whitespace-nowrap tabular-nums">{short(b.value)}</span>
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
             </div>
             <span />
-            <div className="grid pt-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
+            <div className="grid pt-1" style={{ gridTemplateColumns: COLS(bars.length) }}>
               {bars.map((b) => (
                 <span key={b.key} className="text-center text-[11px] leading-tight px-0.5 line-clamp-2 break-words text-slate-600" title={b.tip}>
                   {b.label}
@@ -243,158 +280,59 @@ const ColumnPanel: React.FC<{ title: string; icon: React.ElementType; color: str
           </div>
           {tip.node}
         </div>
-      )}
-    </Panel>
-  );
-};
-
-// ---------- Biểu đồ tròn (công nợ theo khối) ----------
-const arcPath = (cx: number, cy: number, r: number, a0: number, a1: number) => {
-  const p = (a: number) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
-  const [x0, y0] = p(a0);
-  const [x1, y1] = p(a1);
-  return `M${cx},${cy} L${x0},${y0} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1},${y1} Z`;
-};
-const PiePanel: React.FC<{ title: string; rows: Row[]; note: string; f: Filt; onPick: OnPick; testId: string }> = ({ title, rows, note, f, onPick, testId }) => {
-  const [view, setView] = useState<View>('chart');
-  const tip = useTip(true);
-  const total = rows.reduce((a, r) => a + r.value, 0);
-  const nKhoan = new Set(rows.flatMap((r) => r.ids)).size;
-  const share = (v: number) => (total ? `${(Math.round((v / total) * 1000) / 10).toLocaleString('en-US')}%` : '0%');
-  const slices = rows.map((r, i) => ({ ...r, color: PIE_COLORS[i % PIE_COLORS.length] }));
-  type Sl = (typeof slices)[number];
-  let a = 0;
-  const arcs = slices.map((x) => {
-    const a0 = a;
-    a += (x.value / (total || 1)) * Math.PI * 2;
-    return { ...x, a0, a1: a };
-  });
-  const nameOf = (x: Sl) => (x.label === NO_DIV ? x.label : `Khối ${x.label}`);
-  const tipBody = (x: Sl) => (
-    <>
-      <div className="font-semibold text-slate-800 mb-1">{nameOf(x)}</div>
-      <TipRow color={x.color} label={`Số tiền (${x.n} khoản)`} value={fmt(x.value)} />
-      <TipRow label="Tỷ trọng" value={share(x.value)} />
-    </>
-  );
-  const pick = (x: Sl) => (tip.hide(), onPick(`${title} · ${nameOf(x)}`, x.ids, x.key === NO_DIV ? '' : x.key));
-  return (
-    <Panel title={title} icon={PieChart} actions={<ViewSwitch value={view} onChange={setView} />}>
-      {f.node}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-1 text-[11.5px] text-slate-500">
-        <span>
-          {note} · {f.scopeText}
-        </span>
-        <span>
-          Tổng <b className="text-slate-700">{fmt(total)}</b> · {nKhoan} khoản
-        </span>
-      </div>
-      {!total ? (
-        <Empty text="Không có số liệu trong phạm vi đang lọc" />
-      ) : view === 'table' ? (
-        <DataTable head={['Khối', 'Số khoản', 'Số tiền (VNĐ)', 'Tỷ trọng']} rows={rows.map((r) => [r.label, String(r.n), r.value, share(r.value)])} total={['Tổng', String(nKhoan), total, '100%']} />
-      ) : (
-        <div ref={tip.ref} className="relative select-none flex flex-wrap items-center justify-center gap-x-10 gap-y-3 min-h-[250px]" onMouseLeave={tip.hide} data-testid={testId}>
-          <svg viewBox="0 0 220 220" className="w-[220px] h-[220px] shrink-0" role="img" aria-label={title}>
-            {arcs.length === 1 ? (
-              <circle cx="110" cy="110" r="104" fill={arcs[0].color} className="cursor-pointer" onMouseMove={(e) => tip.show(e, tipBody(arcs[0]))} onDoubleClick={() => pick(arcs[0])} />
-            ) : (
-              arcs.map((x) => (
-                <path
-                  key={x.key}
-                  d={arcPath(110, 110, 104, x.a0, x.a1)}
-                  fill={x.color}
-                  stroke="#fff"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  className="hover:opacity-85 cursor-pointer"
-                  onMouseMove={(e) => tip.show(e, tipBody(x))}
-                  onDoubleClick={() => pick(x)}
-                />
-              ))
-            )}
-          </svg>
-          <div className="space-y-2 text-[12px]">
-            {slices.map((x) => (
-              <div key={x.key} className="grid grid-cols-[12px_auto] gap-x-2 items-start cursor-pointer" onMouseMove={(e) => tip.show(e, tipBody(x))} onDoubleClick={() => pick(x)}>
-                <span className="w-2.5 h-2.5 mt-[3px] rounded-[2px]" style={{ background: x.color }} />
-                <span>
-                  <span className="text-slate-700">{nameOf(x)}</span>
-                  <span className="block text-[11.5px] text-slate-500 tabular-nums">
-                    {short(x.value)} · {share(x.value)} · {x.n} khoản
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-          {tip.node}
+        {side && <ShareList rows={rows} total={total} color={color} unitLabel={DIM_HEAD[dim]} onPick={pickOf} testId={`${testId}-share`} />}
         </div>
       )}
     </Panel>
   );
 };
 
-/** 1 biểu đồ = 1 bộ lọc riêng (hook nằm trong component riêng của từng biểu đồ). */
-const Chart: React.FC<{ all: Payable[]; metric: Metric; dim: Dim; pie?: boolean; title: string; note: string; icon: React.ElementType; color: string; onPick: OnPick }> = ({
+const DIMS: Dim[] = ['division', 'project', 'requester'];
+/** 1 tiêu chí = 1 biểu đồ: chọn Nhóm theo Khối / Dự án / Người đề nghị; bộ lọc Khối → Dự án giữ nguyên khi đổi nhóm. */
+const Chart: React.FC<{ all: Payable[]; metric: Metric; title: string; note: string; icon: React.ElementType; color: string; onPick: OnPick; side?: boolean }> = ({
   all,
   metric,
-  dim,
-  pie,
   title,
   note,
   icon,
   color,
   onPick,
+  side,
 }) => {
-  const id = `ap-dash-${metric}-${dim}`;
-  const f = useChartFilter(all, id);
+  const [dim, setDim] = useState<Dim>('division');
+  const [view, setView] = useState<View>('chart');
+  const lead = (
+    <span className="flex items-center gap-1.5 pr-2 border-r border-slate-300" data-testid={`ap-dash-${metric}-dim`}>
+      Nhóm theo
+      <Segmented options={DIMS.map((d) => ({ key: d, label: DIM_HEAD[d] }))} value={dim} onChange={setDim} />
+    </span>
+  );
+  const f = useChartFilter(all, `ap-dash-${metric}`, lead);
   const today = todayIso();
   const rows = useMemo(() => groupBy(f.items, dim, metric, today), [f.items, dim, metric, today]);
   const full = `${title} ${DIM_TITLE[dim]}`;
-  return pie ? (
-    <PiePanel title={full} rows={rows} note={note} f={f} onPick={onPick} testId={id} />
-  ) : (
-    <ColumnPanel title={full} icon={icon} color={color} dim={dim} rows={rows} note={note} f={f} onPick={onPick} testId={id} />
-  );
+  const id = `ap-dash-${metric}-${dim}`;
+  const actions = <ViewSwitch value={view} onChange={setView} />;
+  const ctl = { view, actions, side };
+  return <ColumnPanel title={full} icon={icon} color={color} dim={dim} rows={rows} note={note} f={f} onPick={onPick} testId={id} {...ctl} />;
 };
 
-const Section: React.FC<{ title: string; sub: string; children: React.ReactNode }> = ({ title, sub, children }) => (
-  <section className="space-y-2">
-    <div className="flex flex-wrap items-baseline gap-x-3 px-1">
-      <h3 className="text-[13px] font-bold text-[#1e3a5f]">{title}</h3>
-      <span className="text-[11.5px] text-slate-500">{sub}</span>
+export const PayableDashboard: React.FC<{ items: Payable[]; onPick: OnPick; tools?: React.ReactNode }> = ({ items, onPick, tools }) => (
+  <div className="space-y-3" data-testid="ap-dashboard">
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
+      <BarChart3 size={13} className="text-[#1f5fa8]" />
+      <span className="text-slate-500">Chọn Nhóm theo Khối / Dự án / Người đề nghị và lọc Khối / Dự án ngay trên từng biểu đồ. Số tiền quy đổi VNĐ. Kích đúp vào cột để xem các khoản ở tab Thông số chính.</span>
+      <span className="ml-auto flex items-center gap-2 text-slate-500">
+        {tools}
+        {items.length} khoản được xem
+      </span>
     </div>
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">{children}</div>
-  </section>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 [&>*:first-child]:lg:col-span-2">
+      <Chart all={items} metric="rem" side title="1. Công nợ phải trả" note="Σ Còn phải thanh toán của mọi khoản còn nợ" icon={Wallet} color={COLOR.rem} onPick={onPick} />
+      <Chart all={items} metric="dueToday" title="2. Đến hạn hôm nay" note="Σ Còn phải thanh toán, Hạn TT = hôm nay" icon={CalendarClock} color={COLOR.dueToday} onPick={onPick} />
+      <Chart all={items} metric="due7" title="3. Đến hạn trong 7 ngày" note="Σ Còn phải thanh toán, Hạn TT đến +7 ngày" icon={Hourglass} color={COLOR.due7} onPick={onPick} />
+      <Chart all={items} metric="planToday" title="4. Kế hoạch thanh toán hôm nay" note="Σ Còn phải chi của lần kế hoạch, ngày dự kiến = hôm nay" icon={CalendarCheck} color={COLOR.planToday} onPick={onPick} />
+      <Chart all={items} metric="plan7" title="5. Kế hoạch thanh toán 7 ngày tới" note="Σ Còn phải chi của lần kế hoạch, ngày dự kiến đến +7 ngày" icon={BarChart3} color={COLOR.plan7} onPick={onPick} />
+    </div>
+  </div>
 );
-
-export const PayableDashboard: React.FC<{ items: Payable[]; onPick: OnPick }> = ({ items, onPick }) => {
-  const D3: Dim[] = ['division', 'project', 'requester'];
-  const D2: Dim[] = ['division', 'project'];
-  const mk = (metric: Metric, dims: Dim[], title: string, note: string, icon: React.ElementType, color: string, pieDivision = false) =>
-    dims.map((d) => <Chart key={`${metric}-${d}`} all={items} metric={metric} dim={d} pie={pieDivision && d === 'division'} title={title} note={note} icon={icon} color={color} onPick={onPick} />);
-  return (
-    <div className="space-y-3" data-testid="ap-dashboard">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
-        <BarChart3 size={13} className="text-[#1f5fa8]" />
-        <span className="text-slate-500">Mỗi biểu đồ có bộ lọc Khối / Dự án riêng ngay trên biểu đồ. Số tiền quy đổi VNĐ. Kích đúp vào một cột / miếng để xem các khoản tương ứng ở tab Thông số chính.</span>
-        <span className="ml-auto text-slate-500">{items.length} khoản được xem</span>
-      </div>
-      <Section title="1. Công nợ phải trả" sub="Σ Còn phải thanh toán của mọi khoản còn nợ">
-        {mk('rem', D3, 'Công nợ phải trả', 'Σ Còn phải thanh toán', Wallet, COLOR.rem, true)}
-      </Section>
-      <Section title="2. Công nợ phải trả đến hạn hôm nay" sub="Khoản còn nợ có Hạn thanh toán = hôm nay">
-        {mk('dueToday', D2, 'Đến hạn hôm nay', 'Σ Còn phải thanh toán, Hạn TT = hôm nay', CalendarClock, COLOR.dueToday)}
-      </Section>
-      <Section title="3. Công nợ phải trả trong vòng 7 ngày" sub="Khoản còn nợ có Hạn thanh toán từ hôm nay đến hôm nay + 7 ngày">
-        {mk('due7', D2, 'Đến hạn trong 7 ngày', 'Σ Còn phải thanh toán, Hạn TT từ hôm nay đến +7 ngày', Hourglass, COLOR.due7)}
-      </Section>
-      <Section title="4. Công nợ phải trả đã lên kế hoạch thanh toán hôm nay" sub="Lần kế hoạch còn chờ chi có ngày dự kiến = hôm nay">
-        {mk('planToday', D3, 'Kế hoạch thanh toán hôm nay', 'Σ Còn phải chi của lần kế hoạch hôm nay', CalendarCheck, COLOR.planToday)}
-      </Section>
-      <Section title="5. Công nợ phải trả đã lên kế hoạch thanh toán trong 7 ngày tới" sub="Lần kế hoạch còn chờ chi có ngày dự kiến từ hôm nay đến hôm nay + 7 ngày">
-        {mk('plan7', D3, 'Kế hoạch thanh toán 7 ngày tới', 'Σ Còn phải chi của các lần kế hoạch trong 7 ngày', BarChart3, COLOR.plan7)}
-      </Section>
-    </div>
-  );
-};

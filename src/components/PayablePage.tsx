@@ -15,7 +15,7 @@ import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { CurrencyDef, currencyError, useReceivables } from '../business/ReceivableContext';
 import {
   AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByName, empByUser, empUserOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, paidFxOf, paidVndOf,
-  payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
+  payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, addTestPayables, hasTestPayables, removeTestPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
 } from '../business/payableStore';
 import { personLabel } from './process/processStore';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
@@ -859,6 +859,8 @@ const ColumnMenu: React.FC<{ hidden: ColKey[]; onChange: (h: ColKey[]) => void }
 // ==========================================================================
 const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onCopy: (id: string) => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, flash }) => {
   const { items: allItems } = usePayables();
+  const { projects } = useBusinessProjects(); // chỉ để sinh dữ liệu test (prototype)
+  const { currencies } = useReceivables();
   // Lọc Khối áp cho mọi thứ trên màn: KPI, số kèm lọc nhanh, lưới, dòng TỔNG, Xuất Excel
   const [block, setBlock] = useState('');
   // 2 tab: Thông số chính / Dashboard — nhớ tab đã chọn trên trình duyệt này
@@ -1057,6 +1059,18 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       {tab === 'dash' && (
         <PayableDashboard
           items={allItems}
+          tools={
+            // @an-giao-dien CHỈ-PROTOTYPE: thêm / bỏ dữ liệu test nhiều khoản để xem Dashboard khi dữ liệu lớn.
+            hasTestPayables(allItems) ? (
+              <button type="button" className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100" onClick={removeTestPayables} data-testid="ap-test-remove">
+                Bỏ dữ liệu test
+              </button>
+            ) : (
+              <button type="button" className="px-2 py-0.5 rounded-[4px] border border-slate-300 bg-white text-[#1f5fa8] hover:bg-sky-50" onClick={() => addTestPayables(projects, (c) => currencies.find((x) => x.code === c)?.refRate || 0)} data-testid="ap-test-add">
+                + Dữ liệu test (150 khoản)
+              </button>
+            )
+          }
           onPick={(label, ids, div) => {
             // Đưa các khoản của cột / miếng đã chọn sang tab Thông số chính, đặt Khối theo biểu đồ, bỏ các lọc khác
             setBlock(div || '');

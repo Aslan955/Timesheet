@@ -428,3 +428,71 @@ export const seedPayables = (projects: BizProject[], refRate: (c: string) => num
   mk(9, { content: 'Hoàn ứng chi phí đi lại triển khai tại Đà Nẵng', payee: 'Đặng Quốc Huy', amountFx: 18_600_000, dueDate: addDays(today, 6), invoiceNo: '' });
   set((s) => ({ ...s, seeded: true, items: [...items, ...s.items] }));
 };
+
+// @an-giao-dien CHỈ-PROTOTYPE: sinh nhiều khoản chi để xem Dashboard / lưới khi dữ liệu lớn (nút ở tab Dashboard).
+const TEST_PREFIX = 'AP-test-';
+const TEST_CONTENT = ['Thuê máy chủ đám mây', 'Bản quyền phần mềm', 'Thuê ngoài phát triển', 'Thiết bị mạng', 'Chi phí kiểm thử', 'Tư vấn triển khai', 'Công tác phí', 'In ấn tài liệu', 'Đào tạo khách hàng', 'Thuê văn phòng dự án', 'Phí bảo trì hệ thống', 'Mua linh kiện'];
+export const hasTestPayables = (items: Payable[]) => items.some((p) => p.id.startsWith(TEST_PREFIX));
+export const removeTestPayables = () => set((s) => ({ ...s, items: s.items.filter((p) => !p.id.startsWith(TEST_PREFIX)) }));
+export const addTestPayables = (projects: BizProject[], refRate: (c: string) => number, n = 150) => {
+  if (hasTestPayables(S.items)) return;
+  let seed = 20261221;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0), seed / 2 ** 32);
+  const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+  const between = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
+  const ps = projects.filter((p) => p.masterCode);
+  const today = todayIso();
+  const items: Payable[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = rnd();
+    const p = r < 0.82 && ps.length ? pick(ps) : undefined;
+    const division = p ? p.division : r < 0.9 ? pick(DIVISIONS) : ''; // ~10% chưa gán khối, ~8% không có mã dự án
+    const usd = rnd() < 0.12;
+    const amountFx = usd ? r2(between(2, 150) * 100) : Math.round((3e6 + rnd() ** 2.2 * 420e6) / 1e5) * 1e5;
+    const rate = usd ? refRate('USD') || 25_400 : 1;
+    const due = addDays(today, between(-45, 25));
+    const req = addDays(due, -between(15, 45));
+    const id = `${TEST_PREFIX}${i}`;
+    const rec: Payable = {
+      id,
+      reqCode: `DNTT-T${String(i + 1).padStart(3, '0')}`,
+      source: 'seed',
+      requestDate: req,
+      docDate: addDays(req, 3),
+      dueDate: due,
+      requester: pick(EMPLOYEES),
+      payee: pick(PAYEES),
+      payeeType: 'external',
+      bankAccount: `8888${String(30_000_000 + i * 131).padStart(8, '0')}`,
+      bankName: pick(BANKS),
+      division,
+      projectCode: p?.masterCode || '',
+      projectName: p?.name || '',
+      content: `${pick(TEST_CONTENT)} (dữ liệu test)`,
+      invoiceNo: `T${10_000 + i}`,
+      currency: usd ? 'USD' : 'VND',
+      amountFx,
+      rate,
+      company: pick(COMPANIES),
+      note: '',
+      payments: [],
+      plans: [],
+      history: [{ at: `${req}T09:00:00.000Z`, by: 'Kế toán công nợ', action: 'Tạo công nợ', detail: 'Dữ liệu test (prototype)' }],
+    };
+    const fxRound = (v: number) => (usd ? r2(v) : Math.round(v / 1e5) * 1e5);
+    const k = rnd();
+    if (k < 0.1) rec.payments.push({ id: `${id}-pay`, date: addDays(today, -between(1, 20)), amountFx, method: 'Chuyển khoản', by: 'CFO', at: `${today}T10:00:00.000Z` }); // đã trả đủ
+    else if (k < 0.35) rec.payments.push({ id: `${id}-pay`, date: addDays(today, -between(1, 20)), amountFx: fxRound(amountFx * (0.3 + rnd() * 0.4)), method: 'Chuyển khoản', by: 'CFO', at: `${today}T10:00:00.000Z` });
+    const rest = r2(amountFx - rec.payments.reduce((a, x) => a + x.amountFx, 0));
+    if (rest > 0 && rnd() < 0.5) {
+      const parts = rnd() < 0.4 ? 2 : 1;
+      const first = parts === 2 ? fxRound(rest / 2) : rest;
+      [first, r2(rest - first)].slice(0, parts).forEach((amt, j) =>
+        rec.plans.push({ id: `${id}-pl${j}`, date: addDays(today, between(0, 4) + j * between(3, 8) - (rnd() < 0.15 ? 2 : 0)), amountFx: amt, method: 'Chuyển khoản', by: 'CFO', at: `${today}T08:00:00.000Z` }),
+      );
+      rec.plans.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    items.push(rec);
+  }
+  set((s) => ({ ...s, items: [...s.items, ...items] }));
+};

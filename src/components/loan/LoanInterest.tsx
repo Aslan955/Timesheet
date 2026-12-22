@@ -576,7 +576,7 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Lãi kỳ', f: 'Σ từng đoạn (Dư nợ × Lãi suất × Số ngày ÷ 365), mỗi lần trả gốc / đổi lãi suất cắt 1 đoạn, làm tròn đến đồng; kỳ chưa kết thúc = dự kiến theo dư nợ hiện tại' },
               { col: 'Đã trả', f: 'số tiền ghi khi bấm Trả lãi (màu vàng = lệch Lãi kỳ)' },
               { col: 'Trạng thái', f: 'Đã trả · Đến hạn trả (qua Ngày trả lãi, chưa ghi trả) · Kỳ hiện tại · Dự kiến' },
-              { col: 'Đi đâu', f: 'Lãi kỳ của kỳ đang chạy ⇒ cột Lãi kỳ này ở tab Khế ước vay và tab Lịch đến hạn; lãi không ảnh hưởng hạn mức' },
+              { col: 'Đi đâu', f: 'Lãi kỳ của kỳ đang chạy ⇒ cột Lãi kỳ này ở tab Khế ước vay; lãi không ảnh hưởng hạn mức' },
             ]}
             note="Thao tác: bấm 1 dòng xem các đoạn tính lãi."
           />

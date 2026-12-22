@@ -1,6 +1,6 @@
 # Phần đã ẩn / không có trên giao diện — đọc trước khi viết tài liệu
 
-Cập nhật 16/12/2026. Mục đích: AI / người viết tài liệu (SRS, HDSD, mô tả màn hình) **không mô tả nhầm** các màn, khối, trường, logic
+Cập nhật 22/12/2026. Mục đích: AI / người viết tài liệu (SRS, HDSD, mô tả màn hình) **không mô tả nhầm** các màn, khối, trường, logic
 đang có trong code nhưng **người dùng không thấy trên giao diện**, hoặc chỉ là công cụ thử của prototype.
 
 ## 0. Quy ước đánh dấu trong code
@@ -49,10 +49,12 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | Tuyển dụng › hồ sơ ứng viên | "Import dữ liệu cá nhân từ file (Excel/CSV)" — tạm ẩn | `src/components/CandidatePage.tsx` |
 | MarCom (Sinh nhật / Email tự động) | Kênh đăng bài Microsoft Teams (bật đăng, giờ đăng, khoá ảnh) — `TEAMS_POST_ENABLED = false` | `src/marcom/marcomData.ts`, `src/components/marcom/MarcomEmailPage.tsx` |
 | Overtime | Tab "OT vào lương" và "Quy tắc tính" — CHỈ-PROTOTYPE (minh hoạ logic, không có trên màn thật) | `src/components/OvertimePage.tsx` |
+| Khế ước vay | Tab "Lịch đến hạn" (dạng Theo ngày, Theo tháng, Biểu đồ) — ẩn 22/12/2026, thay bằng tab "Biểu đồ"; `SHOW_SCHEDULE_TAB = false` | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` (`ScheduleTab`), `src/components/loan/LoanScheduleCharts.tsx` |
 | Khế ước vay | Nút "Nạp lại dữ liệu mẫu" — CHỈ-PROTOTYPE | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
 | Khế ước vay | Chú thích công thức cột: dòng ngay dưới tiêu đề cột, biểu tượng ⓘ cạnh tiêu đề, dòng công thức cuối bảng và nút "Ẩn / Hiện chú thích cột" — CHỈ-PROTOTYPE, chỉ để chốt công thức với người dùng (22/12/2026). Nội dung công thức dùng làm nguồn khi viết SRS phần logic, nhưng không mô tả các chú thích này như chức năng trên màn | `src/components/loan/FormulaNote.tsx`, `src/components/loan/LoanGrid.tsx`, `src/components/loan/LoanPage.tsx` |
 | Công nợ phải thu › Phân quyền | Khung "Email thông báo đã gửi trong phiên" (hộp thư giả lập email Đã điều chỉnh lịch TT / Phát sinh khoản thu) — CHỈ-PROTOTYPE; hệ thống thật chỉ gửi email, không có danh sách trên màn (16/12/2026, CR-20261216-002) | `src/components/ReceivablePermissionPage.tsx`, `src/business/ReceivableContext.tsx` (`outbox`) |
 | Tuyển dụng › Dashboard team TA | Khối "Phân quyền — Dashboard team TA" (ma trận quyền View / Export / EditRp) — CHỈ-PROTOTYPE; hệ thống thật cấp quyền ở Quản trị › Vai trò (16/12/2026) | `src/components/recruitment/RcTaDashboardPage.tsx` |
+| Công nợ phải trả › Dashboard | Nút "+ Dữ liệu test (150 khoản)" / "Bỏ dữ liệu test" ở thanh đầu tab — CHỈ-PROTOTYPE: sinh 150 khoản chi giả (mã `AP-test-*`, nội dung "(dữ liệu test)") để xem Dashboard và lưới khi dữ liệu lớn (21/12/2026) | `src/components/PayablePage.tsx`, `src/business/payableStore.ts` (`addTestPayables`) |
 
 ## 4. Logic còn trong code nhưng không có trên giao diện / không còn dùng
 
@@ -62,6 +64,7 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 - `ResourcesTab` — kỳ phân bổ không có ô nhập, luôn lấy thời gian dự án.
 - Dashboard team TA `TaFilter.statuses` — trạng thái yêu cầu cố định "Đang tuyển", không có ô lọc (D-1, D-2); chỉ hiện ở dòng meta. `src/recruitment/rc/taDash.ts`
 - Dashboard team TA `JobShare.share` — hệ số chia SL theo số TA PIC, luôn = 1 vì mỗi job 1 TA PIC (D-5). `src/recruitment/rc/taDash.ts`
+- Mục tiêu kinh doanh `GdkTab` — các nhánh cho CFO / BOD (`!canEdit`, `companyEdit`: khối "Tất cả" ở chế độ lập, ô Kỳ kế hoạch chỉ xem) không còn tới được: từ 21/12/2026 CFO / BOD dùng tab *Tổng hợp mục tiêu* (`ReviewerTab`, CR-20261221-001). `src/components/BizTargetPage.tsx`
 
 ## 5. Trường dữ liệu không hiện trên giao diện
 
@@ -71,8 +74,6 @@ Quét tự động 14/12/2026 (trường khai báo trong kiểu dữ liệu như
   - chỉ dùng trong logic (projectClose.ts): BizCloseRequest.snapshot, CloseSnapshot.pakdVersion
 - `src/business/finCostStore.ts`
   - chỉ dùng trong logic (finCostStore.ts): FinSources.mgmtOf
-- `src/business/mgmtHours.ts`
-  - chỉ dùng trong logic (mgmtHours.ts): HourLog.loggedAt
 - `src/business/overview.ts`
   - chỉ dùng trong logic (overview.ts): Receivable.oldestDue
 - `src/business/projectClose.ts`

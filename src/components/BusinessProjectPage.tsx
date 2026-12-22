@@ -140,7 +140,6 @@ import type { CloseExtraCost, CloseExtraKey } from '../business/BusinessProjectC
 type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
 import { BizMonthlyImportModal, fmtMonth } from './BizMonthlyImportModal';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
-import { useMgmtMm } from '../business/mgmtHours';
 import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
 import { useFinCost } from '../business/finCostStore';
 import { AttachmentList, ContractModal, JvSummary, JvTag } from './ContractModal';
@@ -1361,22 +1360,22 @@ const FinanceSection: React.FC<{
     setShowImport(true);
   }, [importRequest]);
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
-  // Thực tế: CP quản lý = CP quản lý phân bổ từ tập đoàn (ver chốt mới nhất, đến tháng chốt số) — thay sổ Chi phí quản lý, khớp Báo cáo hiệu quả dự án
-  const { st: mg, src: mmSrc, projects: all } = useMgmtMm();
+  // Thực tế: CP quản lý = CP quản lý phân bổ từ tập đoàn (số MM import × định mức tháng, đến tháng chốt số) — thay sổ Chi phí quản lý, khớp Báo cáo hiệu quả dự án
+  const { projects: all } = useBusinessProjects();
   const fin = useFinCost();
   const groupCut = useMemo(() => latestActualMonth(all), [all]);
   const actualG = useMemo(() => {
     const byMonth = new Map<string, BizMonthRow>(p.actual.map((r) => [r.month, { ...r, costMgmt: 0 }]));
-    groupMgmtMonths(fin, mg)
+    groupMgmtMonths(fin)
       .filter((m) => m <= groupCut)
       .forEach((m) => {
-        const v = groupMgmtCostOf(fin, mg, mmSrc, p, m) ?? 0;
+        const v = groupMgmtCostOf(fin, p, m) ?? 0;
         if (!v) return;
         const r: BizMonthRow = byMonth.get(m) || { month: m, revenue: 0, cashIn: 0, costSx: 0, costKd: 0, workload: 0 };
         byMonth.set(m, { ...r, costMgmt: v });
       });
     return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
-  }, [p, fin, mg, mmSrc, groupCut]);
+  }, [p, fin, groupCut]);
   const pg = useMemo(() => ({ ...p, actual: actualG }), [p, actualG]);
   const data = kind === 'actual' ? actualG : p.plan;
   const info = kind === 'plan' ? p.planImport : p.actualImport;
