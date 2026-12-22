@@ -1,0 +1,7 @@
+[Prototype Timesheet] Quản trị dự án & Tài chính › Khế ước vay › Hạn mức tín dụng — ghi đúng nguồn dữ liệu các cột
+
+THAY ĐỔI
+- Khế ước vay › Hạn mức tín dụng: chú thích cột Chi nhánh, Hợp đồng tín dụng, Từ ngày, Đến ngày, Hạn mức được cấp (Vay, BLTT, LC và BL khác) đổi từ "nhập tay" thành "Lấy từ: popup Thêm hạn mức", bấm ô chỉ để sửa khi cần; cột 7, 8 ghi thêm số đổ sang cột 11, 12.
+- Khế ước vay › Hạn mức tín dụng: dòng công thức cuối bảng ghi lại nguồn của các cột trên cho khớp.
+
+File chính: src/components/loan/FormulaNote.tsx, src/components/loan/LoanPage.tsx

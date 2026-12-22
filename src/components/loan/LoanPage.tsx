@@ -306,7 +306,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             testid="ln-line-formula"
             items={[
               { col: 'Ngân hàng, Đơn vị', f: 'chọn trong popup Thêm hạn mức', src: 'tab Danh mục' },
-              { col: 'Chi nhánh, Hợp đồng tín dụng, Từ ngày, Đến ngày, Hạn mức được cấp', f: 'nhập tay (sửa trực tiếp trên bảng)' },
+              { col: 'Chi nhánh, Hợp đồng tín dụng, Từ ngày, Đến ngày, Hạn mức được cấp', f: 'theo hợp đồng tín dụng đã khai báo; sửa tại ô khi cần', src: 'popup Thêm hạn mức' },
               { col: 'Tình trạng hợp đồng', f: 'so Từ ngày / Đến ngày với hôm nay (Sắp hết hạn: còn ≤ 30 ngày)' },
               { col: 'Đã sử dụng › Vay, BLTT, LC', f: 'Σ Dư nợ khế ước + Σ Giá trị LC chưa tất toán', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
               { col: 'Đã sử dụng › BL khác', f: 'Σ Giá trị bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán', src: 'tab Bảo lãnh / LC' },
