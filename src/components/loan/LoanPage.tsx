@@ -4,7 +4,7 @@
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem, Eye, EyeOff, BarChart3 } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import {
@@ -30,6 +30,7 @@ import {
 } from '../../business/loanStore';
 import { ACTOR, Filter, LineModal, liveFormat, parseNum } from './LoanForms';
 import { FormulaNote, setColNotes, useColNotes } from './FormulaNote';
+import { LoanDueCharts } from './LoanDueCharts';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
 import { InterestTab, LOAN_TAB_EVENT } from './LoanInterest';
 
@@ -429,7 +430,7 @@ const CatalogTab: React.FC<{ flash: Flash }> = ({ flash }) => {
 // ==========================================================================
 // Trang
 // ==========================================================================
-type TabKey = 'line' | 'loan' | 'int' | 'bl' | 'asset' | 'schedule' | 'catalog';
+type TabKey = 'line' | 'loan' | 'int' | 'bl' | 'asset' | 'schedule' | 'chart' | 'catalog';
 export const LoanPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('line');
   // Mở tab từ nơi khác (vd nút "Xem lãi" trong chi tiết khế ước)
@@ -487,6 +488,7 @@ export const LoanPage: React.FC = () => {
           { key: 'bl' as TabKey, label: 'Bảo lãnh / LC', icon: ShieldCheck },
           { key: 'int' as TabKey, label: 'Lãi vay', icon: Percent },
           { key: 'schedule' as TabKey, label: 'Lịch đến hạn', icon: CalendarClock },
+          { key: 'chart' as TabKey, label: 'Biểu đồ', icon: BarChart3 },
           { key: 'catalog' as TabKey, label: 'Danh mục', icon: Pencil },
         ]}
         value={tab}
@@ -498,6 +500,7 @@ export const LoanPage: React.FC = () => {
       {tab === 'bl' && <GuaranteeTab flash={flash} />}
       {tab === 'asset' && <AssetTab flash={flash} />}
       {tab === 'schedule' && <ScheduleTab />}
+      {tab === 'chart' && <LoanDueCharts />}
       {tab === 'catalog' && <CatalogTab flash={flash} />}
     </ErpPage>
   );
