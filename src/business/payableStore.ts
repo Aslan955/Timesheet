@@ -101,7 +101,7 @@ export interface ApPlan {
 export interface ApLog {
   at: string;
   by: string;
-  action: 'Tạo công nợ' | 'Import Excel' | 'Sửa thông tin' | 'Thanh toán' | 'Sửa đợt thanh toán' | 'Xoá đợt thanh toán' | 'Ghi chú' | 'Lập kế hoạch chi' | 'Sửa kế hoạch chi' | 'Xoá kế hoạch chi';
+  action: 'Tạo công nợ' | 'Import Excel' | 'Sửa thông tin' | 'Thanh toán' | 'Sửa đợt thanh toán' | 'Xoá đợt thanh toán' | 'Ghi chú' | 'Lập kế hoạch chi' | 'Sửa kế hoạch chi' | 'Xoá kế hoạch chi' | 'Chuyển sang dài hạn' | 'Chuyển về phải trả';
   detail: string;
   reason?: string;
 }
@@ -132,6 +132,8 @@ export interface Payable {
   rate: number; // T
   company: string; // X
   note: string; // AC
+  /** Công nợ phải trả dài hạn: nằm ở tab riêng, số liệu Dashboard và báo cáo vẫn tính chung. */
+  longTerm?: boolean;
   payments: ApPayment[];
   /** Kế hoạch chi (CFO) — sắp theo ngày dự kiến: lần 1, 2, 3… */
   plans: ApPlan[];
@@ -329,6 +331,21 @@ export const apActions = {
         if (p.id !== id || !pl || planPaidOf(p, planId) > 0) return p;
         return { ...p, plans: p.plans.filter((z) => z.id !== planId), history: [...p.history, log(by, 'Xoá kế hoạch chi', `Lần ${planNoOf(p, planId)}: ${planText(p, pl)}`, reason || undefined)] };
       }),
+    }));
+  },
+  /** Chuyển khoản chi giữa tab Công nợ phải trả ⇄ Công nợ phải trả dài hạn (chỉ đổi chỗ, không đổi số liệu). */
+  setLongTerm(by: string, id: string, long: boolean) {
+    set((s) => ({
+      ...s,
+      items: s.items.map((p) =>
+        p.id === id && !!p.longTerm !== long
+          ? {
+              ...p,
+              longTerm: long || undefined,
+              history: [...p.history, log(by, long ? 'Chuyển sang dài hạn' : 'Chuyển về phải trả', `${long ? 'Công nợ phải trả → Công nợ phải trả dài hạn' : 'Công nợ phải trả dài hạn → Công nợ phải trả'} · còn phải trả ${fmt(remVndOf(p))} VNĐ`)],
+            }
+          : p,
+      ),
     }));
   },
   setNote(by: string, id: string, note: string) {

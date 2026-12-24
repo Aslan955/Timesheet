@@ -99,7 +99,7 @@ export const RpChart: React.FC<{
                 <line x1={cx - w / 2 - 7} x2={cx + w / 2 + 7} y1={y(d.target)} y2={y(d.target)} stroke={C.ink} strokeWidth="2" strokeDasharray="4 3" />
               )}
               <text x={cx} y={Math.min(y(d.value), d.target ? y(d.target) : 1e9) - 7} fontSize="11" textAnchor="middle" fill={C.ink} fontWeight="600">
-                {fmt(d.value)}{d.pct != null && <tspan fill={d.pct >= 1 ? '#006c10' : C.ink2} fontWeight="700">{` · ${Math.round(d.pct * 100)}%`}</tspan>}
+                {fmt(d.value)}{d.pct != null && <tspan fill={d.pct >= 1 ? '#006c10' : d.pct >= 0.85 ? '#92400e' : '#be123c'} fontWeight="700">{` · ${Math.round(d.pct * 100)}%`}</tspan>}
               </text>
               <text x={cx} y={H - 8} fontSize="11" textAnchor="middle" fill={C.ink2}>{d.label}</text>
             </g>

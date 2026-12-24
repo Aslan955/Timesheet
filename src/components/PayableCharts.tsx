@@ -4,7 +4,7 @@
  *  1. Công nợ phải trả · 2. Đến hạn hôm nay · 3. Đến hạn trong vòng 7 ngày (hôm nay → +7)
  *  4. Đã lên kế hoạch thanh toán hôm nay · 5. Đã lên kế hoạch thanh toán trong 7 ngày tới
  * Số tiền = VNĐ. Công nợ = Σ còn phải thanh toán; kế hoạch = Σ còn phải chi của lần kế hoạch còn chờ chi (tỷ giá dòng).
- * Vẽ bằng HTML/CSS/SVG; mỗi biểu đồ có chế độ xem dạng bảng; kích đúp vào 1 cột ⇒ mở tab Thông số chính lọc đúng các khoản đó.
+ * Vẽ bằng HTML/CSS/SVG; mỗi biểu đồ có chế độ xem dạng bảng; kích đúp vào 1 cột ⇒ mở tab danh sách (Công nợ phải trả / dài hạn) lọc đúng các khoản đó.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, CalendarCheck, CalendarClock, Filter, Hourglass, Wallet } from 'lucide-react';
@@ -321,7 +321,7 @@ export const PayableDashboard: React.FC<{ items: Payable[]; onPick: OnPick; tool
   <div className="space-y-3" data-testid="ap-dashboard">
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
       <BarChart3 size={13} className="text-[#1f5fa8]" />
-      <span className="text-slate-500">Chọn Nhóm theo Khối / Dự án / Người đề nghị và lọc Khối / Dự án ngay trên từng biểu đồ. Số tiền quy đổi VNĐ. Kích đúp vào cột để xem các khoản ở tab Thông số chính.</span>
+      <span className="text-slate-500">Chọn Nhóm theo Khối / Dự án / Người đề nghị và lọc Khối / Dự án ngay trên từng biểu đồ. Số tiền quy đổi VNĐ. Gồm cả công nợ phải trả dài hạn. Kích đúp vào cột để xem các khoản ở tab danh sách.</span>
       <span className="ml-auto flex items-center gap-2 text-slate-500">
         {tools}
         {items.length} khoản được xem

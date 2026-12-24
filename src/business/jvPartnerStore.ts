@@ -1,7 +1,7 @@
 /**
- * Danh mục Đơn vị liên doanh (anh Nam chốt 15/12/2026).
+ * Danh mục Đơn vị liên danh (anh Nam chốt 15/12/2026).
  *
- *  - Dùng cho hợp đồng liên doanh: ô "Đơn vị liên doanh" ở popup Cập nhật ký hợp đồng
+ *  - Dùng cho hợp đồng liên danh: ô "Đơn vị liên danh" ở popup Cập nhật ký hợp đồng
  *    (màn Quản lý hợp đồng và khung Hợp đồng của Dự án kinh doanh).
  *  - Chỉ 1 trường: Tên đơn vị (bắt buộc, không trùng — so sánh bỏ dấu cách thừa, không phân biệt hoa thường).
  *  - Tạo mới ngay tại popup hợp đồng (chọn "+ Thêm đơn vị mới" trong ô chọn).
@@ -16,7 +16,7 @@ export interface JvPartner {
   createdBy: string;
 }
 
-/** Một dòng liên doanh của hợp đồng: đơn vị + % giá trị hợp đồng của đơn vị đó. */
+/** Một dòng liên danh của hợp đồng: đơn vị + % giá trị hợp đồng của đơn vị đó. */
 export interface JvShare {
   id: string;
   partnerId: string;
@@ -61,7 +61,7 @@ export const jvName = (id: string) => S.find((p) => p.id === id)?.name || '';
 
 /** Kiểm tra tên trước khi thêm: trả về lỗi hoặc ''. */
 export const jvNameError = (name: string) => {
-  if (!name.trim()) return 'Nhập tên đơn vị liên doanh';
+  if (!name.trim()) return 'Nhập tên đơn vị liên danh';
   if (S.some((p) => norm(p.name) === norm(name))) return 'Đơn vị này đã có trong danh mục';
   return '';
 };
@@ -75,5 +75,5 @@ export const addJvPartner = (name: string, by: string): string => {
   return p.id;
 };
 
-/** Tổng % các đơn vị liên doanh; phần công ty mình = 100 − tổng. */
+/** Tổng % các đơn vị liên danh; phần công ty mình = 100 − tổng. */
 export const jvTotalPct = (rows: JvShare[] = []) => Math.round(rows.reduce((s, r) => s + (r.pct || 0), 0) * 100) / 100;

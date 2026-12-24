@@ -1,15 +1,16 @@
 /**
  * ExtContractModal — Thêm mới / sửa hợp đồng NGOÀI DỰ ÁN (màn Quản lý hợp đồng, 15/12/2026).
  *  Thông tin chung: Loại (Bán ra / Mua vào), Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Khối, Ghi chú, File.
- *  Theo dõi: mốc nghiệm thu / thanh toán (tự nhập), liên doanh, phụ lục điều chỉnh (dùng chung bộ nhập với hợp đồng dự án).
+ *  Theo dõi: mốc nghiệm thu / thanh toán (tự nhập), liên danh, phụ lục điều chỉnh (dùng chung bộ nhập với hợp đồng dự án).
  */
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertCircle, ClipboardCheck, FilePlus2, Plus, Save, Trash2, X } from 'lucide-react';
-import { DIVISIONS } from '../business/BusinessProjectContext';
+import { DIVISIONS, useBusinessProjects } from '../business/BusinessProjectContext';
+import { contractOf, effectiveOf } from '../business/contractStore';
 import type { PakdMilestone } from '../business/pakd';
 import { EXT_KINDS, ExtContract, ExtDraft, extNumberTaken } from '../business/externalContractStore';
-import { AddendaEditor, AttachmentList, JvEditor, addendaErrors, jvErrors } from './ContractModal';
+import { AddendaEditor, AttachmentList, EffectiveNote, JvEditor, addendaErrors, jvErrors } from './ContractModal';
 import { Btn, FormRow, erp } from './erp/Erp';
 
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
@@ -74,9 +75,14 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
   const partnerLabel = d.kind === 'Bán ra' ? 'Khách hàng' : 'Nhà cung cấp';
   const msSum = Math.round(d.milestones.reduce((s, m) => s + (m.percent || 0), 0) * 100) / 100;
 
+  const { projects } = useBusinessProjects();
+  const same = (x?: string) => !!x && x.trim().toLowerCase() === d.number.trim().toLowerCase();
+  const curValue = effectiveOf(d.value, d.to, d.addenda).value;
+
   const errors: Record<string, string> = {};
   if (!d.number.trim()) errors.number = 'Nhập số hợp đồng';
   else if (extNumberTaken(d.number, contract?.id)) errors.number = 'Số hợp đồng đã có ở hợp đồng ngoài dự án khác';
+  else if (projects.some((p) => same(contractOf(p)?.number))) errors.number = 'Số hợp đồng đã có ở hợp đồng của dự án';
   if (!d.title.trim()) errors.title = 'Nhập tên / nội dung hợp đồng';
   if (!d.partner.trim()) errors.partner = `Nhập ${partnerLabel.toLowerCase()}`;
   if (!d.signDate) errors.signDate = 'Chọn ngày ký';
@@ -88,7 +94,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
     if (!(m.percent > 0) || m.percent > 100) errors[`msp-${m.id}`] = `Mốc dòng ${i + 1}: % giá trị HĐ từ 0 đến 100`;
   });
   if (msSum > 100) errors.msSum = `Tổng % các mốc là ${msSum}% — không vượt quá 100%`;
-  Object.assign(errors, addendaErrors(d.addenda), jvErrors(d.jointVenture, d.jvShares));
+  Object.assign(errors, addendaErrors(d.addenda, d.from, d.value), jvErrors(d.jointVenture, d.jvShares));
   const err = (k: string) => (touched ? errors[k] : undefined);
   const errCount = Object.keys(errors).length;
   const bad = (k: string) => (touched && errors[k] ? '!border-rose-400 bg-rose-50/40' : '');
@@ -163,7 +169,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
               <FormRow label="Ngày ký" required error={err('signDate')}>
                 <input type="date" value={d.signDate} onChange={(e) => set('signDate', e.target.value)} className={`${erp.inputFull} ${bad('signDate')}`} data-testid="ext-sign" />
               </FormRow>
-              <FormRow label="Giá trị hợp đồng" required error={err('value')}>
+              <FormRow label="Giá trị hợp đồng gốc" required error={err('value')}>
                 <div className="relative">
                   <input
                     inputMode="numeric"
@@ -200,7 +206,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
               </FormRow>
               <div className="lg:col-span-2 border-t border-slate-200 pt-2.5">
                 <JvEditor
-                  value={d.value}
+                  value={curValue}
                   on={d.jointVenture}
                   rows={d.jvShares}
                   onToggle={(on) => setD((prev) => ({ ...prev, jointVenture: on, jvShares: on && !prev.jvShares.length ? [{ id: uid(), partnerId: '', pct: 0 }] : prev.jvShares }))}
@@ -248,7 +254,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
                       <td className={`${erp.td} p-1 w-28`}>
                         <input inputMode="decimal" defaultValue={m.percent || ''} onChange={(e) => setMs(m.id, { percent: num(e.target.value) })} className={`${erp.inputFull} text-right tabular-nums ${bad(`msp-${m.id}`)}`} data-testid={`ext-ms-pct-${i + 1}`} />
                       </td>
-                      <td className={`${erp.td} ${erp.num} w-36 pt-2.5`}>{money((d.value * (m.percent || 0)) / 100)}</td>
+                      <td className={`${erp.td} ${erp.num} w-36 pt-2.5`}>{money((curValue * (m.percent || 0)) / 100)}</td>
                       <td className={`${erp.td} p-1 w-24`}>
                         <input inputMode="decimal" defaultValue={m.payRate ?? 100} onChange={(e) => setMs(m.id, { payRate: Math.min(100, num(e.target.value)) })} className={`${erp.inputFull} text-right tabular-nums`} />
                       </td>
@@ -279,7 +285,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
                       <td className={`${erp.td} ${erp.num} ${msSum > 100 ? 'text-rose-700' : ''}`} data-testid="ext-ms-sum">
                         {msSum}%
                       </td>
-                      <td className={`${erp.td} ${erp.num}`}>{money((d.value * msSum) / 100)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{money((curValue * msSum) / 100)}</td>
                       <td colSpan={3} className={`${erp.td} border-r-0`} />
                     </tr>
                   </tfoot>
@@ -288,6 +294,7 @@ export const ExtContractModal: React.FC<{ contract?: ExtContract; onClose: () =>
             </div>
           </Section>
 
+          <EffectiveNote value={d.value} to={d.to} addenda={d.addenda} />
           <AddendaEditor addenda={d.addenda} onChange={(rows) => set('addenda', rows)} touched={touched} errors={errors} />
         </div>
 

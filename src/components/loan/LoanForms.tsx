@@ -230,7 +230,7 @@ const AllowBox: React.FC<{ bankId: string; entityId: string; kind: GuaranteeKind
   );
 };
 /** Kiểm tra hạn mức khi tạo / sửa khoản: có hạn mức, chưa hết hạn, không vượt số được dùng. */
-const limitErrors = (bankId: string, entityId: string, kind: GuaranteeKind | 'V', amount: number, date: string, except: { exceptLoan?: string; exceptGuarantee?: string }) => {
+const limitErrors = (bankId: string, entityId: string, kind: GuaranteeKind | 'V', amount: number, date: string, except: { exceptLoan?: string; exceptGuarantee?: string }, keep = 0) => {
   const e: Record<string, string> = {};
   if (!bankId || !entityId || !amount) return e;
   const st = getLoans();
@@ -241,14 +241,15 @@ const limitErrors = (bankId: string, entityId: string, kind: GuaranteeKind | 'V'
   }
   const line = lineFor(st.lines, bankId, entityId, date || todayIso())!;
   if (line.to && (date || todayIso()) > line.to) e.limit = `Hạn mức đã hết hạn ngày ${dmy(line.to)} — cần cấp lại hạn mức trước khi tạo mới`;
-  else if (amount > a.allowed + 0.001) e.limit = `Vượt số được dùng ${money(a.allowed)} VNĐ (còn theo hạn mức ${money(a.byLimit)}${a.byColl === null ? '' : `, còn theo TSBĐ ${money(a.byColl)}`})`;
+  // keep = số đang chiếm của khoản đang sửa: sửa thông tin khác mà không tăng số tiền thì không chặn
+  else if (amount > Math.max(a.allowed, keep) + 0.001) e.limit = `Vượt số được dùng ${money(a.allowed)} VNĐ (còn theo hạn mức ${money(a.byLimit)}${a.byColl === null ? '' : `, còn theo TSBĐ ${money(a.byColl)}`})`;
   return e;
 };
 
 // ==========================================================================
 // Popup hạn mức
 // ==========================================================================
-const emptyLine = (): LineDraft => ({ bankId: '', entityId: '', branch: '', number: '', from: '', to: '', limitLoan: 0, limitBl: 0, ratioLoan: 0, ratioBltu: 0, ratioBldt: 0, ratioBlthhd: 0, ratioBlbh: 0, ratioBlOther: 0, note: '', files: [] });
+const emptyLine = (): LineDraft => ({ bankId: '', entityId: '', branch: '', number: '', from: '', to: '', limitLoan: 0, limitBl: 0, ratioLoan: 0, ratioBltt: 0, ratioLc: 0, ratioBltu: 0, ratioBldt: 0, ratioBlthhd: 0, ratioBlbh: 0, ratioBlOther: 0, note: '', files: [] });
 export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSaved: (msg: string) => void }> = ({ line, onClose, onSaved }) => {
   const [d, setD] = useState<LineDraft>(() => (line ? { ...line, files: [...line.files] } : emptyLine()));
   const [touched, setTouched] = useState(false);
@@ -258,11 +259,11 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
   if (!d.entityId) e.entity = 'Chọn pháp nhân';
   if (d.from && d.to && d.to <= d.from) e.to = 'Hiệu lực đến phải sau hiệu lực từ';
   if (!d.limitLoan && !d.limitBl) e.limit = 'Nhập ít nhất 1 hạn mức';
-  ['ratioLoan', 'ratioBltu', 'ratioBldt', 'ratioBlthhd', 'ratioBlbh', 'ratioBlOther'].forEach((k) => {
+  ['ratioLoan', 'ratioBltt', 'ratioLc', 'ratioBltu', 'ratioBldt', 'ratioBlthhd', 'ratioBlbh', 'ratioBlOther'].forEach((k) => {
     const v = d[k as keyof LineDraft] as number;
     if (v < 0 || v > 100) e[k] = 'Tỷ lệ TSBĐ từ 0 đến 100%';
   });
-  const pct = (k: 'ratioLoan' | 'ratioBltu' | 'ratioBldt' | 'ratioBlthhd' | 'ratioBlbh' | 'ratioBlOther', label: string) => (
+  const pct = (k: 'ratioLoan' | 'ratioBltt' | 'ratioLc' | 'ratioBltu' | 'ratioBldt' | 'ratioBlthhd' | 'ratioBlbh' | 'ratioBlOther', label: string) => (
     <Field label={label} error={touched ? e[k] : undefined}>
       <div className="relative">
         <input inputMode="decimal" defaultValue={d[k] || ''} onChange={(ev) => set(k, parseNum(ev.target.value))} placeholder="0 = không yêu cầu TSBĐ" className={`${INP} pr-7 text-right`} data-testid={`ln-${k}`} />
@@ -317,7 +318,9 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
         <Field label="Hạn mức Vay, BLTT, LC" error={touched ? e.limit : undefined}>
           <NumInput value={d.limitLoan} onChange={(v) => set('limitLoan', v)} testid="ln-line-l1" />
         </Field>
-        {pct('ratioLoan', 'Tỷ lệ TSBĐ Vay, BLTT, LC (%)')}
+        {pct('ratioLoan', 'Tỷ lệ TSBĐ Vay (%)')}
+        {pct('ratioBltt', 'Tỷ lệ TSBĐ bảo lãnh thanh toán (%)')}
+        {pct('ratioLc', 'Tỷ lệ TSBĐ LC (%)')}
       </div>
       <SectionBar>Hạn mức bảo lãnh khác · Dùng chung</SectionBar>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -331,7 +334,7 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
         {pct('ratioBlOther', 'Tỷ lệ TSBĐ bảo lãnh khác (%)')}
       </div>
       <p className="text-[11px] text-slate-500">
-        Bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện hợp đồng, bảo hành và bảo lãnh khác có tỷ lệ TSBĐ riêng và cùng sử dụng hạn mức bảo lãnh khác; LC dùng hạn mức và tỷ lệ của Vay, BLTT, LC. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Hai nhóm dùng chung trần = hạn mức lớn hơn: nhóm có hạn mức nhỏ hơn còn = trần chung − đã dùng cả 2 nhóm (không vượt hạn mức riêng); nhóm có hạn mức lớn hơn được thêm phần chênh 2 hạn mức.
+        Mỗi loại có tỷ lệ TSBĐ riêng. Vay, bảo lãnh thanh toán (BLTT) và LC dùng hạn mức thứ nhất; các bảo lãnh còn lại dùng hạn mức bảo lãnh khác. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Còn được dùng của mỗi nhóm = hạn mức của nhóm − đã sử dụng của cả 2 nhóm.
       </p>
       <Field label="Ghi chú">
         <input value={d.note} onChange={(ev) => set('note', ev.target.value)} className={INP} />
@@ -365,7 +368,7 @@ export const LoanModal: React.FC<{ loan?: Loan; onClose: () => void; onSaved: (m
   if (!d.disburseDate) e.disb = 'Chọn ngày giải ngân';
   if (!d.dueDate) e.due = 'Chọn ngày đến hạn';
   else if (d.disburseDate && d.dueDate <= d.disburseDate) e.due = 'Ngày đến hạn phải sau ngày giải ngân';
-  Object.assign(e, limitErrors(d.bankId, d.entityId, 'V', d.amount - (loan ? paid : 0), d.disburseDate, { exceptLoan: loan?.id }));
+  Object.assign(e, limitErrors(d.bankId, d.entityId, 'V', d.amount - (loan ? paid : 0), d.disburseDate, { exceptLoan: loan?.id }, loan && loan.bankId === d.bankId && loan.entityId === d.entityId ? outstanding(loan) : 0));
   const over6 = d.disburseDate && d.dueDate && d.dueDate > addMonths(d.disburseDate, 6);
   const save = () => {
     setTouched(true);
@@ -518,7 +521,7 @@ const NO_CODE = '__none__';
 const emptyGuarantee = (): GuaranteeDraft => ({ bankId: '', entityId: '', kind: 'BLDT', otherName: '', projectCode: '', projectName: '', purpose: '', number: '', from: todayIso(), to: '', amount: 0, ratio: 0, note: '', files: [] });
 /**
  * Thêm / sửa bảo lãnh (anh Nam chốt 16/12/2026):
- * - 6 loại: dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, phát hành LC, bảo lãnh khác (gõ tên khi phát sinh).
+ * - 7 loại: dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, thanh toán (BLTT), phát hành LC, bảo lãnh khác (gõ tên khi phát sinh).
  * - Dự án: chọn theo mã dự án đang có, hoặc "Không có mã dự án" (vd làm quân xanh) rồi gõ tên.
  * - Tỷ lệ TSBĐ: không nhập, lấy cố định từ hạn mức tín dụng theo loại tại ngày phát hành, lưu vào bảo lãnh.
  */
@@ -548,7 +551,7 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
   if (!d.from) e.from = 'Chọn ngày phát hành';
   if (!d.to) e.to = 'Chọn ngày hết hạn bảo lãnh';
   else if (d.from && d.to < d.from) e.to = 'Ngày hết hạn phải sau ngày phát hành';
-  Object.assign(e, limitErrors(d.bankId, d.entityId, d.kind, d.amount, d.from, guarantee ? { exceptGuarantee: guarantee.id } : {}));
+  Object.assign(e, limitErrors(d.bankId, d.entityId, d.kind, d.amount, d.from, guarantee ? { exceptGuarantee: guarantee.id } : {}, keepRatio ? guarantee!.amount : 0));
   const pickProject = (v: string) => {
     if (v === NO_CODE) {
       setNoCode(true);
@@ -599,7 +602,7 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
         </Field>
         {d.kind === 'KHAC' ? (
           <Field label="Tên bảo lãnh" required error={touched ? e.otherName : undefined}>
-            <input value={d.otherName} onChange={(ev) => set('otherName', ev.target.value)} placeholder="VD: Bảo lãnh đối ứng, bảo lãnh thanh toán…" className={`${INP} ${badCls(touched && !!e.otherName)}`} data-testid="ln-bl-other" />
+            <input value={d.otherName} onChange={(ev) => set('otherName', ev.target.value)} placeholder="VD: Bảo lãnh đối ứng…" className={`${INP} ${badCls(touched && !!e.otherName)}`} data-testid="ln-bl-other" />
           </Field>
         ) : (
           <Field label="Số thư bảo lãnh / LC">

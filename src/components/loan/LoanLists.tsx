@@ -586,10 +586,10 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             items={[
               { col: 'Loại bảo lãnh, Số thư, Ngân hàng, Đơn vị, Ngày phát hành, Ngày hết hạn, Giá trị', f: 'nhập trong popup Thêm bảo lãnh' },
               { col: 'Dự án', f: 'chọn mã dự án (hoặc "Không có mã dự án", vd làm quân xanh)', src: 'Danh sách dự án' },
-              { col: 'Giá trị', f: 'không vượt Được dùng tối đa của nhóm (LC: Vay, BLTT, LC · loại khác: BL khác)', src: 'tab Hạn mức tín dụng' },
+              { col: 'Giá trị', f: 'không vượt Được dùng tối đa của nhóm (BLTT, LC: Vay, BLTT, LC · loại khác: BL khác)', src: 'tab Hạn mức tín dụng' },
               { col: 'Tỷ lệ TSBĐ (lưu cùng bảo lãnh)', f: 'Tỷ lệ của loại đó trên hợp đồng hạn mức lúc phát hành — cố định, đổi hạn mức sau không ảnh hưởng', src: 'tab Hạn mức tín dụng' },
               { col: 'Ngày hết hạn (dòng dưới)', f: 'còn n ngày · Quá hạn n ngày (chưa tất toán) · Tất toán dd/mm' },
-              { col: 'Đi đâu', f: 'Giá trị chưa tất toán cộng vào Đã sử dụng (LC ⇒ Vay, BLTT, LC; loại khác ⇒ BL khác) và Giá trị × Tỷ lệ TSBĐ cộng vào TSBĐ cần có', src: 'tab Hạn mức tín dụng' },
+              { col: 'Đi đâu', f: 'Giá trị chưa tất toán cộng vào Đã sử dụng (BLTT, LC ⇒ Vay, BLTT, LC; loại khác ⇒ BL khác) và Giá trị × Tỷ lệ TSBĐ cộng vào TSBĐ cần có', src: 'tab Hạn mức tín dụng' },
             ]}
             note="Thao tác: bảo lãnh chiếm hạn mức đến khi tất toán (quá ngày hết hạn vẫn tính) — tick chọn từng bảo lãnh rồi bấm Tất toán."
           />
@@ -765,7 +765,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const pairs = useMemo(() => {
     const keys = new Map<string, { bankId: string; entityId: string }>();
     st.assets.filter((a) => !a.deletedAt && a.status === 'Đang thế chấp').forEach((a) => a.allocations.forEach((x) => keys.set(`${a.bankId}|${x.entityId}`, { bankId: a.bankId, entityId: x.entityId })));
-    st.lines.filter((c) => isCurrentLine(st.lines, c) && (c.ratioLoan || c.ratioBltu || c.ratioBldt || c.ratioBlthhd || c.ratioBlbh || c.ratioBlOther)).forEach((c) => keys.set(`${c.bankId}|${c.entityId}`, { bankId: c.bankId, entityId: c.entityId }));
+    st.lines.filter((c) => isCurrentLine(st.lines, c) && (c.ratioLoan || c.ratioBltt || c.ratioLc || c.ratioBltu || c.ratioBldt || c.ratioBlthhd || c.ratioBlbh || c.ratioBlOther)).forEach((c) => keys.set(`${c.bankId}|${c.entityId}`, { bankId: c.bankId, entityId: c.entityId }));
     return [...keys.values()].map((k) => {
       const line = lineFor(st.lines, k.bankId, k.entityId);
       return { ...k, line, u: usageOf(st, k.bankId, k.entityId) };

@@ -4,7 +4,7 @@
  * Tách hẳn khỏi Công nợ phải trả. Nghiệp vụ & công thức: src/business/loanStore.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem, Eye, EyeOff, BarChart3 } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, FileSignature, Landmark, ListTree, Pencil, Percent, Plus, RotateCcw, ShieldCheck, Wallet, Gem, Eye, EyeOff, BarChart3, Trash2, Upload } from 'lucide-react';
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, Panel, Tag, erp } from '../erp/Erp';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import {
@@ -28,9 +28,11 @@ import {
   useLoans,
   usageOf,
 } from '../../business/loanStore';
-import { ACTOR, Filter, LineModal, liveFormat, parseNum } from './LoanForms';
+import { LOAN_CASES, isCaseEntity } from '../../business/loanCases';
+import { ACTOR, Filter, LineModal, Modal, liveFormat, parseNum } from './LoanForms';
 import { FormulaNote, setColNotes, useColNotes } from './FormulaNote';
 import { LoanDueCharts } from './LoanDueCharts';
+import { LoanImportModal } from './LoanImportModal';
 import { AssetTab, GuaranteeTab, LoanTab, ScheduleTab } from './LoanLists';
 import { InterestTab, LOAN_TAB_EVENT } from './LoanInterest';
 
@@ -117,6 +119,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [fEnt, setFEnt] = useState('');
   const [fState, setFState] = useState('');
   const [edit, setEdit] = useState<CreditLine | null | 'new'>(null);
+  const hasCases = st.entities.some((e) => isCaseEntity(e.id));
   /** Lưu 1 ô sửa trực tiếp: kiểm tra như popup Sửa hạn mức (ngày đến sau ngày từ, có ít nhất 1 hạn mức). */
   const LABELS: Record<string, string> = { branch: 'Chi nhánh', number: 'Số hợp đồng', from: 'Từ ngày', to: 'Đến ngày', limitLoan: 'Hạn mức Vay, BLTT, LC', limitBl: 'Hạn mức BL khác' };
   const saveField = (c: CreditLine, k: 'branch' | 'number' | 'from' | 'to' | 'limitLoan' | 'limitBl', v: string | number) => {
@@ -150,7 +153,8 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         const eff2 = expired ? 0 : c2 === null ? lim.r2 : Math.min(lim.r2, c2);
         return { c, cur, u, lim, c1, c2, eff1, eff2, state, expired };
       })
-      .sort((a, b) => Number(b.cur) - Number(a.cur) || order[a.state] - order[b.state] || bankCode(a.c.bankId).localeCompare(bankCode(b.c.bankId)));
+      // Số liệu người dùng nhập trước; trường hợp mẫu xếp sau, theo số thứ tự (hợp đồng cũ ngay dưới hợp đồng mới)
+      .sort((a, b) => Number(isCaseEntity(a.c.entityId)) - Number(isCaseEntity(b.c.entityId)) || (isCaseEntity(a.c.entityId) ? a.c.entityId.localeCompare(b.c.entityId) : 0) || Number(b.cur) - Number(a.cur) || order[a.state] - order[b.state] || bankCode(a.c.bankId).localeCompare(bankCode(b.c.bankId)));
   }, [st, fBank, fEnt, fState]);
   type LineRow = (typeof rows)[number];
   const num = (n: number | null) => (n === null ? <span className="text-slate-300">—</span> : money(n));
@@ -297,9 +301,24 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         icon={FileSignature}
         noPad
         actions={
-          <Btn variant="primary" icon={Plus} className="h-7" onClick={() => setEdit('new')} data-testid="ln-line-add">
-            Thêm hạn mức
-          </Btn>
+          <div className="flex items-center gap-2">
+            {/* @an-giao-dien CHỈ-PROTOTYPE: thêm / xoá bộ trường hợp mẫu (đơn vị MAUxx) để đối chiếu công thức — không đưa vào tài liệu nghiệp vụ. */}
+            <Btn
+              className="h-7"
+              onClick={() => {
+                if (hasCases) loanActions.removeCases();
+                else loanActions.addCases();
+                flash(hasCases ? 'Đã xoá trường hợp mẫu, giữ số liệu khác' : `Đã thêm ${LOAN_CASES.length} trường hợp mẫu`);
+              }}
+              title="Chỉ có ở prototype — các đơn vị MAU01, MAU02…, không đụng số liệu khác"
+              data-testid="ln-cases"
+            >
+              {hasCases ? 'Xoá trường hợp mẫu' : 'Thêm trường hợp mẫu'}
+            </Btn>
+            <Btn variant="primary" icon={Plus} className="h-7" onClick={() => setEdit('new')} data-testid="ln-line-add">
+              Thêm hạn mức
+            </Btn>
+          </div>
         }
         footer={
           <FormulaNote
@@ -308,10 +327,9 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Ngân hàng, Đơn vị', f: 'chọn trong popup Thêm hạn mức', src: 'tab Danh mục' },
               { col: 'Chi nhánh, Hợp đồng tín dụng, Từ ngày, Đến ngày, Hạn mức được cấp', f: 'theo hợp đồng tín dụng đã khai báo; sửa tại ô khi cần', src: 'popup Thêm hạn mức' },
               { col: 'Tình trạng hợp đồng', f: 'so Từ ngày / Đến ngày với hôm nay (Sắp hết hạn: còn ≤ 30 ngày)' },
-              { col: 'Đã sử dụng › Vay, BLTT, LC', f: 'Σ Dư nợ khế ước + Σ Giá trị LC chưa tất toán', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
+              { col: 'Đã sử dụng › Vay, BLTT, LC', f: 'Σ Dư nợ khế ước + Σ Giá trị BLTT, LC chưa tất toán', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
               { col: 'Đã sử dụng › BL khác', f: 'Σ Giá trị bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán', src: 'tab Bảo lãnh / LC' },
-              { col: 'Còn theo hạn mức (nhóm có hạn mức nhỏ hơn)', f: 'min(Hạn mức được cấp − Đã sử dụng của nhóm; Hạn mức lớn hơn − Đã sử dụng cả 2 nhóm)' },
-              { col: 'Còn theo hạn mức (nhóm có hạn mức lớn hơn)', f: 'min(Hạn mức được cấp − Đã sử dụng của nhóm; Còn của nhóm nhỏ + chênh lệch 2 hạn mức); hợp đồng hết hạn chưa cấp lại = 0' },
+              { col: 'Còn theo hạn mức', f: 'Hạn mức được cấp của nhóm − Đã sử dụng của cả 2 nhóm (âm ⇒ 0); hợp đồng hết hạn chưa cấp lại = 0' },
               { col: 'Còn được vay theo TSBĐ › Vay, BLTT, LC', f: '(TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay', src: 'tab Tài sản đảm bảo' },
               { col: 'Còn được vay theo TSBĐ › BL khác', f: '(TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất', src: 'tab Tài sản đảm bảo' },
               { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành; tỷ lệ = 0 ⇒ "—" (không yêu cầu TSBĐ)' },
@@ -443,6 +461,9 @@ export const LoanPage: React.FC = () => {
   }, []);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const notesOn = useColNotes();
+  const [importing, setImporting] = useState(false);
+  /** Hỏi lại trước khi thay / xoá dữ liệu đang nhập. */
+  const [ask, setAsk] = useState<'clear' | 'seed' | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
     setTimeout(() => setToast(null), 2600);
@@ -454,24 +475,53 @@ export const LoanPage: React.FC = () => {
           {toast.kind === 'error' ? <AlertCircle size={14} className="shrink-0" /> : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />} {toast.msg}
         </div>
       )}
+      {importing && <LoanImportModal onClose={() => setImporting(false)} flash={flash} />}
+      {ask && (
+        <Modal
+          title={ask === 'clear' ? 'Xoá dữ liệu' : 'Nạp lại dữ liệu mẫu'}
+          width="max-w-md"
+          testid="ln-data-modal"
+          onClose={() => setAsk(null)}
+          footer={
+            <>
+              <Btn onClick={() => setAsk(null)}>Huỷ</Btn>
+              <Btn
+                variant="danger"
+                onClick={() => {
+                  if (ask === 'clear') loanActions.clearData();
+                  else loanActions.reset();
+                  flash(ask === 'clear' ? 'Đã xoá dữ liệu, giữ lại Danh mục' : 'Đã nạp lại dữ liệu mẫu');
+                  setAsk(null);
+                }}
+                data-testid="ln-data-ok"
+              >
+                {ask === 'clear' ? 'Xoá dữ liệu' : 'Nạp dữ liệu mẫu'}
+              </Btn>
+            </>
+          }
+        >
+          <p className="text-[12.5px] text-slate-700">
+            {ask === 'clear' ? 'Xoá toàn bộ' : 'Dữ liệu mẫu sẽ thay thế toàn bộ'} hạn mức, tài sản đảm bảo, khế ước, bảo lãnh / LC đang có trên trình duyệt này. Danh mục ngân hàng, đơn vị được giữ lại. Không khôi phục được.
+          </p>
+        </Modal>
+      )}
       <ErpTitleBar
         crumbs={CRUMBS}
         title="Khế ước vay"
         actions={
           <div className="flex items-center gap-2">
+            <Btn icon={Upload} variant="primary" className="max-md:hidden" onClick={() => setImporting(true)} data-testid="ln-import">
+              Import số liệu ban đầu
+            </Btn>
             {/* @an-giao-dien CHỈ-PROTOTYPE: nút bật / tắt chú thích công thức dưới tiêu đề cột — để chốt với người dùng, không đưa vào tài liệu nghiệp vụ. */}
             <Btn icon={notesOn ? EyeOff : Eye} onClick={() => setColNotes(!notesOn)} title="Chú thích công thức ngay dưới tiêu đề cột — để chốt với người dùng" data-testid="ln-notes-toggle">
               {notesOn ? 'Ẩn chú thích cột' : 'Hiện chú thích cột'}
             </Btn>
-            {/* @an-giao-dien CHỈ-PROTOTYPE: nút "Nạp lại dữ liệu mẫu" chỉ để thử trên prototype — không đưa vào tài liệu nghiệp vụ. */}
-            <Btn
-              icon={RotateCcw}
-              onClick={() => {
-                loanActions.reset();
-                flash('Đã nạp lại dữ liệu mẫu');
-              }}
-              title="Chỉ có ở prototype"
-            >
+            {/* @an-giao-dien CHỈ-PROTOTYPE: nút "Xoá dữ liệu" và "Nạp lại dữ liệu mẫu" chỉ để thử trên prototype — không đưa vào tài liệu nghiệp vụ. */}
+            <Btn icon={Trash2} onClick={() => setAsk('clear')} title="Chỉ có ở prototype — giữ lại Danh mục" data-testid="ln-data-clear">
+              Xoá dữ liệu
+            </Btn>
+            <Btn icon={RotateCcw} onClick={() => setAsk('seed')} title="Chỉ có ở prototype" data-testid="ln-data-seed">
               Nạp lại dữ liệu mẫu
             </Btn>
           </div>

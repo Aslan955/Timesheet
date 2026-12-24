@@ -13,6 +13,8 @@ import { PeriodType, iso, progressOf, resolvePeriod, weekOfMonth } from './rcRep
 export const TA_ORDER = ['HienNPM', 'MenTT', 'LyTH1', 'XuanDTT', 'HangLT', 'HungNV4', 'SenNT', 'NhuPTK'];
 /** Danh sách TA hiển thị: user có vai trò TA, sắp theo tên (D-24). TA_ORDER chỉ dùng để sinh dữ liệu giả lập. */
 export const TA_LIST = [...TA_ORDER].sort((a, b) => a.localeCompare(b));
+/** Dòng gộp: UV chưa có TA Owner, hoặc TA Owner / TA PIC không còn vai trò TA (D-33). */
+export const OTHER_TA = 'Khác';
 /** TA không tính KPI — dữ liệu khởi tạo; TAM đánh dấu lại trên từng TA ở popup Nhập điểm RP (D-12). */
 const NON_KPI_TA = ['SenNT', 'NhuPTK'];
 /** TA có tính KPI không: theo ô "Tính KPI" TAM đánh dấu (D-12). % đạt hiện "-" nếu không tính. */
@@ -62,9 +64,8 @@ export interface TaJob {
   staffing: boolean;
   status: RequestStatus;
   taPics: string[];
+  /** Ngày nhận yêu cầu — mốc đầu của Time to Fill / Time to Start (D-36). */
   dateReceived: string;
-  /** Ngày yêu cầu được duyệt (chuyển sang Đang tuyển) — mốc đầu của Time to Fill / Time to Start (D-23). '' nếu chưa duyệt. */
-  approvedDate: string;
   deadline: string;
   // @an-giao-dien TRƯỜNG: Dashboard team TA — ngày kết thúc yêu cầu (giả lập), không hiện ở đâu, không dùng trong công thức.
   endDate: string;
@@ -76,9 +77,9 @@ export interface TaCand {
   code: string;
   fullName: string;
   jobId: string;
-  /** TA phụ trách UV (1 trong các TA PIC của job). */
+  /** TA Owner — người gán UV vào request, cột TA Owner ở danh sách ứng viên (D-42). */
   ta: string;
-  /** TA nhập UV lên IMIS (CV Input mới ghi nhận cho người này). */
+  /** TA nhập UV lên IMIS — trường "TA Input" ở Quản lý ứng viên; CV Input mới tính cho người này (D-35). */
   taInput: string;
   source: string;
   stage: Stage;
@@ -171,12 +172,13 @@ export const generateTaData = (today = todayIso()): { jobs: TaJob[]; cands: TaCa
       // Ngày nhận rải 10/2025 → 12/2026
       const recv = addDays('2025-10-01', Math.floor(r() * 435));
       const deadline = r() < 0.06 ? '' : addDays(recv, 45 + Math.floor(r() * 90));
-      if (r() < 0.2) pick(r, TA_ORDER); // giữ chuỗi số ngẫu nhiên như cũ; mỗi job chỉ 1 TA PIC (D-5)
-      const taPics = [ta];
+      // ~20% job có 2 TA PIC; số theo job tính cho người thứ nhất (D-32)
+      const pic2 = r() < 0.2 ? pick(r, TA_ORDER) : '';
+      const taPics = pic2 && pic2 !== ta ? [ta, pic2] : [ta];
       const short = BLOCKS.find((b) => b.name === block)?.shortName || 'NA';
       const job: TaJob = {
         id: `tj${jn}`, code: `R-${recv.slice(0, 4)}-${short}-${String(300 + jn)}`, block, position: POSITION_OF[skill] || 'Software Developer', skill, level, staffing,
-        status: 'Đang tuyển', taPics, dateReceived: recv, approvedDate: '', deadline, endDate: '', headcount: 1,
+        status: 'Đang tuyển', taPics, dateReceived: recv, deadline, endDate: '', headcount: 1,
       };
       // UV của job
       const nCv = Math.max(6, Math.round((18 + r() * 34) * (ta === 'SenNT' || ta === 'NhuPTK' ? 0.8 : 1)));
@@ -193,6 +195,7 @@ export const generateTaData = (today = todayIso()): { jobs: TaJob[]; cands: TaCa
           taInput: r() < 0.9 ? pick(r, taPics) : pick(r, TA_ORDER), source: pickW(r, SOURCES.map((s) => s.name), SOURCE_W),
           stage: 'New', inputDate: input, applyDate: '', taScreenDate: '', hmScreenDate: '', interviewDate: '', offerDate: '', acceptDate: '', onboardDate: '', probation: '', probationDate: '',
         };
+        if (cn % 89 === 0) c.ta = ''; // chưa có TA Owner ⇒ dòng Khác (D-33)
         // Mốc ngày — dừng sớm nếu mốc rơi sau hôm nay
         const steps: [keyof TaCand, number, number][] = [
           ['applyDate', 0, 3], ['taScreenDate', 1, 6], ['hmScreenDate', 2, 8], ['interviewDate', 3, 10], ['offerDate', 2, 9], ['acceptDate', 1, 5],
@@ -247,8 +250,6 @@ export const generateTaData = (today = todayIso()): { jobs: TaJob[]; cands: TaCa
         job.status = 'Đang tuyển';
         job.headcount = hired + 1 + Math.floor(r() * 3);
       }
-      // Ngày duyệt yêu cầu: 0–3 ngày sau ngày nhận (giả lập, không dùng PRNG để giữ dữ liệu khác)
-      if (job.status !== 'Chờ phê duyệt') job.approvedDate = addDays(recv, jn % 4);
       jobs.push(job);
       cands.push(...jc);
     }
@@ -323,20 +324,18 @@ export const periodOf = (f: TaFilter, today = todayIso()) => {
 // ==========================================================================
 export const FUNNEL = ['CV Input mới', 'CV Apply', 'Pass TA Screen', 'Pass HM Screen', 'Pass Interview', 'Offer', 'Accepted', 'Onboard'] as const;
 export type FunnelStep = (typeof FUNNEL)[number];
-/** Trạng thái UV được đếm ở từng vòng (bảng 7 — đúng danh sách của file mẫu). */
+/** Trạng thái UV được đếm ở từng vòng — đúng danh sách file mẫu người dùng gửi 23/12/2026 (D-31), CV Apply bỏ Applied (D-46): không gồm UV đang đi tiếp. */
 export const FUNNEL_STAGES: Record<Exclude<FunnelStep, 'CV Input mới'>, Stage[]> = {
-  'CV Apply': ['Applied', 'TA Screen_Consider', 'TA Screen_Passed', 'TA Screen_Rejected', 'HM Screen_Passed', 'HM Screen_Rejected', 'Intv 1_Schedule', 'Intv 1_Passed', 'Intv 1_Failed',
-    'Intv 2_Schedule', 'Intv 2_Passed', 'Intv 2_Failed', 'Intv Pass _ No Offer', 'Offering', 'Offer Accepted', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded', 'Pending'],
-  'Pass TA Screen': ['TA Screen_Passed', 'HM Screen_Passed', 'HM Screen_Rejected', 'Intv 1_Schedule', 'Intv 1_Passed', 'Intv 1_Failed', 'Intv 2_Schedule', 'Intv 2_Passed', 'Intv 2_Failed',
-    'Intv Pass _ No Offer', 'Offering', 'Offer Accepted', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
-  'Pass HM Screen': ['HM Screen_Passed', 'Intv 1_Schedule', 'Intv 1_Passed', 'Intv 1_Failed', 'Intv 2_Schedule', 'Intv 2_Passed', 'Intv 2_Failed', 'Intv Pass _ No Offer', 'Offering',
-    'Offer Accepted', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
-  'Pass Interview': ['Intv 1_Passed', 'Intv 2_Schedule', 'Intv 2_Passed', 'Intv Pass _ No Offer', 'Offering', 'Offer Accepted', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
-  Offer: ['Offering', 'Offer Accepted', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
-  /** Accepted gồm cả UV Hủy nhận việc (Cancelled onboard) — khác SL đã tuyển (không gồm Cancelled). */
-  Accepted: ['Offer Accepted', 'Cancelled Onboard', 'Onboarded'],
+  'CV Apply': ['TA Screen_Rejected', 'HM Screen_Rejected', 'Intv 1_Failed', 'Intv 2_Failed', 'Intv Pass _ No Offer', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded', 'Pending'],
+  'Pass TA Screen': ['HM Screen_Rejected', 'Intv 1_Failed', 'Intv 2_Failed', 'Intv Pass _ No Offer', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
+  'Pass HM Screen': ['Intv 1_Failed', 'Intv 2_Failed', 'Intv Pass _ No Offer', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
+  'Pass Interview': ['Intv Pass _ No Offer', 'Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
+  Offer: ['Offer Rejected', 'Cancelled Onboard', 'Onboarded'],
+  Accepted: ['Cancelled Onboard', 'Onboarded'],
   Onboard: ['Onboarded'],
 };
+/** Bảng 7 cột Tổng CV đã xử lý (D-43): cùng danh sách với CV Apply (D-46). */
+export const PROCESSED_STAGES: Stage[] = FUNNEL_STAGES['CV Apply'];
 export const STAGE_STEPS = [
   { key: 'apply', label: 'Apply → TA Screen', from: 'applyDate', to: 'taScreenDate' },
   { key: 'ta', label: 'TA Screen → HM Screen', from: 'taScreenDate', to: 'hmScreenDate' },
@@ -360,8 +359,6 @@ export const ratio = (n: number, d: number) => (d > 0 ? n / d : null);
 
 export interface JobShare {
   job: TaJob;
-  // @an-giao-dien LOGIC: Dashboard team TA — hệ số chia SL theo số TA PIC, luôn = 1 vì mỗi job 1 TA PIC (D-5); phép chia còn trong code, không hiện trên màn.
-  share: number;
   remaining: number;
   progress: string;
   senior: boolean;
@@ -398,6 +395,8 @@ export interface DashResult {
   probYear: TaCand[];
   // bảng 7–9: UV có InputDate trong kỳ
   inputList: TaCand[];
+  /** CV Input mới: UV nhập trong kỳ, ô lọc TA so với TA Input thay vì TA Owner (D-35). */
+  cvInputList: TaCand[];
   funnelOf: (list: TaCand[], step: FunnelStep) => TaCand[];
   stageAvg: (list: TaCand[], step: (typeof STAGE_STEPS)[number]) => Avg;
   timeToHire: (list: TaCand[]) => Avg;
@@ -422,55 +421,61 @@ export const computeDash = (data: { jobs: TaJob[]; cands: TaCand[] }, f: TaFilte
     (!req || j.code.toLowerCase().includes(req));
   // Trạng thái request chỉ áp cho phần tính theo job (bảng 2, thẻ HC còn thiếu / % Overdue) — không áp cho bảng UV 3–10
   const statusOk = (j: TaJob) => f.statuses.length === 0 || f.statuses.includes(j.status);
-  const jobs = data.jobs.filter((j) => jobOk(j) && statusOk(j) && (!f.ta || j.taPics.includes(f.ta)));
+  const jobs = data.jobs.filter((j) => jobOk(j) && statusOk(j) && (!f.ta || j.taPics[0] === f.ta));
   const okJob = new Set(data.jobs.filter(jobOk).map((j) => j.id));
-  const cands = data.cands.filter((c) => okJob.has(c.jobId) && (!f.ta || c.ta === f.ta) && (!f.source || c.source === f.source));
+  /** Chưa lọc TA — dùng cho bảng 10 (D-44). */
+  const candsTeam = data.cands.filter((c) => okJob.has(c.jobId) && (!f.source || c.source === f.source));
+  const cands = candsTeam.filter((c) => !f.ta || c.ta === f.ta);
 
   // HC Hired: TG tính 1 = Offer Accepted + Onboarded theo ngày gửi thông tin onboard; TG tính 2 = Onboarded theo ngày onboard
   const isHired = (c: TaCand) => (f.basis === 1 ? c.stage === 'Offer Accepted' || c.stage === 'Onboarded' : c.stage === 'Onboarded');
   const hiredDate = (c: TaCand) => (f.basis === 1 ? c.acceptDate : c.onboardDate);
-  const hiredAll = cands.filter((c) => isHired(c) && hiredDate(c));
+  const hiredTeam = candsTeam.filter((c) => isHired(c) && hiredDate(c));
+  const hiredAll = hiredTeam.filter((c) => !f.ta || c.ta === f.ta);
   const hiredList = hiredAll.filter((c) => inPeriod(hiredDate(c)));
   const hiredYear = hiredAll.filter((c) => hiredDate(c).startsWith(year));
   // Pass TV theo ngày có kết quả thử việc (D-21) — không phụ thuộc Thời gian tính
   const probAll = cands.filter((c) => c.probationDate);
 
-  // Bảng 2 — job Đang tuyển (D-1) tại thời điểm hiện tại; mỗi job 1 TA PIC (D-5)
+  // Bảng 2 — job Đang tuyển (D-1) tại thời điểm hiện tại; job có 2 TA PIC thì tính cho người thứ nhất (D-32)
   const hiredOfJob = (j: TaJob) => data.cands.filter((c) => c.jobId === j.id && (c.stage === 'Offer Accepted' || c.stage === 'Onboarded')).length;
   const open = jobs;
   const emptyWork = (): TaWork => ({ jobs: [], jobCount: 0, need: 0, remain: 0, remainSenior: 0, overdueJobs: 0, overdueRemain: 0, nearJobs: 0, nearRemain: 0 });
-  const work: Record<string, TaWork> = Object.fromEntries(TA_ORDER.map((t) => [t, emptyWork()]));
+  const work: Record<string, TaWork> = Object.fromEntries([...TA_ORDER, OTHER_TA].map((t) => [t, emptyWork()]));
   const workTotal = emptyWork();
   const addShare = (w: TaWork, s: JobShare) => {
     w.jobs.push(s);
     w.jobCount += 1;
-    w.need += s.job.headcount * s.share;
-    w.remain += s.remaining * s.share;
-    if (s.senior) w.remainSenior += s.remaining * s.share;
-    if (s.progress === 'Overdue') (w.overdueJobs += 1), (w.overdueRemain += s.remaining * s.share);
-    if (s.progress === 'Near Deadline') (w.nearJobs += 1), (w.nearRemain += s.remaining * s.share);
+    w.need += s.job.headcount;
+    w.remain += s.remaining;
+    if (s.senior) w.remainSenior += s.remaining;
+    if (s.progress === 'Overdue') (w.overdueJobs += 1), (w.overdueRemain += s.remaining);
+    if (s.progress === 'Near Deadline') (w.nearJobs += 1), (w.nearRemain += s.remaining);
   };
   open.forEach((j) => {
     const base = { job: j, remaining: Math.max(0, j.headcount - hiredOfJob(j)), progress: progressOf(j as never, today), senior: isSeniorPlus(j.level, j.skill) };
-    j.taPics.forEach((t) => work[t] && (!f.ta || t === f.ta) && addShare(work[t], { ...base, share: 1 / j.taPics.length }));
-    addShare(workTotal, { ...base, share: 1 });
+    addShare(work[TA_LIST.includes(j.taPics[0]) ? j.taPics[0] : OTHER_TA], base);
+    addShare(workTotal, base);
   });
 
   const inputList = cands.filter((c) => inPeriod(c.inputDate));
+  const cvInputList = data.cands.filter((c) => okJob.has(c.jobId) && (!f.ta || c.taInput === f.ta) && (!f.source || c.source === f.source) && inPeriod(c.inputDate));
   const funnelOf = (list: TaCand[], step: FunnelStep) => (step === 'CV Input mới' ? list : list.filter((c) => FUNNEL_STAGES[step].includes(c.stage)));
   const stageAvg = (list: TaCand[], st: (typeof STAGE_STEPS)[number]) =>
     avg(list.filter((c) => c[st.from] && c[st.to]).map((c) => ({ id: c.id, v: diffDays(c[st.from] as string, c[st.to] as string) })));
   const timeToHire = (list: TaCand[]) =>
-    avg(list.filter((c) => c.acceptDate && jobOf(c.jobId)?.approvedDate).map((c) => ({ id: c.id, v: diffDays(jobOf(c.jobId)!.approvedDate, c.acceptDate) })));
+    avg(list.filter((c) => c.acceptDate && jobOf(c.jobId)?.dateReceived).map((c) => ({ id: c.id, v: diffDays(jobOf(c.jobId)!.dateReceived, c.acceptDate) })));
 
   return {
     period, months, jobOf, cands, jobs, hiredDate, isHired, inPeriod,
     work, workTotal, hiredList, hiredYear,
     probList: probAll.filter((c) => inPeriod(c.probationDate)), probYear: probAll.filter((c) => c.probationDate.startsWith(year)),
-    inputList, funnelOf, stageAvg, timeToHire,
-    sourceYear: hiredYear, sourceList: hiredList,
+    inputList, cvInputList, funnelOf, stageAvg, timeToHire,
+    sourceYear: hiredTeam.filter((c) => hiredDate(c).startsWith(year)), sourceList: hiredTeam.filter((c) => inPeriod(hiredDate(c))),
   };
 };
 
-/** CV Input mới ghi nhận cho TA nhập; các vòng khác ghi nhận cho TA phụ trách UV. */
-export const byTa = (list: TaCand[], ta: string, step: FunnelStep | null = null) => list.filter((c) => (step === 'CV Input mới' ? c.taInput : c.ta) === ta);
+/** CV Input mới ghi nhận cho TA Input (D-35). */
+export const byTaInput = (list: TaCand[], ta: string) => list.filter((c) => (ta === OTHER_TA ? !TA_LIST.includes(c.taInput) : c.taInput === ta));
+/** Các số theo UV còn lại ghi nhận cho TA Owner (D-26); chỉ biểu đồ SL còn phải tuyển và bảng 2 theo TA PIC của job. */
+export const byTa = (list: TaCand[], ta: string) => list.filter((c) => (ta === OTHER_TA ? !TA_LIST.includes(c.ta) : c.ta === ta));

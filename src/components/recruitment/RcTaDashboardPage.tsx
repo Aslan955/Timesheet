@@ -15,8 +15,8 @@ import { TablePager, usePaging } from '../erp/Paging';
 import { BLOCKS, dmy, todayIso } from '../../recruitment/rc/rcData';
 import { PERIOD_TYPES, PeriodType, weeksInMonth } from '../../recruitment/rc/rcReport';
 import {
-  DashResult, FUNNEL, FUNNEL_STAGES, FunnelStep, JobShare, LEVELS, RpData, SKILLS, SOURCES, STAGE_STEPS, TA_HUNT_SOURCES, TA_LIST, TIME_BASIS_LABEL, TaCand, TaFilter, TaJob,
-  TimeBasis, byTa, computeDash, defaultTaFilter, generateTaData, isKpiTa, isSeniorPlus, isTaHunt, ratio, addDays,
+  DashResult, FUNNEL, FUNNEL_STAGES, FunnelStep, JobShare, LEVELS, RpData, SKILLS, SOURCES, PROCESSED_STAGES, STAGE_STEPS, TA_HUNT_SOURCES, TA_LIST, TIME_BASIS_LABEL, TaCand, TaFilter, TaJob,
+  TimeBasis, byTa, byTaInput, computeDash, defaultTaFilter, generateTaData, isKpiTa, isSeniorPlus, OTHER_TA, isTaHunt, ratio, addDays,
 } from '../../recruitment/rc/taDash';
 import { C, Funnel, HBarChart, MonthBars, RpChart } from './taDashCharts';
 
@@ -101,11 +101,20 @@ const FloatTip: React.FC<{ tip: HoverTip }> = ({ tip }) => {
 
 /** Panel kiểu báo cáo: tiêu đề + nhãn mốc thời gian + ⓘ; Logic / Thời gian tính ở footer khi bật. */
 /** Xuất bảng đang hiển thị (theo bộ lọc đang áp) ra Excel; bỏ các dòng ghi chú Logic / Thời gian tính / Giải thích. */
-const exportEl = (table: HTMLTableElement | null | undefined, sheet: string, name: string) => {
+const exportEl = (table: HTMLTableElement | null | undefined, sheet: string, name: string, meta: string[][]) => {
   if (!table) return;
   const clone = table.cloneNode(true) as HTMLTableElement;
   clone.querySelectorAll('tr[data-note]').forEach((r) => r.remove());
-  const ws = XLSX.utils.table_to_sheet(clone, { raw: true });
+  const ws = XLSX.utils.aoa_to_sheet(meta);
+  XLSX.utils.sheet_add_dom(ws, clone, { raw: true, origin: { r: meta.length + 1, c: 0 } });
+  // Ô chỉ có số / % ⇒ ghi kiểu số để cộng được trong Excel
+  Object.keys(ws).forEach((k) => {
+    const c = ws[k];
+    if (k[0] === '!' || c.t !== 's' || +k.replace(/\D/g, '') <= meta.length + 1) return;
+    const v = String(c.v).trim();
+    if (/^-?[\d,]+(\.\d+)?$/.test(v)) ws[k] = { t: 'n', v: +v.replace(/,/g, ''), z: v.includes('.') ? '#,##0.0' : '#,##0' };
+    else if (/^-?\d+(\.\d+)?%$/.test(v)) ws[k] = { t: 'n', v: +(parseFloat(v) / 100).toFixed(6), z: v.includes('.') ? '0.0%' : '0%' };
+  });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheet);
   XLSX.writeFile(wb, `Dashboard-team-TA_${name.replace(/[\\/:*?"<>|—·]/g, ' ').trim().replace(/\s+/g, '-')}_${todayIso()}.xlsx`);
@@ -116,9 +125,9 @@ const exportAoa = (head: string[], body: (string | number)[][], sheet: string, n
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), sheet);
   XLSX.writeFile(wb, `Dashboard-team-TA_${name.replace(/[\\/:*?"<>|—·]/g, ' ').trim().replace(/\s+/g, '-')}_${todayIso()}.xlsx`);
 };
-const exportTable = (id: string) => exportEl(document.getElementById(id)?.querySelector('table'), `Bang ${id.slice(1)}`, `Bang-${id.slice(1)}`);
-const ExportBtn: React.FC<{ id: string }> = ({ id }) => (
-  <button type="button" onClick={() => exportTable(id)} title="Xuất bảng này ra Excel (theo bộ lọc đang áp)"
+const exportTable = (id: string, meta: string[][]) => exportEl(document.getElementById(id)?.querySelector('table'), `Bang ${id.slice(1)}`, `Bang-${id.slice(1)}`, meta);
+const ExportBtn: React.FC<{ id: string; meta: string[][] }> = ({ id, meta }) => (
+  <button type="button" onClick={() => exportTable(id, meta)} title="Xuất bảng này ra Excel (theo bộ lọc đang áp)"
     className="inline-flex items-center gap-1 h-6 px-2 rounded-[3px] border border-emerald-300 bg-white text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 cursor-pointer normal-case">
     <FileSpreadsheet size={12} /> Xuất Excel
   </button>
@@ -137,17 +146,19 @@ const Box: React.FC<{
   actions?: React.ReactNode;
   /** Có quyền Recruitment.TaDashboard.Export ⇒ hiện nút Xuất Excel trên bảng có id (D-25). */
   canExport?: boolean;
+  /** Các dòng đầu file Excel: kỳ, thời gian tính, bộ lọc. */
+  exportMeta?: string[][];
   noPad?: boolean;
   className?: string;
   children: React.ReactNode;
-}> = ({ id, title, icon, time, basis, logic, timeText, explain, showNotes, actions, canExport, noPad, className = '', children }) => (
+}> = ({ id, title, icon, time, basis, logic, timeText, explain, showNotes, actions, canExport, exportMeta, noPad, className = '', children }) => (
   <div id={id} className={`scroll-mt-3 min-w-0 ${className}`}>
     <Panel
       title={title}
       icon={icon}
       noPad={noPad}
       className="h-full"
-      actions={<>{actions}{id && canExport && <ExportBtn id={id} />}<TimeTag kind={time} basis={basis} /><InfoTip logic={logic} time={timeText} explain={explain} /></>}
+      actions={<>{actions}{id && canExport && <ExportBtn id={id} meta={[[typeof title === 'string' ? title : ''], ...(exportMeta || [])]} />}<TimeTag kind={time} basis={basis} /><InfoTip logic={logic} time={timeText} explain={explain} /></>}
       footer={showNotes ? <Notes logic={logic} time={timeText} explain={explain} /> : undefined}
     >
       {children}
@@ -177,18 +188,18 @@ const DrillModal: React.FC<{ drill: Drill; jobOf: (id: string) => TaJob | undefi
   // Phân trang 10 / 20 / 50 / 100 (quy tắc chung prototype); STT liên tục qua các trang
   const pgC = usePaging<TaCand>(rows);
   const pgJ = usePaging<JobShare>(jobs);
-  const CAND_HEAD = ['#', 'Mã UV', 'Họ tên', 'TA phụ trách', 'TA nhập', 'Request', 'Khối', 'Level', 'Skill', 'Senior+', 'Nguồn', 'Vòng hiện tại', 'Ngày nhập', 'Gửi onboard (TG1)', 'Onboard (TG2)', 'Kết quả thử việc', 'Ngày có KQ TV'];
-  const JOB_HEAD = ['#', 'Mã request', 'Khối', 'Vị trí', 'Level', 'Skill', 'NB/ST', 'TA PIC', 'Trạng thái', 'Ngày nhận', 'Ngày duyệt', 'Deadline', 'Tiến độ', 'SL cần', 'SL còn lại'];
+  const CAND_HEAD = ['#', 'Mã UV', 'Họ tên', 'TA Owner', 'TA Input', 'Request', 'Khối', 'Level', 'Skill', 'Senior+', 'Nguồn', 'Vòng hiện tại', 'Ngày nhập', 'Gửi onboard (TG1)', 'Onboard (TG2)', 'Kết quả thử việc', 'Ngày có KQ TV'];
+  const JOB_HEAD = ['#', 'Mã request', 'Khối', 'Vị trí', 'Level', 'Skill', 'NB/ST', 'TA PIC', 'Trạng thái', 'Ngày nhận', 'Deadline', 'Tiến độ', 'SL cần', 'SL còn lại'];
   const doExport = () => {
     if (drill.cands)
       exportAoa(CAND_HEAD, rows.map((c, i) => {
         const j = jobOf(c.jobId);
-        return [i + 1, c.code, c.fullName, c.ta, c.taInput, j?.code || '', j?.block || '', j?.level || '', j?.skill || '', j && isSeniorPlus(j.level, j.skill) ? '✓' : '',
+        return [i + 1, c.code, c.fullName, c.ta || 'Chưa có', c.taInput, j?.code || '', j?.block || '', j?.level || '', j?.skill || '', j && isSeniorPlus(j.level, j.skill) ? '✓' : '',
           c.source + (isTaHunt(c.source) ? ' (TA tự tìm kiếm)' : ''), c.stage, dmy(c.inputDate), dmy(c.acceptDate), dmy(c.onboardDate), PROB_LABEL[c.probation], dmy(c.probationDate)];
       }), 'Ung vien', drill.title);
     else
       exportAoa(JOB_HEAD, jobs.map((s, i) => [i + 1, s.job.code, s.job.block, s.job.position, s.job.level, s.job.skill, s.job.staffing ? 'Staffing' : 'Nội bộ', s.job.taPics.join(', '), s.job.status,
-        dmy(s.job.dateReceived), dmy(s.job.approvedDate), s.job.deadline ? dmy(s.job.deadline) : 'Chưa có', s.progress, s.job.headcount, s.remaining]), 'Request', drill.title);
+        dmy(s.job.dateReceived), s.job.deadline ? dmy(s.job.deadline) : 'Chưa có', s.progress, s.job.headcount, s.remaining]), 'Request', drill.title);
   };
   const th = `${erp.th} sticky top-0 z-[1] text-left`;
   const td = `${erp.td} whitespace-nowrap`;
@@ -226,7 +237,7 @@ const DrillModal: React.FC<{ drill: Drill; jobOf: (id: string) => TaJob | undefi
                       <td className={`${td} text-right text-slate-400`}>{i + 1}</td>
                       <td className={`${td} ${erp.code}`}>{c.code}</td>
                       <td className={`${td} font-medium`}>{c.fullName}</td>
-                      <td className={td}>{c.ta}</td>
+                      <td className={td}>{c.ta || <span className="text-slate-400">Chưa có</span>}</td>
                       <td className={`${td} text-slate-500`}>{c.taInput}</td>
                       <td className={`${td} ${erp.code}`}>{j?.code}</td>
                       <td className={td}>{j?.block}</td>
@@ -251,7 +262,7 @@ const DrillModal: React.FC<{ drill: Drill; jobOf: (id: string) => TaJob | undefi
             <table className={erp.table}>
               <thead><tr>{JOB_HEAD.map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
               <tbody>
-                {jobs.length === 0 && <tr><td colSpan={15} className={`${erp.td} text-center text-slate-500 py-8`}>Không có request.</td></tr>}
+                {jobs.length === 0 && <tr><td colSpan={14} className={`${erp.td} text-center text-slate-500 py-8`}>Không có request.</td></tr>}
                 {pgJ.rows.map((s, k) => (
                   <tr key={s.job.id + k} className={erp.tr}>
                     <td className={`${td} text-right text-slate-400`}>{pgJ.start + k + 1}</td>
@@ -264,7 +275,6 @@ const DrillModal: React.FC<{ drill: Drill; jobOf: (id: string) => TaJob | undefi
                     <td className={td}>{s.job.taPics.join(', ')}</td>
                     <td className={td}>{s.job.status}</td>
                     <td className={td}>{dmy(s.job.dateReceived)}</td>
-                    <td className={td}>{dmy(s.job.approvedDate)}</td>
                     <td className={td}>{s.job.deadline ? dmy(s.job.deadline) : <span className="text-slate-400">Chưa có</span>}</td>
                     <td className={td}><Pill cls={PROG_CLS[s.progress] || 'bg-slate-50 text-slate-600 border-slate-200'}>{s.progress}</Pill></td>
                     <td className={`${td} ${erp.num}`}>{s.job.headcount}</td>
@@ -305,7 +315,7 @@ const NumCell: React.FC<{ v: React.ReactNode; tip: string; onClick?: () => void;
 const PctTag: React.FC<{ v: number | null; good: number; warn: number }> = ({ v, good, warn }) =>
   v == null ? <span className="text-slate-300">-</span> : <span className={`inline-block min-w-[54px] text-center px-1.5 py-px rounded-[3px] border font-semibold ${pctTone(v, good, warn)}`}>{pct1(v)}</span>;
 
-const TIME_BASIS = <>Thời gian tính 1: ngày TA gửi thông tin onboard sang HCNS.<br />Thời gian tính 2: ngày UV onboard thực tế.</>;
+const TIME_BASIS = <>Thời gian tính 1: ngày TA gửi thông tin onboard sang HCNS, lấy lần gửi gần nhất.<br />Thời gian tính 2: ngày UV onboard thực tế.</>;
 const TIME_HIRED = <>{TIME_BASIS}<br />Lấy UV có ngày này nằm trong kỳ đang xem.</>;
 const TIME_HIRED_YEAR = <>{TIME_BASIS}<br />Cột T1–T12 theo năm đang chọn; cột Tổng kỳ theo kỳ đang xem (có thể khác tổng 12 tháng).</>;
 const TIME_SNAPSHOT = 'Thời điểm hiện tại, không phụ thuộc kỳ đang xem.';
@@ -332,12 +342,13 @@ const NoteRows: React.FC<{ lead: number; cols: ColNote[]; tail?: number }> = ({ 
 // ==========================================================================
 // Ô chỉ số (cùng kiểu KpiBox của Báo cáo hiệu quả dự án, thêm dòng phụ + nhãn mốc thời gian)
 // ==========================================================================
-const TONE_BAR: Record<Tone, string> = { good: 'border-t-emerald-600', bad: 'border-t-rose-600', neutral: 'border-t-[#1f5fa8]' };
-const TONE_TEXT: Record<Tone, string> = { good: 'text-emerald-700 bg-emerald-50 border-emerald-200', bad: 'text-rose-700 bg-rose-50 border-rose-200', neutral: 'text-slate-600 bg-slate-50 border-slate-200' };
+type KpiTone = Tone | 'warn';
+const TONE_BAR: Record<KpiTone, string> = { warn: 'border-t-amber-500', good: 'border-t-emerald-600', bad: 'border-t-rose-600', neutral: 'border-t-[#1f5fa8]' };
+const TONE_TEXT: Record<KpiTone, string> = { warn: 'text-amber-800 bg-amber-50 border-amber-200', good: 'text-emerald-700 bg-emerald-50 border-emerald-200', bad: 'text-rose-700 bg-rose-50 border-rose-200', neutral: 'text-slate-600 bg-slate-50 border-slate-200' };
 const TaKpi: React.FC<{
   label: string;
   value: string;
-  tone?: Tone;
+  tone?: KpiTone;
   badge?: string;
   badgeTip?: string;
   tip: string;
@@ -388,29 +399,30 @@ const RpModal: React.FC<{ rp: RpData; year: number; onClose: () => void; onSave:
       else n.points[ta][m] = Math.max(0, +v);
       return n;
     });
+  /** Tổng điểm cả năm — chỉ xem, tự cộng theo số đang gõ. */
+  const sumOf = (ta: string) => months.reduce((a, m) => a + (draft.points[ta]?.[m] || 0), 0);
   const setKpi = (ta: string, on: boolean) => setDraft((d) => ({ ...d, kpi: { ...d.kpi, [ta]: on } }));
   const setTarget = (ta: string, v: string) =>
     setDraft((d) => ({ ...d, target: { ...d.target, [ta]: { ...d.target[ta], [String(year)]: v === '' || isNaN(+v) ? 0 : Math.max(0, +v) } } }));
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
       <div onClick={onClose} className="absolute inset-0 bg-black/40 backdrop-blur-xs" />
-      <div className="relative bg-white w-full max-w-[1200px] rounded-3xl overflow-hidden shadow-2xl z-10 flex flex-col max-h-[90vh]">
+      <div className="relative bg-white w-full max-w-[1360px] rounded-3xl overflow-hidden shadow-2xl z-10 flex flex-col max-h-[90vh]">
         <div className="p-4 border-b border-slate-100">
           <h3 className="text-sm font-black text-slate-800 flex items-center gap-2"><PencilLine size={16} className="text-[#1f5fa8]" /> Nhập điểm RP & chỉ tiêu RP — năm {year}</h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">TAM nhập tay. Bảng 1 và biểu đồ Điểm RP không đổi khi lọc Skill / Level / Khối / Nguồn… Bỏ chọn "Tính KPI" với TA không tính KPI: không nhập chỉ tiêu, % đạt hiện "-".</p>
+          <p className="text-[11px] text-slate-500 mt-0.5">TAM nhập chỉ tiêu năm và điểm từng tháng; Tổng điểm và % đạt năm tự tính. Bảng 1 và biểu đồ Điểm RP không đổi khi lọc Skill / Level / Khối / Nguồn… Bỏ chọn "Tính KPI" với TA không tính KPI: không nhập chỉ tiêu, % đạt hiện "-".</p>
         </div>
         <div className="flex-1 overflow-auto p-4">
           <TableWrap>
-            <thead><tr><th className={TH0}>TA PIC</th>{months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tính KPI</th><th className={TH}>Chỉ tiêu RP năm</th></tr></thead>
+            <thead><tr>
+              <th className={TH0}>TA</th><th className={TH}>Tính KPI</th><th className={TH} title="Mức điểm cần đạt cả năm, TAM nhập. Không phải tổng các tháng.">Chỉ tiêu RP năm</th>
+              {months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}
+              <th className={TH} title="Tự cộng T1 đến T12">Tổng điểm</th><th className={TH} title="Tổng điểm / Chỉ tiêu RP năm">% đạt năm</th>
+            </tr></thead>
             <tbody>
               {TA_LIST.map((ta) => (
                 <tr key={ta} className={erp.tr}>
                   <td className={TD0}>{ta}</td>
-                  {months.map((m) => (
-                    <td key={m} className={`${erp.td} !p-1`}>
-                      <input className={`${erp.input} !h-7 w-[58px] text-right`} value={draft.points[ta]?.[m] ?? ''} onChange={(e) => setPoint(ta, m, e.target.value)} />
-                    </td>
-                  ))}
                   <td className={`${erp.td} text-center`}>
                     <input type="checkbox" className="accent-[#1f5fa8] cursor-pointer" checked={isKpiTa(draft, ta)} onChange={(e) => setKpi(ta, e.target.checked)} />
                   </td>
@@ -419,6 +431,13 @@ const RpModal: React.FC<{ rp: RpData; year: number; onClose: () => void; onSave:
                       ? <input className={`${erp.input} !h-7 w-[90px] text-right`} value={draft.target[ta]?.[String(year)] || ''} onChange={(e) => setTarget(ta, e.target.value)} />
                       : <span className="px-2 text-slate-400 text-[11px]">Không tính KPI</span>}
                   </td>
+                  {months.map((m) => (
+                    <td key={m} className={`${erp.td} !p-1`}>
+                      <input className={`${erp.input} !h-7 w-[58px] text-right`} value={draft.points[ta]?.[m] ?? ''} onChange={(e) => setPoint(ta, m, e.target.value)} />
+                    </td>
+                  ))}
+                  <td className={`${TD} font-bold bg-slate-50`} data-testid={`rp-sum-${ta}`}>{int(sumOf(ta))}</td>
+                  <td className={`${TD} bg-slate-50`} data-testid={`rp-pct-${ta}`}><PctTag v={isKpiTa(draft, ta) ? ratio(sumOf(ta), draft.target[ta]?.[String(year)] || 0) : null} good={1} warn={0.85} /></td>
                 </tr>
               ))}
             </tbody>
@@ -484,6 +503,10 @@ export const RcTaDashboardPage: React.FC = () => {
   const d: DashResult = useMemo(() => computeDash(data, f, today), [data, f, today]);
   const b = f.basis;
   const tas = f.ta ? [f.ta] : TA_LIST;
+  /** Dòng theo TA Owner / TA PIC: thêm dòng Khác khi có UV / job không thuộc TA nào ở danh sách (D-33). */
+  const tasUv = !f.ta && (byTa(d.cands, OTHER_TA).length || byTaInput(d.cvInputList, OTHER_TA).length) ? [...tas, OTHER_TA] : tas;
+  const tasJob = !f.ta && d.work[OTHER_TA].jobCount ? [...tas, OTHER_TA] : tas;
+  const tasAll = tasUv.length > tasJob.length ? tasUv : tasJob;
   const hd = d.hiredDate;
   const inMonth = (list: TaCand[], m: string) => list.filter((c) => hd(c).startsWith(m));
   const senior = (c: TaCand) => {
@@ -515,38 +538,44 @@ export const RcTaDashboardPage: React.FC = () => {
   const rpPct = (ta: string) => (isKpi(ta) && !rpOdd ? ratio(rpTotal(ta), rpTarget(ta)) : null);
   const kpiTas = tas.filter(isKpi);
   const teamRpPct = ratio(kpiTas.reduce((a, t) => a + rpTotal(t), 0), kpiTas.reduce((a, t) => a + rpTarget(t), 0));
+  /** Bảng 1 luôn đủ mọi TA, không theo ô lọc TA (D-49). */
+  const kpiAll = TA_LIST.filter(isKpi);
+  const teamRpPctAll = ratio(kpiAll.reduce((a, t) => a + rpTotal(t), 0), kpiAll.reduce((a, t) => a + rpTarget(t), 0));
   const bestRp = [...kpiTas].sort((a, c) => rpTotal(c) - rpTotal(a))[0];
   const bestRpPct = rpOdd ? undefined : [...kpiTas].sort((a, c) => (rpPct(c) || 0) - (rpPct(a) || 0))[0];
   const RP_ODD_NOTE = 'Kỳ không tròn tháng (Tuần, hoặc Tuỳ chọn không bắt đầu ngày 01 / không kết thúc cuối tháng hoặc hôm nay): Điểm RP lấy đủ các tháng có ngày thuộc kỳ, ẩn chỉ tiêu và % đạt RP.';
 
   // ---- Bảng 3–6 ----
-  const hiredOf = (ta: string | null, list = d.hiredList) => (ta ? list.filter((c) => c.ta === ta) : list);
+  const hiredOf = (ta: string | null, list = d.hiredList) => (ta ? byTa(list, ta) : list);
   const seniorList = d.hiredList.filter(senior);
   const huntList = seniorList.filter((c) => isTaHunt(c.source));
-  const seniorBy = (ta: string) => seniorList.filter((c) => c.ta === ta);
-  const huntBy = (ta: string) => huntList.filter((c) => c.ta === ta);
+  const seniorBy = (ta: string) => byTa(seniorList, ta);
+  const huntBy = (ta: string) => byTa(huntList, ta);
   const leader = [...tas].sort((a, c) => seniorBy(c).length - seniorBy(a).length)[0];
   const pass = (l: TaCand[]) => l.filter((c) => c.probation === 'OfficialEmployee');
-  const probBy = (ta: string | null, list = d.probList) => (ta ? list.filter((c) => c.ta === ta) : list);
+  const probBy = (ta: string | null, list = d.probList) => (ta ? byTa(list, ta) : list);
   const passPct = (l: TaCand[]) => ratio(pass(l).length, l.length);
   const bestPass = [...tas].filter((t) => probBy(t).length).sort((a, c) => (passPct(probBy(c)) || 0) - (passPct(probBy(a)) || 0))[0];
 
   // ---- Bảng 7–9 ----
-  const funnelBy = (ta: string | null, step: FunnelStep) => d.funnelOf(ta ? byTa(d.inputList, ta, step) : d.inputList, step);
-  const tth = (ta: string | null) => d.timeToHire(ta ? byTa(d.inputList, ta) : d.inputList);
-  const stage = (ta: string | null, s: (typeof STAGE_STEPS)[number]) => d.stageAvg(ta ? byTa(d.inputList, ta) : d.inputList, s);
-  /** Time to Start = Time to Fill + (Accept → Onboard). */
+  const funnelBy = (ta: string | null, step: FunnelStep) =>
+    step === 'CV Input mới' ? (ta ? byTaInput(d.cvInputList, ta) : d.cvInputList) : d.funnelOf(ta ? byTa(d.inputList, ta) : d.inputList, step);
+  /** Bảng 7 — Tổng CV đã xử lý (D-43). */
+  const processedBy = (ta: string | null) => (ta ? byTa(d.inputList, ta) : d.inputList).filter((c) => PROCESSED_STAGES.includes(c.stage));
+  const tth = (ta: string | null) => d.timeToHire(hiredOf(ta));
+  const stage = (ta: string | null, s: (typeof STAGE_STEPS)[number]) => d.stageAvg(hiredOf(ta), s);
+  /** Time to Start = Time to Fill + (Accept → Onboard); thiếu một phần ⇒ null, hiện '-' (D-41). */
   const tts = (ta: string | null) => {
     const a = tth(ta).value, c = stage(ta, STAGE_STEPS[5]).value;
-    return a == null && c == null ? null : (a || 0) + (c || 0);
+    return a == null || c == null ? null : a + c;
   };
   const cycle = (ta: string | null) => {
     const parts = STAGE_STEPS.map((s) => stage(ta, s).value);
-    return parts.every((p) => p == null) ? null : parts.reduce<number>((a, p) => a + (p || 0), 0);
+    return parts.some((p) => p == null) ? null : parts.reduce<number>((a, p) => a + (p || 0), 0);
   };
   const tthTeam = tth(null);
 
-  const activeFilters = ([['Skill', f.skill], ['Level', f.level], ['NB/ST', f.staffing], ['Khối', f.block], ['TA PIC', f.ta], ['Request', f.request], ['Nguồn', f.source]] as [string, string][])
+  const activeFilters = ([['Skill', f.skill], ['Level', f.level], ['NB/ST', f.staffing], ['Khối', f.block], ['TA', f.ta], ['Request', f.request], ['Nguồn', f.source]] as [string, string][])
     .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ');
   const isDefault = JSON.stringify(f) === JSON.stringify(defaultTaFilter(today));
 
@@ -555,7 +584,7 @@ export const RcTaDashboardPage: React.FC = () => {
     <NumCell key={title} v={int(list.length)} tip={tip} style={style} className={className} onClick={list.length ? () => open(title, list) : undefined} />
   );
   const workFields: { key: 'jobCount' | 'need' | 'remain' | 'remainSenior' | 'overdueJobs' | 'overdueRemain' | 'nearJobs' | 'nearRemain'; label: string; filter: (s: JobShare) => boolean; logic: string; explain: string; isCount?: boolean }[] = [
-    { key: 'jobCount', label: 'Số job đang nhận', filter: () => true, isCount: true, logic: 'Số job "Đang tuyển" có TA là TA PIC (mỗi job 1 TA PIC).', explain: 'Số job TA đang phụ trách.' },
+    { key: 'jobCount', label: 'Số job đang nhận', filter: () => true, isCount: true, logic: 'Số job "Đang tuyển" có TA là TA PIC (job có 2 TA PIC thì tính cho người thứ nhất).', explain: 'Số job TA đang phụ trách.' },
     { key: 'need', label: 'SL cần tuyển', filter: () => true, logic: 'Tổng SL cần tuyển của job "Đang tuyển".', explain: 'Tổng số người cần tuyển của các job TA đang phụ trách.' },
     { key: 'remain', label: 'SL còn lại', filter: () => true, logic: 'Tổng SL còn lại của job "Đang tuyển" (SL cần − UV Offer Accepted + Onboarded).', explain: 'Số người vẫn chưa tuyển được.' },
     { key: 'remainSenior', label: 'SL còn lại Senior+', filter: (s) => s.senior, logic: 'Tổng SL còn lại, chỉ job Senior+ (Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO kể cả Junior / Middle).', explain: 'Như cột SL còn lại nhưng chỉ tính job từ chuyên viên cấp cao trở lên.' },
@@ -565,7 +594,8 @@ export const RcTaDashboardPage: React.FC = () => {
     { key: 'nearRemain', label: 'SL còn lại Near Deadline', filter: (s) => s.progress === 'Near Deadline', logic: 'Tổng SL còn lại của job Near Deadline.', explain: 'Số người còn thiếu của các job sắp đến hạn.' },
   ];
   const wt = d.workTotal;
-  const bx = { basis: b, showNotes, canExport: can(role, 'Recruitment.TaDashboard.Export') };
+  const exportMeta = [['Kỳ đang xem', periodText], ['Thời gian tính', TIME_BASIS_LABEL[b]], ['Bộ lọc', activeFilters || 'Không']];
+  const bx = { exportMeta, basis: b, showNotes, canExport: can(role, 'Recruitment.TaDashboard.Export') };
   const overduePct = ratio(wt.overdueRemain, wt.remain);
   const seniorPct = ratio(seniorList.length, d.hiredList.length);
   const teamPass = passPct(d.probList);
@@ -622,12 +652,12 @@ export const RcTaDashboardPage: React.FC = () => {
           <FilterCell label="Level"><Sel value={f.level} onChange={(v) => set('level', v)} options={LEVELS} width="w-24" /></FilterCell>
           <FilterCell label="NB/ST"><Sel value={f.staffing} onChange={(v) => set('staffing', v as TaFilter['staffing'])} options={['Nội bộ', 'Staffing']} width="w-24" /></FilterCell>
           <FilterCell label="Khối"><Sel value={f.block} onChange={(v) => set('block', v)} options={BLOCKS.map((x) => x.name)} width="w-32" /></FilterCell>
-          <FilterCell label="TA PIC"><Sel value={f.ta} onChange={(v) => set('ta', v)} options={TA_LIST} width="w-24" /></FilterCell>
+          <FilterCell label="TA"><Sel value={f.ta} onChange={(v) => set('ta', v)} options={TA_LIST} width="w-24" /></FilterCell>
           <FilterCell label="Request"><input className={`${erp.input} w-32`} placeholder="Mã request" value={f.request} onChange={(e) => set('request', e.target.value)} /></FilterCell>
           <FilterCell label="Nguồn"><Sel value={f.source} onChange={(v) => set('source', v)} options={SOURCES.map((s) => s.name)} width="w-44" /></FilterCell>
           <FilterCell label="Thời gian tính">
             <select className={`${erp.input} w-[350px] ${b === 2 ? '!border-[#1f5fa8] bg-[#eaf2fc] font-semibold' : ''}`} value={b} onChange={(e) => set('basis', +e.target.value as TimeBasis)}
-              title="Mốc ngày để đếm SL đã tuyển, Senior+, Pass thử việc, Điểm RP, nguồn tuyển (bảng 3–6, 10). Không áp cho bảng 2 (thời điểm hiện tại) và bảng 7–9 (theo ngày nhập UV).">
+              title="Mốc ngày để đếm SL đã tuyển, Senior+, Time to Fill, nguồn tuyển (bảng 3, 4, 5, 9, 10). Không áp cho Điểm RP, bảng 2 (thời điểm hiện tại), bảng 6 (ngày có kết quả thử việc) và bảng 7, 8 (ngày nhập UV; riêng cột Time to Fill ở bảng 7 có áp).">
               <option value={1}>{TIME_BASIS_LABEL[1]} (mặc định)</option>
               <option value={2}>{TIME_BASIS_LABEL[2]}</option>
             </select>
@@ -655,8 +685,8 @@ export const RcTaDashboardPage: React.FC = () => {
                 ['Điểm RP cao nhất', bestRp ? `${bestRp} (${int(rpTotal(bestRp))})` : '-'],
                 ['% đạt RP cao nhất', bestRpPct ? `${bestRpPct} (${pct0(rpPct(bestRpPct))})` : '-'],
               ]}
-              logic={<>SL đã tuyển = số UV ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard (bảng 3).<br />• Điểm RP cao nhất: TA có tổng điểm RP trong kỳ cao nhất (bảng 1).<br />• % đạt RP cao nhất: TA có % đạt RP cao nhất (bảng 1).<br />Khác cột Onboard ở bảng 7–9: cột đó chỉ đếm UV Onboarded.</>}
-              time={TIME_HIRED}
+              logic={<>SL đã tuyển = số UV ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard (bảng 3).<br />• Điểm RP: mỗi tháng TAM chấm cho từng TA một số điểm và nhập vào hệ thống. Xem kỳ nào thì cộng điểm các tháng của kỳ đó.{bestRp && rpTotal(bestRp) > 0 && <> Ví dụ {bestRp}: {periodMonths.filter((m) => rpMonth(bestRp, m)).map((m) => `${T(m)} ${int(rpMonth(bestRp, m))}`).join(' + ')} = {int(rpTotal(bestRp))} điểm.</>}<br />• Điểm RP cao nhất: TA có tổng điểm cao nhất, không xét TA không tính KPI.<br />• % đạt RP = tổng điểm / chỉ tiêu.{bestRpPct && rpTarget(bestRpPct) > 0 && <> Ví dụ {bestRpPct}: {int(rpTotal(bestRpPct))} / {int(Math.round(rpTarget(bestRpPct)))} = {pct0(rpPct(bestRpPct))}.</>} Xem cả năm thì lấy chỉ tiêu năm, xem 1 tháng thì lấy 1/12 chỉ tiêu năm. Kỳ không tròn tháng thì không hiện %.<br />Khác cột Onboard ở bảng 7–9: cột đó chỉ đếm UV Onboarded.</>}
+              time={<>{TIME_HIRED}<br />Riêng điểm RP: theo tháng TAM nhập, không đổi theo Thời gian tính.</>}
               explain="Số người đã tuyển được: UV đã đồng ý nhận việc hoặc đã đi làm."
             />
             <TaKpi
@@ -667,7 +697,7 @@ export const RcTaDashboardPage: React.FC = () => {
                 ['Từ TA tự tìm kiếm', <Link onClick={() => open('Senior+ từ nguồn TA tự tìm kiếm', huntList)} tip={`${huntList.length} / ${seniorList.length} Senior+`}>{pct0(ratio(huntList.length, seniorList.length)) || '-'} ({huntList.length})</Link>],
                 ['Dẫn đầu', leader && seniorBy(leader).length ? `${leader} (${seniorBy(leader).length})` : '-'],
               ]}
-              logic={<>Senior+ = số UV đã tuyển có Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO kể cả Junior, Middle (bảng 4).<br />• Ô %: Senior+ / SL đã tuyển.<br />• Từ TA tự tìm kiếm: Senior+ có nguồn TA tự tìm kiếm / tổng Senior+ (bảng 5).<br />• Dẫn đầu: TA có nhiều Senior+ nhất.</>}
+              logic={<>Senior+ = trong SL đã tuyển, đếm UV có Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO kể cả Junior, Middle (bảng 4).<br />• Ô % = Senior+ / SL đã tuyển. Đang hiện: {seniorList.length} / {d.hiredList.length} = {pct0(seniorPct) || '-'}.<br />• Từ TA tự tìm kiếm = Senior+ có nguồn {TA_HUNT_SOURCES.join(', ')} / tổng Senior+ (bảng 5). Đang hiện: {huntList.length} / {seniorList.length} = {pct0(ratio(huntList.length, seniorList.length)) || '-'}.<br />• Dẫn đầu: TA Owner có nhiều UV Senior+ nhất trong kỳ; số trong ngoặc là số UV Senior+. TA Owner = người gán UV vào request, cột TA Owner ở danh sách ứng viên.</>}
               time={TIME_HIRED}
               explain="Số người tuyển được cho vị trí cấp cao: từ Senior trở lên, hoặc PM / PMO."
             />
@@ -679,7 +709,7 @@ export const RcTaDashboardPage: React.FC = () => {
                 ['SL đang nhận', one(wt.need)],
                 ['SL Near Deadline', <Link onClick={() => openJobs('Job Near Deadline', wt.jobs.filter((s) => s.progress === 'Near Deadline'))}>{one(wt.nearRemain)} ({wt.nearJobs} job)</Link>],
               ]}
-              logic={<>SL còn phải tuyển = tổng SL còn lại của các job đang tuyển (bảng 2).<br />• Đang tuyển: số job đang tuyển.<br />• SL đang nhận: tổng SL cần tuyển của các job đó.<br />• SL Near Deadline: SL còn lại của job chưa quá hạn nhưng đã dùng từ 2/3 thời gian trở lên (ngày nhận yêu cầu → deadline).</>}
+              logic={<>SL còn phải tuyển = cộng SL còn lại của các job Đang tuyển (bảng 2). SL còn lại của 1 job = SL cần tuyển − số UV Offer Accepted và Onboarded của job đó.<br />• Đang tuyển: số job ở trạng thái Đang tuyển, không gồm Chờ nhận việc.<br />• SL đang nhận: cộng SL cần tuyển của các job đó, gồm cả phần đã tuyển được. Đang hiện: cần {one(wt.need)}, còn lại {one(wt.remain)}.<br />• SL Near Deadline: SL còn lại của job chưa quá hạn nhưng đã dùng từ 2/3 thời gian trở lên, tính từ ngày nhận yêu cầu đến deadline.</>}
               time={TIME_SNAPSHOT}
               explain="Số người chưa tuyển được của các job đang mở."
             />
@@ -687,27 +717,27 @@ export const RcTaDashboardPage: React.FC = () => {
               label="% SL quá hạn (Overdue)" value={pct1(overduePct) || '-'} timeKind="snapshot" basis={b} tone={overduePct ? 'bad' : 'neutral'} showNotes={showNotes}
               tip={`SL quá hạn ${one(wt.overdueRemain)} / SL còn phải tuyển ${one(wt.remain)}.`} onClick={() => openJobs('Job Overdue', wt.jobs.filter((s) => s.progress === 'Overdue'))}
               stats={[['Job Overdue', String(wt.overdueJobs)], ['SL quá hạn', one(wt.overdueRemain)]]}
-              logic={<>% SL quá hạn = SL còn lại của job Overdue / tổng SL còn lại (bảng 2).<br />• Job Overdue: số job đã qua deadline mà chưa tuyển đủ; job chưa có deadline không tính.<br />• SL quá hạn: tổng SL còn lại của các job Overdue.</>}
+              logic={<>% SL quá hạn = SL quá hạn / SL còn phải tuyển (bảng 2). Đang hiện: {one(wt.overdueRemain)} / {one(wt.remain)} = {pct1(overduePct) || '-'}.<br />• Job Overdue: số job Đang tuyển mà hôm nay đã qua deadline. Job chưa có deadline không tính là quá hạn.<br />• SL quá hạn: cộng SL còn lại của các job Overdue, không phải số job.</>}
               time={TIME_SNAPSHOT}
               explain="Trong số người còn phải tuyển, bao nhiêu % thuộc job đã trễ deadline."
             />
             <TaKpi
-              label="Time to Fill (ngày) · yêu cầu → UV nhận offer" value={one(tthTeam.value)} timeKind="input" basis={b} align="right" showNotes={showNotes}
-              tip={`TB = ${int(tthTeam.sum)} ngày / ${tthTeam.n} UV có đủ 2 mốc (ngày duyệt yêu cầu, ngày accept offer).`}
-              onClick={() => open('Time to Fill — UV có đủ 2 mốc', d.inputList.filter((c) => tthTeam.ids.includes(c.id)))}
-              stats={[['Time to Start', `${one(tts(null))} ngày`], ['Cycle Time', `${one(cycle(null))} ngày`]]}
-              logic={<>Time to Fill = số ngày trung bình từ ngày yêu cầu được duyệt đến ngày UV đồng ý offer (bảng 9).<br />• Time to Start: số ngày trung bình từ ngày yêu cầu được duyệt đến ngày UV đi làm (= Time to Fill + chặng Accept → Onboard).<br />• Cycle Time: tổng số ngày trung bình của 6 chặng, từ UV ứng tuyển đến UV đi làm.<br />Chỉ tính UV có đủ cả 2 mốc ngày.</>}
-              time={TIME_INPUT}
-              explain="Trung bình mất bao nhiêu ngày từ lúc yêu cầu được duyệt đến khi UV đồng ý offer."
+              label="Time to Fill (ngày) · yêu cầu → UV nhận offer" value={one(tthTeam.value)} timeKind="hired" basis={b} align="right" showNotes={showNotes}
+              tip={`TB = ${int(tthTeam.sum)} ngày / ${tthTeam.n} UV có đủ 2 mốc (ngày nhận yêu cầu, ngày accept offer).`}
+              onClick={() => open('Time to Fill — UV có đủ 2 mốc', d.hiredList.filter((c) => tthTeam.ids.includes(c.id)))}
+              stats={[['Time to Start', tts(null) == null ? '-' : `${one(tts(null))} ngày`], ['Cycle Time', cycle(null) == null ? '-' : `${one(cycle(null))} ngày`]]}
+              logic={<>Time to Fill = cộng số ngày từ ngày nhận yêu cầu đến ngày UV đồng ý offer / số UV có đủ 2 mốc ngày (bảng 9). Đang hiện: {int(tthTeam.sum)} ngày / {tthTeam.n} UV = {one(tthTeam.value)}.<br />• Time to Start = Time to Fill + số ngày trung bình từ đồng ý offer đến đi làm. Đang hiện: {one(tthTeam.value)} + {one(stage(null, STAGE_STEPS[5]).value)} = {one(tts(null))} (cộng trước khi làm tròn).<br />• Cycle Time = cộng số ngày trung bình của 6 chặng: {STAGE_STEPS.map((x) => `${x.label} ${one(stage(null, x).value)}`).join('; ')}.<br />Lấy UV đã tuyển trong kỳ (như ô SL đã tuyển). Ngày UV đồng ý offer lấy theo ngày TA gửi thông tin onboard sang HCNS.<br />Mỗi chặng chỉ tính UV có đủ 2 mốc ngày của chặng đó. Chặng nào chưa có số (ví dụ chưa ai đi làm) thì Time to Start, Cycle Time hiện "-".</>}
+              time={TIME_HIRED}
+              explain="Trung bình mất bao nhiêu ngày từ lúc nhận yêu cầu đến khi UV đồng ý offer."
             />
             <TaKpi
-              label="Tỷ lệ Pass thử việc" value={pct1(teamPass) || '-'} timeKind="prob" basis={b} align="right" tone={teamPass == null ? 'neutral' : teamPass >= 0.85 ? 'good' : 'bad'} showNotes={showNotes}
+              label="Tỷ lệ Pass thử việc" value={pct1(teamPass) || '-'} timeKind="prob" basis={b} align="right" tone={teamPass == null ? 'neutral' : teamPass >= 0.85 ? 'good' : teamPass >= 0.7 ? 'warn' : 'bad'} showNotes={showNotes}
               tip={`Pass TV ${pass(d.probList).length} / Hết TV ${d.probList.length} UV.`} onClick={() => open('Hết thử việc — kỳ đang xem', d.probList)}
               stats={[
                 ['Pass TV / Hết TV', <><Link onClick={() => open('Pass thử việc (Official Employee)', pass(d.probList))}>{pass(d.probList).length}</Link> / {d.probList.length} UV</>],
                 ['Cao nhất', bestPass ? `${bestPass} (${pct0(passPct(probBy(bestPass)))})` : '-'],
               ]}
-              logic={<>% Pass TV = Official Employee / (Official Employee + Left in Probation) (bảng 6).<br />• Pass TV / Hết TV: số UV được ký chính thức / số UV đã có kết quả thử việc.<br />• Cao nhất: TA có % Pass TV cao nhất.<br />UV đang thử việc chưa được tính.</>}
+              logic={<>% Pass TV = Pass TV / Hết TV (bảng 6). Đang hiện: {pass(d.probList).length} / {d.probList.length} = {pct1(teamPass) || '-'}.<br />• Pass TV: số UV được ký chính thức (Official Employee).<br />• Hết TV: số UV đã có kết quả = ký chính thức + nghỉ trong thử việc (Left in Probation). UV đang thử việc chưa tính.<br />• Cao nhất: TA có % Pass TV cao nhất, chỉ xét TA có UV đã hết thử việc trong kỳ.</>}
               time={TIME_PROB}
               explain="Trong số UV đã kết thúc thử việc, bao nhiêu % được ký chính thức."
             />
@@ -731,7 +761,7 @@ export const RcTaDashboardPage: React.FC = () => {
               />
             </Box>
             <Box title="Funnel UV của team (kỳ) – SL | % so với vòng trước" icon={BarChart3} time="input" className="xl:col-span-2" {...bx}
-              logic="Đếm UV của cả team được nhập lên IMIS trong kỳ, theo vòng xa nhất UV đã qua (UV đã qua vòng sau thì được tính là đã qua vòng trước). Accepted gồm cả UV Cancelled onboard. % = SL vòng này / SL vòng liền trước. Độ dài thanh không theo tỷ lệ tuyến tính, đọc số in trên thanh."
+              logic="Đếm UV của cả team được nhập lên IMIS trong kỳ, theo trạng thái hiện tại của UV; trạng thái được đếm ở từng vòng xem Logic bảng 7. UV đang đi tiếp (đang chờ phỏng vấn, Offering, Offer Accepted…) chưa được đếm. UV ứng tuyển nhiều job chỉ đếm 1 người, lấy job đi xa nhất. % = SL vòng này / SL vòng liền trước. Độ dài thanh không theo tỷ lệ tuyến tính, đọc số in trên thanh."
               timeText={TIME_INPUT}
               explain="Từ bao nhiêu hồ sơ ban đầu, còn bao nhiêu UV đi tiếp ở mỗi vòng. Vòng có % thấp là điểm nghẽn.">
               <Funnel
@@ -741,32 +771,32 @@ export const RcTaDashboardPage: React.FC = () => {
             </Box>
 
             <Box title="SL đã tuyển, Senior+, Senior+ từ TA tự tìm kiếm theo TA (kỳ)" icon={BarChart3} time="hired" className="xl:col-span-3" {...bx}
-              logic={<>SL đã tuyển = số UV của TA ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard.<br />Senior+ = UV Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO; % = Senior+ / SL đã tuyển.<br />Senior+ TA tự tìm kiếm = Senior+ có nguồn {TA_HUNT_SOURCES.join(', ')}; % = Senior+ TA tự tìm kiếm / Senior+.</>}
+              logic={<>Tính theo TA Owner của UV (TA Owner = người gán UV vào request, cột TA Owner ở danh sách ứng viên).<br />SL đã tuyển = số UV của TA ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard.<br />Senior+ = UV Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO; % = Senior+ / SL đã tuyển.<br />Senior+ TA tự tìm kiếm = Senior+ có nguồn {TA_HUNT_SOURCES.join(', ')}; % = Senior+ TA tự tìm kiếm / Senior+.</>}
               timeText={TIME_HIRED}
               explain="Đo số lượng tuyển được, khả năng tuyển vị trí cấp cao và mức chủ động tìm nguồn của từng TA.">
               <HBarChart
                 series={[{ name: 'SL đã tuyển', color: C.s1 }, { name: 'Senior+ (% / SL đã tuyển)', color: C.s2 }, { name: 'Senior+ TA tự tìm kiếm (% / Senior+)', color: C.s3 }]}
-                rows={tas.map((t) => {
+                rows={tasUv.map((t) => {
                   const h = hiredOf(t).length, s = seniorBy(t).length, hu = huntBy(t).length;
                   return { label: t, values: [{ v: h, text: int(h) }, { v: s, text: lbl(s, h) }, { v: hu, text: lbl(hu, s) }] };
                 })}
                 onPick={(ri, si) => {
-                  const t = tas[ri];
+                  const t = tasUv[ri];
                   open(`${t} — ${['SL đã tuyển', 'Senior+', 'Senior+ TA tự tìm kiếm'][si]}`, si === 0 ? hiredOf(t) : si === 1 ? seniorBy(t) : huntBy(t));
                 }}
               />
             </Box>
             <Box title="Hết thử việc & Pass thử việc theo TA (kỳ)" icon={BarChart3} time="prob" className="xl:col-span-2" {...bx}
-              logic="Hết TV = số UV của TA đã có kết quả thử việc (Official Employee hoặc Left in Probation). Pass TV = số UV Official Employee. % = Pass TV / Hết TV. UV đang thử việc chưa được tính."
+              logic="Tính theo TA Owner của UV. Hết TV = số UV của TA đã có kết quả thử việc (Official Employee hoặc Left in Probation). Pass TV = số UV Official Employee. % = Pass TV / Hết TV. UV đang thử việc chưa được tính."
               timeText={TIME_PROB}
               explain="Đo chất lượng tuyển: UV tuyển vào có vượt qua thử việc không.">
               <HBarChart
                 series={[{ name: 'Hết TV (UV)', color: C.s1 }, { name: 'Pass TV (UV) · % / Hết TV', color: C.s2 }]}
-                rows={tas.map((t) => {
+                rows={tasUv.map((t) => {
                   const h = probBy(t).length, p = pass(probBy(t)).length;
                   return { label: t, values: [{ v: h, text: int(h) }, { v: p, text: lbl(p, h) }] };
                 })}
-                onPick={(ri, si) => open(`${tas[ri]} — ${si ? 'Pass TV' : 'Hết TV'}`, si ? pass(probBy(tas[ri])) : probBy(tas[ri]))}
+                onPick={(ri, si) => open(`${tasUv[ri]} — ${si ? 'Pass TV' : 'Hết TV'}`, si ? pass(probBy(tasUv[ri])) : probBy(tasUv[ri]))}
               />
             </Box>
 
@@ -790,18 +820,18 @@ export const RcTaDashboardPage: React.FC = () => {
               />
             </Box>
             <Box title="SL còn phải tuyển theo TA – quá hạn / sắp trễ hạn (hiện tại)" icon={BarChart3} time="snapshot" className="xl:col-span-2" {...bx}
-              logic="Chỉ tính job đang tuyển. SL còn phải tuyển = SL còn lại của job. SL quá hạn = SL còn lại của job đã qua deadline. SL Near Deadline = SL còn lại của job chưa quá hạn nhưng đã dùng từ 2/3 thời gian trở lên (ngày nhận yêu cầu → deadline). Mỗi job 1 TA PIC. % = so với SL còn phải tuyển của TA."
+              logic="Chỉ tính job đang tuyển. SL còn phải tuyển = SL còn lại của job. SL quá hạn = SL còn lại của job đã qua deadline. SL Near Deadline = SL còn lại của job chưa quá hạn nhưng đã dùng từ 2/3 thời gian trở lên (ngày nhận yêu cầu → deadline). Tính theo TA PIC của Yêu cầu tuyển dụng, không theo TA Owner; job có 2 TA PIC thì tính cho người thứ nhất. % = so với SL còn phải tuyển của TA."
               timeText={TIME_SNAPSHOT}
               explain="Mỗi TA đang phải tuyển bao nhiêu người, bao nhiêu người thuộc job đã trễ hoặc sắp trễ hạn.">
               <HBarChart
                 series={[{ name: 'SL còn phải tuyển (tổng)', color: C.s1 }, { name: 'SL quá hạn', color: C.s2 }, { name: 'SL Near Deadline', color: C.s3 }]}
-                rows={tas.map((t) => {
+                rows={tasJob.map((t) => {
                   const w = d.work[t];
                   return { label: t, values: [{ v: w.remain, text: one(w.remain) }, { v: w.overdueRemain, text: lbl(w.overdueRemain, w.remain, 1) }, { v: w.nearRemain, text: lbl(w.nearRemain, w.remain, 1) }] };
                 })}
                 onPick={(ri, si) => {
-                  const w = d.work[tas[ri]];
-                  openJobs(`${tas[ri]} — ${['SL còn phải tuyển', 'SL quá hạn', 'SL Near Deadline'][si]}`, si === 0 ? w.jobs : w.jobs.filter((s) => s.progress === (si === 1 ? 'Overdue' : 'Near Deadline')));
+                  const w = d.work[tasJob[ri]];
+                  openJobs(`${tasJob[ri]} — ${['SL còn phải tuyển', 'SL quá hạn', 'SL Near Deadline'][si]}`, si === 0 ? w.jobs : w.jobs.filter((s) => s.progress === (si === 1 ? 'Overdue' : 'Near Deadline')));
                 }}
               />
             </Box>
@@ -812,9 +842,9 @@ export const RcTaDashboardPage: React.FC = () => {
             footer="Không lấy từ các bảng ở tab Bảng chi tiết. Rê chuột vào ô để xem tử số / mẫu số, bấm số gạch chân để mở danh sách.">
             <p className="px-3 pt-2 pb-1 text-[12px] font-bold text-[#1e3a5f]">A. Theo TA — biểu đồ Điểm RP, SL đã tuyển / Senior+, Hết TV / Pass TV, SL còn phải tuyển</p>
             <TableWrap>
-              <thead><tr>{['TA PIC', 'Điểm RP (kỳ)', 'Chỉ tiêu RP (kỳ)', '% đạt RP', 'SL đã tuyển', 'Senior+', 'Senior+ TA tự tìm kiếm', 'Nhãn Senior+', 'Nhãn TA tự tìm kiếm', 'Hết TV', 'Pass TV', 'Nhãn Pass TV', 'SL còn phải tuyển', 'SL quá hạn', 'SL Near Deadline', 'Nhãn quá hạn', 'Nhãn Near Deadline'].map((h, i) => <th key={h} className={`${i ? TH : TH0} !whitespace-normal leading-tight`}>{h}</th>)}</tr></thead>
+              <thead><tr>{['TA', 'Điểm RP (kỳ)', 'Chỉ tiêu RP (kỳ)', '% đạt RP', 'SL đã tuyển', 'Senior+', 'Senior+ TA tự tìm kiếm', 'Nhãn Senior+', 'Nhãn TA tự tìm kiếm', 'Hết TV', 'Pass TV', 'Nhãn Pass TV', 'SL còn phải tuyển', 'SL quá hạn', 'SL Near Deadline', 'Nhãn quá hạn', 'Nhãn Near Deadline'].map((h, i) => <th key={h} className={`${i ? TH : TH0} !whitespace-normal leading-tight`}>{h}</th>)}</tr></thead>
               <tbody>
-                {[...tas, null].map((t) => {
+                {[...tasAll, null].map((t) => {
                   const name = t || 'Tổng team';
                   const h = hiredOf(t), s = t ? seniorBy(t) : seniorList, hu = t ? huntBy(t) : huntList, pr = probBy(t), w = t ? d.work[t] : wt;
                   const pts = t ? rpTotal(t) : tas.reduce((a, x) => a + rpTotal(x), 0);
@@ -876,18 +906,18 @@ export const RcTaDashboardPage: React.FC = () => {
           </div>
 
           {/* Bảng 1 */}
-          <Box id="t1" title={`1 · KPI theo TA PIC [KỲ – cột tháng theo năm, cột Tổng & % đạt theo kỳ] — năm ${f.year}`} icon={Table2} time="tam" noPad {...bx}
+          <Box id="t1" title={`1 · KPI theo TA [KỲ – cột tháng theo năm, cột Tổng & % đạt theo kỳ] — năm ${f.year}`} icon={Table2} time="tam" noPad {...bx}
             actions={!can(role, 'Recruitment.TaDashboard.EditRp') && <span className="text-[11px] text-slate-400 normal-case" title="Thiếu quyền Recruitment.TaDashboard.EditRp">Chỉ TAM nhập điểm RP</span>}
             logic={`Điểm RP theo tháng do TAM nhập. Tổng kỳ = tổng điểm các tháng thuộc kỳ đang xem. % Đạt RP = Tổng kỳ / chỉ tiêu RP của kỳ; chỉ tiêu của kỳ = chỉ tiêu năm × số tháng của kỳ / 12. TA không tính KPI hiện '-', không hiện 0%. Dòng Tổng team: % chỉ tính các TA có KPI. ${RP_ODD_NOTE}`}
-            timeText="Do TAM nhập; không thay đổi khi lọc Skill, Level, Nội bộ / Staffing, Khối, Request, Nguồn, Thời gian tính."
+            timeText="Do TAM nhập; không thay đổi khi lọc, kể cả ô TA; chỉ theo kỳ đang xem."
             explain="Điểm RP TAM chốt cho từng TA theo tháng. Đây là nguồn của Điểm RP cao nhất, % đạt RP cao nhất ở ô SL đã tuyển và biểu đồ Điểm RP.">
             {(() => {
-              const tMax = Math.max(0, ...tas.map(rpTotal));
+              const tMax = Math.max(0, ...TA_LIST.map(rpTotal));
               return (
                 <TableWrap>
-                  <thead><tr><th className={TH0}>TA PIC</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th><th className={TH}>% Đạt RP</th></tr></thead>
+                  <thead><tr><th className={TH0}>TA</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th><th className={TH}>% Đạt RP</th></tr></thead>
                   <tbody>
-                    {tas.map((t) => (
+                    {TA_LIST.map((t) => (
                       <tr key={t} className={erp.tr}>
                         <td className={TD0}>{t}{!isKpi(t) && <span className="ml-1.5 text-[10.5px] font-normal text-slate-400">không KPI</span>}</td>
                         {d.months.map((m) => <NumCell key={m} v={one(rpMonth(t, m))} tip={`${t} · ${MY(m)}: ${rpMonth(t, m)} điểm RP (TAM nhập)`} />)}
@@ -898,9 +928,9 @@ export const RcTaDashboardPage: React.FC = () => {
                     ))}
                     <tr className={erp.totalRow}>
                       <td className={TD0}>Tổng team</td>
-                      {d.months.map((m) => <td key={m} className={TD}>{one(tas.reduce((a, t) => a + rpMonth(t, m), 0))}</td>)}
-                      <td className={TD}>{one(tas.reduce((a, t) => a + rpTotal(t), 0))}</td>
-                      <NumCell v={<PctTag v={teamRpPct} good={1} warn={0.85} />} className="text-center" tip="Chỉ cộng TA tính KPI: tổng điểm / tổng chỉ tiêu kỳ" />
+                      {d.months.map((m) => <td key={m} className={TD}>{one(TA_LIST.reduce((a, t) => a + rpMonth(t, m), 0))}</td>)}
+                      <td className={TD}>{one(TA_LIST.reduce((a, t) => a + rpTotal(t), 0))}</td>
+                      <NumCell v={<PctTag v={teamRpPctAll} good={1} warn={0.85} />} className="text-center" tip="Chỉ cộng TA tính KPI: tổng điểm / tổng chỉ tiêu kỳ" />
                     </tr>
                   </tbody>
                 </TableWrap>
@@ -910,7 +940,7 @@ export const RcTaDashboardPage: React.FC = () => {
 
           {/* Bảng 2 */}
           <Box id="t2" title="2 · Khối lượng công việc – SL đang phụ trách [HIỆN TẠI]" icon={Table2} time="snapshot" noPad {...bx}
-            logic={<>Job ở trạng thái Đang tuyển (không gồm Chờ nhận việc), tính cho TA PIC của job theo Yêu cầu tuyển dụng; mỗi job có 1 TA PIC. Overdue / Near Deadline lấy theo trạng thái tiến độ của Yêu cầu tuyển dụng.<br />Logic và giải thích từng cột: rê chuột vào tiêu đề cột, hoặc bật "Hiện Logic · Thời gian tính · Giải thích".</>}
+            logic={<>Job ở trạng thái Đang tuyển (không gồm Chờ nhận việc), tính cho TA PIC của job theo Yêu cầu tuyển dụng; job có 2 TA PIC thì tính cho người thứ nhất. Overdue / Near Deadline lấy theo trạng thái tiến độ của Yêu cầu tuyển dụng.<br />Logic và giải thích từng cột: rê chuột vào tiêu đề cột, hoặc bật "Hiện Logic · Thời gian tính · Giải thích".</>}
             timeText={TIME_SNAPSHOT}>
             <TableWrap>
               <thead>
@@ -922,7 +952,7 @@ export const RcTaDashboardPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {[...tas.map((t) => [t, d.work[t]] as const), ['Tổng team', wt] as const].map(([t, w]) => (
+                {[...tasJob.map((t) => [t, d.work[t]] as const), ['Tổng team', wt] as const].map(([t, w]) => (
                   <tr key={t} className={t === 'Tổng team' ? erp.totalRow : erp.tr}>
                     <td className={TD0}>{t}</td>
                     {workFields.map((fld) => {
@@ -943,7 +973,7 @@ export const RcTaDashboardPage: React.FC = () => {
           {/* Bảng 3, 4, 5 — đếm UV theo tháng */}
           {[
             { no: 3, id: 't3', title: 'SL đã tuyển (Hires) theo tháng', base: (l: TaCand[]) => l, parentName: '', parent: null as null | ((l: TaCand[]) => TaCand[]),
-              logic: 'Số UV ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard (chọn Thời gian tính 2 thì chỉ đếm UV Onboarded). Tổng kỳ = tổng các tháng thuộc kỳ đang xem.',
+              logic: 'Tính theo TA Owner của UV. Số UV ở trạng thái Offer Accepted hoặc Onboarded, không gồm Cancelled onboard (chọn Thời gian tính 2 thì chỉ đếm UV Onboarded). Tổng kỳ = tổng các tháng thuộc kỳ đang xem.',
               explain: 'Số người TA tuyển được trong từng tháng. Ví dụ: ngày 20/11/2026 TA gửi thông tin onboard của UV A sang HCNS → tính +1 vào T11/2026.' },
             { no: 4, id: 't4', title: 'Senior+ tuyển được theo tháng', base: (l: TaCand[]) => l.filter(senior), parentName: 'SL đã tuyển', parent: (l: TaCand[]) => l,
               logic: 'Như bảng 3, chỉ đếm UV Senior+: Level Senior / Lead / Manager / Director / Head / Chief / C-level, hoặc Skill PM / PMO kể cả Junior, Middle. Nhãn biểu đồ = SL | % so với SL đã tuyển.',
@@ -957,9 +987,9 @@ export const RcTaDashboardPage: React.FC = () => {
               <Box key={tb.no} id={tb.id} title={`${tb.no} · ${tb.title} [NĂM – cột Tổng = KỲ] — năm ${f.year}`} icon={Table2} time="hired" noPad {...bx}
                 logic={tb.logic} timeText={TIME_HIRED_YEAR} explain={tb.explain}>
                 <TableWrap>
-                  <thead><tr><th className={TH0}>TA PIC</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th>{tb.parent && <th className={TH}>Nhãn biểu đồ (SL | % / {tb.parentName})</th>}</tr></thead>
+                  <thead><tr><th className={TH0}>TA Owner</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th>{tb.parent && <th className={TH}>Nhãn biểu đồ (SL | % / {tb.parentName})</th>}</tr></thead>
                   <tbody>
-                    {[...tas, null].map((t) => {
+                    {[...tasUv, null].map((t) => {
                       const year = tb.base(hiredOf(t, d.hiredYear));
                       const inK = tb.base(hiredOf(t));
                       const name = t || 'Tổng team';
@@ -990,16 +1020,16 @@ export const RcTaDashboardPage: React.FC = () => {
 
           {/* Bảng 6 */}
           <Box id="t6" title={`6 · Tỷ lệ Pass thử việc theo tháng [NĂM – cột Tổng = KỲ] — năm ${f.year}`} icon={Table2} time="prob" noPad {...bx}
-            logic="Chỉ tính UV đã có kết quả thử việc (Official Employee hoặc Left in Probation); UV đang thử việc chưa được tính. % Pass TV = Official Employee / (Official Employee + Left in Probation). Tổng kỳ = Pass TV / Hết TV trong kỳ đang xem. Ô trống: tháng không có UV kết thúc thử việc. Màu chữ: từ 85% xanh, 70% đến dưới 85% vàng, dưới 70% đỏ."
+            logic="Tính theo TA Owner của UV. Chỉ tính UV đã có kết quả thử việc (Official Employee hoặc Left in Probation); UV đang thử việc chưa được tính. % Pass TV = Official Employee / (Official Employee + Left in Probation). Tổng kỳ = Pass TV / Hết TV trong kỳ đang xem. Ô trống: tháng không có UV kết thúc thử việc. Màu chữ: từ 85% xanh, 70% đến dưới 85% vàng, dưới 70% đỏ."
             timeText={TIME_PROB_YEAR}
             explain={<>Chỉ xét UV đã kết thúc thử việc. Hết TV = số người đã có kết quả (ký chính thức hoặc nghỉ trong thử việc); Pass TV = số người được ký chính thức.<br />Rê chuột vào từng ô để xem số UV hết thử việc và số UV pass thử việc; bấm để mở danh sách.</>}>
             {(() => {
               const hetMax = Math.max(0, ...tas.map((t) => probBy(t).length));
               return (
                 <TableWrap>
-                  <thead><tr><th className={TH0}>TA PIC</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th><th className={TH}>Hết TV (UV)</th><th className={TH}>Pass TV (UV)</th><th className={TH}>Nhãn biểu đồ (Pass | %)</th></tr></thead>
+                  <thead><tr><th className={TH0}>TA Owner</th>{d.months.map((m) => <th key={m} className={TH}>{T(m)}</th>)}<th className={TH}>Tổng kỳ</th><th className={TH}>Hết TV (UV)</th><th className={TH}>Pass TV (UV)</th><th className={TH}>Nhãn biểu đồ (Pass | %)</th></tr></thead>
                   <tbody>
-                    {[...tas, null].map((t) => {
+                    {[...tasUv, null].map((t) => {
                       const name = t || 'Tổng team';
                       const k = probBy(t);
                       return (
@@ -1027,7 +1057,7 @@ export const RcTaDashboardPage: React.FC = () => {
 
           {/* Bảng 7 */}
           <Box id="t7" title="7 · Số UV qua các vòng [KỲ]" icon={Table2} time="input" noPad {...bx}
-            logic={<>CV Input mới ghi nhận cho TA nhập UV; các cột còn lại ghi nhận cho TA phụ trách UV. Mỗi vòng đếm UV đang ở trạng thái của vòng đó hoặc các vòng sau (UV đã qua vòng sau thì được tính là đã qua vòng này). Onboard chỉ đếm UV Onboarded, khác SL đã tuyển ở bảng 3. Accepted gồm cả Cancelled onboard. Riêng cột Hủy nhận việc lấy UV có ngày đồng ý offer nằm trong kỳ. Time to Fill TB tô đỏ khi chậm hơn trung bình team.<br />Danh sách trạng thái từng cột: bật "Hiện Logic · Thời gian tính · Giải thích".</>}
+            logic={<>Mọi cột ghi nhận cho TA Owner (người gán UV vào request; người gán không phải TA thì tính cho TA PIC của request). Tổng CV đã xử lý và CV Apply đếm cùng danh sách trạng thái nên bằng nhau; UV đang ở Applied chỉ có trong CV Input mới của Funnel. Mỗi vòng đếm UV theo danh sách trạng thái ở Logic từng cột; UV đang đi tiếp (đang chờ phỏng vấn, Offering, Offer Accepted…) chưa được đếm. UV ứng tuyển nhiều job chỉ đếm 1 người, lấy job đi xa nhất. Cột Time to Fill lấy UV đã tuyển trong kỳ theo Thời gian tính. Onboard chỉ đếm UV Onboarded, khác SL đã tuyển ở bảng 3. Accepted gồm Cancelled onboard và Onboarded, chưa gồm Offer Accepted. Riêng cột Hủy nhận việc lấy UV có ngày đồng ý offer nằm trong kỳ. Time to Fill TB tô đỏ khi chậm hơn trung bình team trên 10%.<br />Danh sách trạng thái từng cột: bật "Hiện Logic · Thời gian tính · Giải thích".</>}
             timeText={TIME_INPUT}>
             {(() => {
               const onbMax = Math.max(0, ...tas.map((t) => funnelBy(t, 'Onboard').length));
@@ -1036,21 +1066,22 @@ export const RcTaDashboardPage: React.FC = () => {
               const cancelled = (t: string | null) => (t ? byTa(cancelledAll, t) : cancelledAll);
               return (
                 <TableWrap>
-                  <thead><tr><th className={TH0}>TA PIC</th>{FUNNEL.map((s) => <th key={s} className={TH}>{s}</th>)}<th className={TH}>Onboard / CV Apply</th><th className={TH}>Accepted / Offer</th><th className={`${TH} !whitespace-normal leading-tight`}>Time to Fill TB (ngày)</th><th className={`${TH} !whitespace-normal leading-tight`}>Hủy nhận việc (Cancelled onboard)</th></tr></thead>
+                  <thead><tr><th className={TH0}>TA Owner</th><th className={TH}>Tổng CV đã xử lý</th>{FUNNEL.slice(1).map((s) => <th key={s} className={TH}>{s}</th>)}<th className={TH}>Onboard / CV Apply</th><th className={TH}>Accepted / Offer</th><th className={`${TH} !whitespace-normal leading-tight`}>Time to Fill TB (ngày)</th><th className={`${TH} !whitespace-normal leading-tight`}>Hủy nhận việc (Cancelled onboard)</th></tr></thead>
                   <tbody>
-                    {[...tas, null].map((t) => {
+                    {[...tasUv, null].map((t) => {
                       const name = t || 'Tổng team';
                       const n = (s: FunnelStep) => funnelBy(t, s).length;
                       const tt = tth(t);
-                      const slow = !!t && tt.value != null && tthTeam.value != null && tt.value > tthTeam.value;
+                      const slow = !!t && tt.value != null && tthTeam.value != null && tt.value > tthTeam.value * 1.1;
                       return (
                         <tr key={name} className={t ? erp.tr : erp.totalRow}>
                           <td className={TD0}>{name}</td>
-                          {FUNNEL.map((s) => candCell(funnelBy(t, s), `${name} — ${s}`, `${name} · ${s}: ${n(s)} UV${s === 'CV Input mới' ? ' (ghi nhận cho TA nhập)' : ''}`, s === 'Onboard' && t ? dataBar(n(s), onbMax) : undefined))}
+                          {candCell(processedBy(t), `${name} — Tổng CV đã xử lý`, `${name} · Tổng CV đã xử lý: ${processedBy(t).length} UV`)}
+                          {FUNNEL.slice(1).map((s) => candCell(funnelBy(t, s), `${name} — ${s}`, `${name} · ${s}: ${n(s)} UV`, s === 'Onboard' && t ? dataBar(n(s), onbMax) : undefined))}
                           <NumCell v={pct1(ratio(n('Onboard'), n('CV Apply')))} tip={`Onboard ${n('Onboard')} / CV Apply ${n('CV Apply')}`} />
-                          <NumCell v={pct1(ratio(n('Accepted'), n('Offer')))} tip={`Accepted ${n('Accepted')} / Offer ${n('Offer')}\n(Accepted gồm Offer Accepted, Cancelled onboard, Onboarded)`} />
-                          <NumCell v={one(tt.value)} tip={`TB = ${int(tt.sum)} ngày / ${tt.n} UV có đủ 2 mốc (duyệt yêu cầu → accept offer)${slow ? '\nChậm hơn TB team' : ''}`} className={slow ? 'text-rose-700 font-semibold' : ''}
-                            onClick={tt.n ? () => open(`${name} — Time to Fill`, d.inputList.filter((c) => tt.ids.includes(c.id))) : undefined} />
+                          <NumCell v={pct1(ratio(n('Accepted'), n('Offer')))} tip={`Accepted ${n('Accepted')} / Offer ${n('Offer')}\n(Accepted gồm Cancelled onboard, Onboarded)`} />
+                          <NumCell v={one(tt.value)} tip={`TB = ${int(tt.sum)} ngày / ${tt.n} UV có đủ 2 mốc (nhận yêu cầu → accept offer)${slow ? '\nChậm hơn TB team > 10%' : ''}`} className={slow ? 'text-rose-700 font-semibold' : ''}
+                            onClick={tt.n ? () => open(`${name} — Time to Fill`, d.hiredList.filter((c) => tt.ids.includes(c.id))) : undefined} />
                           {candCell(cancelled(t), `${name} — Hủy nhận việc`, `${cancelled(t).length} UV Cancelled onboard có ngày đồng ý offer trong kỳ`)}
                         </tr>
                       );
@@ -1064,12 +1095,12 @@ export const RcTaDashboardPage: React.FC = () => {
 
           {/* Bảng 8 */}
           <Box id="t8" title="8 · Tỷ lệ chuyển đổi giữa các vòng [KỲ]" icon={Table2} time="input" noPad {...bx}
-            logic="Mỗi cột = SL vòng sau / SL vòng trước, lấy số liệu bảng 7. Hai cột cuối là tỷ lệ cả quá trình: Onboard / CV Apply và Onboard / Pass TA Screen."
+            logic="Mỗi cột = SL vòng sau / SL vòng trước, lấy số liệu bảng 7. Cột CV Apply / CV Input mới: CV Apply theo TA Owner, CV Input mới (như ở Funnel) theo TA Input (ô trống thì lấy người import), nên có thể vượt 100% khi TA Owner của UV không phải người nhập. Hai cột cuối là tỷ lệ cả quá trình: Onboard / CV Apply và Onboard / Pass TA Screen."
             timeText={TIME_INPUT}>
             <TableWrap>
-              <thead><tr><th className={TH0}>TA PIC</th>{CONV.map(([a, c, ex]) => <th key={a + c} className={`${TH} !whitespace-normal leading-tight`} title={ex}>{a} /<br /><span className="font-normal text-slate-500">{c}</span></th>)}</tr></thead>
+              <thead><tr><th className={TH0}>TA Owner</th>{CONV.map(([a, c, ex]) => <th key={a + c} className={`${TH} !whitespace-normal leading-tight`} title={ex}>{a} /<br /><span className="font-normal text-slate-500">{c}</span></th>)}</tr></thead>
               <tbody>
-                {[...tas, null].map((t) => {
+                {[...tasUv, null].map((t) => {
                   const name = t || 'Tổng team';
                   return (
                     <tr key={name} className={t ? erp.tr : erp.totalRow}>
@@ -1086,19 +1117,19 @@ export const RcTaDashboardPage: React.FC = () => {
                   {CONV.slice(0, 7).map(([a, c]) => <NumCell key={a} v={lbl(funnelBy(null, a).length, funnelBy(null, c).length)} tip={`${a} ${funnelBy(null, a).length} / ${c} ${funnelBy(null, c).length}`} />)}
                   <td className={TD} /><td className={TD} />
                 </tr>
-                {showNotes && <NoteRows lead={1} cols={CONV.map(([a, c, ex]) => ({ logic: `${a} / ${c} (số liệu bảng 7).`, explain: ex }))} />}
+                {showNotes && <NoteRows lead={1} cols={CONV.map(([a, c, ex]) => ({ logic: c === 'CV Input mới' ? 'CV Apply (bảng 7) / CV Input mới (Funnel).' : `${a} / ${c} (số liệu bảng 7).`, explain: ex }))} />}
               </tbody>
             </TableWrap>
           </Box>
 
           {/* Bảng 9 */}
-          <Box id="t9" title="9 · Time in stage – số ngày trung bình [KỲ]" icon={Table2} time="input" noPad {...bx}
-            logic="Mỗi chặng = số ngày trung bình giữa 2 mốc; chỉ tính UV có đủ cả 2 mốc ngày (UV thiếu mốc không tính là 0). Time to Fill = từ ngày yêu cầu được duyệt đến ngày UV đồng ý offer. Time to Start = Time to Fill + chặng Accept → Onboard. Cycle Time = tổng 6 chặng, từ Apply đến Onboard. Số tô đỏ: chậm hơn trung bình team của chặng đó trên 10%."
-            timeText={TIME_INPUT}>
+          <Box id="t9" title="9 · Time in stage – số ngày trung bình [KỲ]" icon={Table2} time="hired" noPad {...bx}
+            logic="Tính theo TA Owner của UV, lấy UV đã tuyển trong kỳ (như bảng 3). Ngày UV đồng ý offer lấy theo ngày TA gửi thông tin onboard sang HCNS. Mỗi chặng = số ngày trung bình giữa 2 mốc; chỉ tính UV có đủ cả 2 mốc ngày (UV thiếu mốc không tính là 0). Time to Fill = từ ngày nhận yêu cầu đến ngày UV đồng ý offer. Time to Start = Time to Fill + chặng Accept → Onboard. Cycle Time = tổng 6 chặng, từ Apply đến Onboard. Chặng nào chưa có số thì Time to Start, Cycle Time hiện '-'. Số tô đỏ ở 6 chặng và Time to Fill: chậm hơn trung bình team trên 10%."
+            timeText={TIME_HIRED}>
             <TableWrap>
-              <thead><tr><th className={TH0}>TA PIC</th>{STAGE_STEPS.map((s) => <th key={s.key} className={TH} title={STAGE_NOTE[s.key].explain}>{s.label}</th>)}<th className={TH}>Time to Fill<br /><span className="font-normal text-slate-500">duyệt yêu cầu → UV nhận offer</span></th><th className={TH}>Time to Start<br /><span className="font-normal text-slate-500">duyệt yêu cầu → UV đi làm</span></th><th className={TH}>Cycle Time<br /><span className="font-normal text-slate-500">UV ứng tuyển → UV đi làm</span></th></tr></thead>
+              <thead><tr><th className={TH0}>TA Owner</th>{STAGE_STEPS.map((s) => <th key={s.key} className={TH} title={STAGE_NOTE[s.key].explain}>{s.label}</th>)}<th className={TH}>Time to Fill<br /><span className="font-normal text-slate-500">nhận yêu cầu → UV nhận offer</span></th><th className={TH}>Time to Start<br /><span className="font-normal text-slate-500">nhận yêu cầu → UV đi làm</span></th><th className={TH}>Cycle Time<br /><span className="font-normal text-slate-500">UV ứng tuyển → UV đi làm</span></th></tr></thead>
               <tbody>
-                {[...tas, null].map((t) => {
+                {[...tasUv, null].map((t) => {
                   const name = t || 'Tổng team';
                   const tt = tth(t);
                   return (
@@ -1109,9 +1140,9 @@ export const RcTaDashboardPage: React.FC = () => {
                         const team = stage(null, s).value;
                         const slow = !!t && a.value != null && team != null && a.value > team * 1.1;
                         return <NumCell key={s.key} v={one(a.value)} tip={`${s.label}: TB = ${int(a.sum)} ngày / ${a.n} UV có đủ 2 mốc${slow ? '\nChậm hơn TB team > 10%' : ''}`} className={slow ? 'text-rose-700 font-semibold' : ''}
-                          onClick={a.n ? () => open(`${name} — ${s.label}`, d.inputList.filter((c) => a.ids.includes(c.id))) : undefined} />;
+                          onClick={a.n ? () => open(`${name} — ${s.label}`, d.hiredList.filter((c) => a.ids.includes(c.id))) : undefined} />;
                       })}
-                      <NumCell v={one(tt.value)} className="font-semibold" tip={`TB = ${int(tt.sum)} ngày / ${tt.n} UV có đủ 2 mốc (ngày duyệt yêu cầu, ngày accept offer)`} onClick={tt.n ? () => open(`${name} — Time to Fill`, d.inputList.filter((c) => tt.ids.includes(c.id))) : undefined} />
+                      <NumCell v={one(tt.value)} className={`font-semibold ${t && tt.value != null && tthTeam.value != null && tt.value > tthTeam.value * 1.1 ? 'text-rose-700' : ''}`} tip={`TB = ${int(tt.sum)} ngày / ${tt.n} UV có đủ 2 mốc (ngày nhận yêu cầu, ngày accept offer)`} onClick={tt.n ? () => open(`${name} — Time to Fill`, d.hiredList.filter((c) => tt.ids.includes(c.id))) : undefined} />
                       <NumCell v={one(tts(t))} className="font-semibold" tip={`Time to Fill ${one(tt.value)} + Accept → Onboard ${one(stage(t, STAGE_STEPS[5]).value)}`} />
                       <NumCell v={one(cycle(t))} className="font-semibold" tip={`Tổng 6 chặng: ${STAGE_STEPS.map((s) => one(stage(t, s).value)).join(' + ')}`} />
                     </tr>
@@ -1124,7 +1155,7 @@ export const RcTaDashboardPage: React.FC = () => {
 
           {/* Bảng 10 */}
           <Box id="t10" title={`10 · Hiệu quả nguồn tuyển – UV onboard theo nguồn theo tháng [NĂM – cột Tổng = KỲ] — năm ${f.year}`} icon={Table2} time="hired" noPad {...bx}
-            logic={<>Số UV tuyển được theo nguồn tuyển của UV.<br />• Thời gian tính 1: đếm UV Offer Accepted hoặc Onboarded, không gồm Cancelled onboard.<br />• Thời gian tính 2: chỉ đếm UV Onboarded.<br />• % Tỷ trọng = Tổng kỳ của nguồn / Tổng kỳ của mọi nguồn.<br />• Kênh: nhóm nguồn theo danh mục nguồn tuyển; nguồn Other thuộc kênh TA Hunt (TA tự tìm kiếm).</>}
+            logic={<>Số UV tuyển được theo nguồn tuyển của UV. Đếm cả team, không đổi khi chọn ô lọc TA.<br />• Thời gian tính 1: đếm UV Offer Accepted hoặc Onboarded, không gồm Cancelled onboard.<br />• Thời gian tính 2: chỉ đếm UV Onboarded.<br />• % Tỷ trọng = Tổng kỳ của nguồn / Tổng kỳ của mọi nguồn.<br />• Kênh: nhóm nguồn theo danh mục nguồn tuyển; nguồn Other thuộc kênh TA Hunt (TA tự tìm kiếm).</>}
             timeText={TIME_HIRED_YEAR}
             explain="Cho biết UV tuyển được đến từ kênh nào nhiều nhất, để biết nên tập trung vào kênh nào.">
             <p className="px-3 py-1.5 text-[11.5px] text-slate-600 border-b border-slate-200 bg-[#f8fafc]">Đang tính theo: <b className="text-[#1e3a5f]">{TIME_BASIS_LABEL[b]}</b> (đổi tại ô Thời gian tính)</p>
@@ -1193,7 +1224,7 @@ export const RcTaDashboardPage: React.FC = () => {
 };
 
 const CONV: [FunnelStep, FunnelStep, string][] = [
-  ['CV Apply', 'CV Input mới', 'Bao nhiêu % hồ sơ nhập lên đã ứng tuyển vào job.'],
+  ['CV Apply', 'CV Input mới', 'Bao nhiêu % hồ sơ nhập lên đã ứng tuyển vào job (CV Apply theo TA Owner, CV Input mới theo TA Input).'],
   ['Pass TA Screen', 'CV Apply', 'Bao nhiêu % hồ sơ ứng tuyển được TA lọc đạt.'],
   ['Pass HM Screen', 'Pass TA Screen', 'Bao nhiêu % hồ sơ TA gửi được Khối / BP duyệt.'],
   ['Pass Interview', 'Pass HM Screen', 'Bao nhiêu % UV được duyệt CV đã phỏng vấn đạt.'],
@@ -1206,17 +1237,17 @@ const CONV: [FunnelStep, FunnelStep, string][] = [
 const st = (k: Exclude<FunnelStep, 'CV Input mới'>) => `Số UV ở các trạng thái: ${FUNNEL_STAGES[k].map((x) => (x === 'Cancelled Onboard' ? 'Cancelled onboard' : x)).join(', ')}.`;
 /** Ghi chú từng cột bảng 7 (theo file mẫu). */
 const T7_NOTES: ColNote[] = [
-  { logic: 'Số UV mới được nhập lên IMIS, ghi nhận cho TA nhập.', explain: 'Tổng số hồ sơ TA nhập lên IMIS trong kỳ.' },
+  { logic: `Số UV ở các trạng thái: ${PROCESSED_STAGES.map((x) => (x === 'Cancelled Onboard' ? 'Cancelled onboard' : x)).join(', ')}.`, explain: 'Số hồ sơ nhập trong kỳ đã có kết quả xử lý hoặc đang Pending.' },
   { logic: st('CV Apply'), explain: 'Số hồ sơ đã ứng tuyển vào job.' },
-  { logic: st('Pass TA Screen'), explain: 'Số hồ sơ TA lọc đạt. UV đã qua vòng sau thì được tính là đã qua vòng này.' },
+  { logic: st('Pass TA Screen'), explain: 'Số hồ sơ TA lọc đạt và đã có kết quả ở các vòng sau.' },
   { logic: st('Pass HM Screen'), explain: 'Số hồ sơ được Khối / BP duyệt CV đạt.' },
   { logic: st('Pass Interview'), explain: 'Số UV phỏng vấn đạt.' },
   { logic: st('Offer'), explain: 'Số UV được gửi offer.' },
   { logic: st('Accepted'), explain: 'Số UV đồng ý nhận offer, kể cả UV sau đó hủy nhận việc.' },
   { logic: st('Onboard'), explain: 'Số UV đã đi làm.' },
   { logic: 'Onboard / CV Apply.', explain: 'Trong số UV apply, bao nhiêu % đi làm.' },
-  { logic: 'Accepted / Offer. Accepted gồm Offer Accepted, Cancelled onboard, Onboarded.', explain: 'Trong số UV nhận offer, bao nhiêu % đồng ý.' },
-  { logic: 'Số ngày trung bình từ ngày yêu cầu được duyệt đến ngày UV đồng ý offer (như bảng 9).', explain: 'Trung bình mất bao nhiêu ngày từ lúc yêu cầu được duyệt đến khi UV đồng ý offer.' },
+  { logic: 'Accepted / Offer, lấy đúng số của 2 cột bên trái.', explain: 'Trong số UV nhận offer, bao nhiêu % đồng ý.' },
+  { logic: 'Số ngày trung bình từ ngày nhận yêu cầu đến ngày TA gửi thông tin onboard sang HCNS (như bảng 9).', time: 'Theo Thời gian tính: UV đã tuyển trong kỳ, không theo ngày nhập UV.', explain: 'Trung bình mất bao nhiêu ngày từ lúc nhận yêu cầu đến khi UV đồng ý offer.' },
   { logic: 'Số UV ở trạng thái Cancelled onboard (đã đồng ý offer nhưng hủy onboard) có ngày đồng ý offer nằm trong kỳ đang xem — khác các cột khác tính theo ngày nhập UV. Không tính vào SL đã tuyển.', explain: 'Số UV đã đồng ý nhận việc nhưng sau đó hủy, không đi làm.' },
 ];
 /** Ghi chú từng cột bảng 9 (theo file mẫu). */
@@ -1227,7 +1258,7 @@ const STAGE_NOTE: Record<string, ColNote> = {
   intv: { logic: 'Số ngày trung bình từ Interview vòng cuối đến Offer. Chỉ tính UV có đủ cả 2 mốc ngày.', explain: 'Bao nhiêu ngày từ phỏng vấn vòng cuối đến khi gửi offer.' },
   offer: { logic: 'Số ngày trung bình từ Offer đến ngày UV đồng ý offer. Chỉ tính UV có đủ cả 2 mốc ngày.', explain: 'UV mất bao nhiêu ngày để trả lời offer.' },
   accept: { logic: 'Số ngày trung bình từ ngày UV đồng ý offer đến ngày Onboard. Chỉ tính UV có đủ cả 2 mốc ngày.', explain: 'Từ khi UV đồng ý đến ngày đi làm.' },
-  fill: { logic: 'Số ngày trung bình từ ngày yêu cầu tuyển dụng được duyệt đến ngày UV đồng ý offer. Chỉ tính UV có đủ cả 2 mốc ngày.', explain: 'Từ lúc yêu cầu tuyển được duyệt đến khi UV đồng ý offer.' },
-  start: { logic: 'Time to Fill + chặng Accept → Onboard.', explain: 'Từ lúc yêu cầu tuyển được duyệt đến khi UV đi làm.' },
+  fill: { logic: 'Số ngày trung bình từ ngày nhận yêu cầu tuyển dụng đến ngày UV đồng ý offer. Chỉ tính UV có đủ cả 2 mốc ngày.', explain: 'Từ lúc nhận yêu cầu tuyển đến khi UV đồng ý offer.' },
+  start: { logic: 'Time to Fill + chặng Accept → Onboard.', explain: 'Từ lúc nhận yêu cầu tuyển đến khi UV đi làm.' },
   cycle: { logic: 'Tổng 6 chặng, từ Apply đến Onboard.', explain: 'Từ khi UV ứng tuyển đến khi UV đi làm.' },
 };

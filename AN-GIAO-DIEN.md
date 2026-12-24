@@ -50,11 +50,14 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | MarCom (Sinh nhật / Email tự động) | Kênh đăng bài Microsoft Teams (bật đăng, giờ đăng, khoá ảnh) — `TEAMS_POST_ENABLED = false` | `src/marcom/marcomData.ts`, `src/components/marcom/MarcomEmailPage.tsx` |
 | Overtime | Tab "OT vào lương" và "Quy tắc tính" — CHỈ-PROTOTYPE (minh hoạ logic, không có trên màn thật) | `src/components/OvertimePage.tsx` |
 | Khế ước vay | Tab "Lịch đến hạn" (dạng Theo ngày, Theo tháng, Biểu đồ) — ẩn 22/12/2026, thay bằng tab "Biểu đồ"; `SHOW_SCHEDULE_TAB = false` | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` (`ScheduleTab`), `src/components/loan/LoanScheduleCharts.tsx` |
-| Khế ước vay | Nút "Nạp lại dữ liệu mẫu" — CHỈ-PROTOTYPE | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
-| Khế ước vay | Chú thích công thức cột: dòng ngay dưới tiêu đề cột, biểu tượng ⓘ cạnh tiêu đề, dòng công thức cuối bảng và nút "Ẩn / Hiện chú thích cột" — CHỈ-PROTOTYPE, chỉ để chốt công thức với người dùng (22/12/2026). Nội dung công thức dùng làm nguồn khi viết SRS phần logic, nhưng không mô tả các chú thích này như chức năng trên màn | `src/components/loan/FormulaNote.tsx`, `src/components/loan/LoanGrid.tsx`, `src/components/loan/LoanPage.tsx` |
+| Khế ước vay | Bộ 19 trường hợp mẫu của tab Hạn mức tín dụng (đơn vị MAU01–MAU19, MAU17 và MAU18 lấy theo bảng tính Kế toán) và nút "Thêm / Xoá trường hợp mẫu" — CHỈ-PROTOTYPE, để đối chiếu công thức (22/12/2026) | `src/business/loanCases.ts`, `src/business/loanStore.ts`, `src/components/loan/LoanPage.tsx` |
+| Khế ước vay | Nút "Xoá dữ liệu" và "Nạp lại dữ liệu mẫu" (có hỏi lại, luôn giữ Danh mục) — CHỈ-PROTOTYPE. Từ 22/12/2026 màn mở ra không có dữ liệu mẫu cũ, chỉ có Danh mục và bộ trường hợp mẫu | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
+| Khế ước vay | Chú thích công thức cột: dòng ngay dưới tiêu đề cột (mặc định ẩn từ 22/12/2026, bấm nút mới hiện), biểu tượng ⓘ cạnh tiêu đề, khối công thức và thao tác cuối bảng ở mọi tab (mặc định ẩn từ 23/12/2026, cùng nút bật) và nút "Ẩn / Hiện chú thích cột" — CHỈ-PROTOTYPE, chỉ để chốt công thức với người dùng (22/12/2026). Nội dung công thức dùng làm nguồn khi viết SRS phần logic, nhưng không mô tả các chú thích này như chức năng trên màn | `src/components/loan/FormulaNote.tsx`, `src/components/loan/LoanGrid.tsx`, `src/components/loan/LoanPage.tsx` |
+| Công nợ phải thu (tab Công nợ phải thu và Công nợ khó đòi) | 2 dòng trên bảng: "Đang xem với tư cách…" và "Email nhắc công nợ" — ẩn 23/12/2026; `SHOW_INFO_ROWS = false`. Email nhắc vẫn gửi theo màn Phân quyền | `src/components/ReceivablePage.tsx` |
 | Công nợ phải thu › Phân quyền | Khung "Email thông báo đã gửi trong phiên" (hộp thư giả lập email Đã điều chỉnh lịch TT / Phát sinh khoản thu) — CHỈ-PROTOTYPE; hệ thống thật chỉ gửi email, không có danh sách trên màn (16/12/2026, CR-20261216-002) | `src/components/ReceivablePermissionPage.tsx`, `src/business/ReceivableContext.tsx` (`outbox`) |
 | Tuyển dụng › Dashboard team TA | Khối "Phân quyền — Dashboard team TA" (ma trận quyền View / Export / EditRp) — CHỈ-PROTOTYPE; hệ thống thật cấp quyền ở Quản trị › Vai trò (16/12/2026) | `src/components/recruitment/RcTaDashboardPage.tsx` |
 | Công nợ phải trả › Dashboard | Nút "+ Dữ liệu test (150 khoản)" / "Bỏ dữ liệu test" ở thanh đầu tab — CHỈ-PROTOTYPE: sinh 150 khoản chi giả (mã `AP-test-*`, nội dung "(dữ liệu test)") để xem Dashboard và lưới khi dữ liệu lớn (21/12/2026) | `src/components/PayablePage.tsx`, `src/business/payableStore.ts` (`addTestPayables`) |
+| Quản lý hợp đồng › Chi tiết | Mốc mẫu (khi PAKD chưa nhập mốc) — CHỈ-PROTOTYPE, không tính vào chỉ số nào (22/12/2026) | `src/business/contractStore.ts`, `src/components/BizContractPage.tsx` |
 
 ## 4. Logic còn trong code nhưng không có trên giao diện / không còn dùng
 
@@ -63,7 +66,6 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 - `CandidatePage` `pageSize` / `currentPage` / `paged` — không dùng để hiển thị (bảng ứng viên phân trang bằng DataTable).
 - `ResourcesTab` — kỳ phân bổ không có ô nhập, luôn lấy thời gian dự án.
 - Dashboard team TA `TaFilter.statuses` — trạng thái yêu cầu cố định "Đang tuyển", không có ô lọc (D-1, D-2); chỉ hiện ở dòng meta. `src/recruitment/rc/taDash.ts`
-- Dashboard team TA `JobShare.share` — hệ số chia SL theo số TA PIC, luôn = 1 vì mỗi job 1 TA PIC (D-5). `src/recruitment/rc/taDash.ts`
 - Mục tiêu kinh doanh `GdkTab` — các nhánh cho CFO / BOD (`!canEdit`, `companyEdit`: khối "Tất cả" ở chế độ lập, ô Kỳ kế hoạch chỉ xem) không còn tới được: từ 21/12/2026 CFO / BOD dùng tab *Tổng hợp mục tiêu* (`ReviewerTab`, CR-20261221-001). `src/components/BizTargetPage.tsx`
 
 ## 5. Trường dữ liệu không hiện trên giao diện

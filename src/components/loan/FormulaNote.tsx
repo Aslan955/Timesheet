@@ -15,7 +15,9 @@ export interface FormulaItem {
   src?: string;
 }
 
-export const FormulaNote: React.FC<{ items: FormulaItem[]; unit?: string | false; note?: React.ReactNode; testid?: string }> = ({ items, unit = 'VNĐ', note, testid }) => (
+export const FormulaNote: React.FC<{ items: FormulaItem[]; unit?: string | false; note?: React.ReactNode; testid?: string }> = ({ items, unit = 'VNĐ', note, testid }) =>
+  // @an-giao-dien CHỈ-PROTOTYPE: ẩn cùng chú thích cột (anh Nam 23/12/2026), bấm "Hiện chú thích cột" ở đầu màn mới hiện.
+  !useColNotes() ? null : (
   <div className="leading-[1.6]" data-testid={testid}>
     <p>
       {unit && (
@@ -63,15 +65,15 @@ export const HintBody: React.FC<{ hint: HintDef; title?: string; grid?: string; 
 };
 
 // --------------------------------------------------------------------------
-// Dòng chú thích hiện sẵn ngay dưới tiêu đề cột (anh Nam 22/12/2026): bật để chốt với người dùng, chốt xong bấm ẩn.
-// Lưu theo trình duyệt; mặc định hiện.
+// Dòng chú thích hiện sẵn ngay dưới tiêu đề cột (anh Nam 22/12/2026): bật để chốt với người dùng.
+// Mặc định ẨN (anh Nam 22/12/2026), bấm "Hiện chú thích cột" ở đầu màn để mở lại; lưu theo trình duyệt.
 // --------------------------------------------------------------------------
-const NOTE_KEY = 'imis.loan.colNotes';
+const NOTE_KEY = 'imis.loan.colNotes.v2';
 let notesOn = (() => {
   try {
-    return localStorage.getItem(NOTE_KEY) !== '0';
+    return localStorage.getItem(NOTE_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 })();
 const NSUBS = new Set<() => void>();
@@ -252,8 +254,7 @@ const HM = 'tab Hạn mức tín dụng';
 /** Hợp đồng hạn mức khai báo 1 lần ở popup này; bảng chỉ hiện lại, sửa tại ô khi cần (anh Nam 22/12/2026). */
 const ADD_LINE = 'popup Thêm hạn mức';
 const TSBD_NEED = 'TSBĐ cần có = Σ {loan.rest} × Tỷ lệ TSBĐ Vay + Σ {guarantee.amount} chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành';
-const LIMIT_RULE =
-  '2 nhóm dùng chung trần = hạn mức lớn hơn. Nhóm có hạn mức nhỏ hơn: min(Hạn mức được cấp − Đã sử dụng của nhóm; Hạn mức lớn hơn − Đã sử dụng cả 2 nhóm). Nhóm có hạn mức lớn hơn: min(Hạn mức được cấp − Đã sử dụng của nhóm; Còn của nhóm nhỏ + chênh lệch 2 hạn mức). Hợp đồng hết hạn chưa cấp lại = 0.';
+const LIMIT_RULE = 'Số đã sử dụng của cả 2 nhóm đều trừ vào mỗi hạn mức; âm thì hiện 0. Hợp đồng hết hạn chưa cấp lại = 0.';
 /** Chú thích từng cột theo bảng (id của useGrid) — khoá = key cột. */
 export const COL_HINTS: Record<string, Record<string, HintDef>> = {
   line: {
@@ -268,12 +269,12 @@ export const COL_HINTS: Record<string, Record<string, HintDef>> = {
     to: { f: 'Ngày hết hiệu lực, tự điền = Từ ngày + 12 tháng khi thêm hạn mức. Bấm ô để sửa khi cần. Qua ngày này mà chưa cấp lại ⇒ cột 11, 12 = 0, không vay / bảo lãnh mới được.', src: `${ADD_LINE} › Hiệu lực đến` },
     limitLoan: { f: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC theo hợp đồng tín dụng. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Hạn mức Vay, BLTT, LC`, to: '{line.r1}; {line.r2}' },
     limitBl: { f: 'Hạn mức ngân hàng cấp cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác theo hợp đồng tín dụng. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Hạn mức bảo lãnh khác`, to: '{line.r1}; {line.r2}' },
-    u1: { f: '= Σ {loan.rest} + Σ {guarantee.amount} của LC chưa tất toán (cùng ngân hàng – đơn vị).', src: '{loan.rest}; {guarantee.amount}' },
+    u1: { f: '= Σ {loan.rest} + Σ {guarantee.amount} của BLTT, LC chưa tất toán (cùng ngân hàng – đơn vị).', src: '{loan.rest}; {guarantee.amount}' },
     u2: { f: '= Σ {guarantee.amount} của bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán (quá hạn chưa tất toán vẫn tính).', src: '{guarantee.amount}' },
-    r1: `Cột 11 = min(cột 7 − cột 9; …). ${LIMIT_RULE}`,
-    r2: `Cột 12 = min(cột 8 − cột 10; …). ${LIMIT_RULE}`,
-    c1: { f: `= (TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay. ${TSBD_NEED}. "—" = không yêu cầu TSBĐ.`, src: '{asset.credit}' },
-    c2: { f: `= (TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất. Tài sản Dự kiến không tính. ${TSBD_NEED}.`, src: '{asset.credit}' },
+    r1: `Cột 11 = cột 7 − cột 9 − cột 10. ${LIMIT_RULE}`,
+    r2: `Cột 12 = cột 8 − cột 9 − cột 10. ${LIMIT_RULE}`,
+    c1: { f: `= (TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay (BLTT, LC chia tỷ lệ riêng, xem ở popup Thêm bảo lãnh). ${TSBD_NEED}. "—" = không yêu cầu TSBĐ.`, src: '{asset.credit}' },
+    c2: { f: `= (TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất (từng loại chia tỷ lệ riêng, xem ở popup Thêm bảo lãnh). Tài sản Dự kiến không tính. ${TSBD_NEED}.`, src: '{asset.credit}' },
   },
   asset: {
     bank: { f: 'Ngân hàng nhận thế chấp — chọn khi thêm tài sản.', src: DM },
@@ -308,7 +309,7 @@ export const COL_HINTS: Record<string, Record<string, HintDef>> = {
     interest: { f: 'Lãi kỳ của kỳ đang chạy (hoặc kỳ kế tiếp); "trả dd/mm" = {interest.to}.', src: '{interest.interest}' },
   },
   guarantee: {
-    kind: 'Chọn: dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, Phát hành LC, khác (nhập tên). LC dùng hạn mức Vay, BLTT, LC; loại khác dùng hạn mức BL khác.',
+    kind: 'Chọn: dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, thanh toán (BLTT), Phát hành LC, khác (nhập tên). BLTT, LC dùng hạn mức Vay, BLTT, LC; loại khác dùng hạn mức BL khác.',
     number: 'Số thư bảo lãnh, nhập tay.',
     bank: { f: 'Chọn khi thêm bảo lãnh.', src: DM },
     entity: { f: 'Chọn khi thêm bảo lãnh.', src: DM },
@@ -316,9 +317,9 @@ export const COL_HINTS: Record<string, Record<string, HintDef>> = {
     from: 'Ngày phát hành, nhập tay.',
     to: { f: 'Nhập tay. Dòng dưới: còn n ngày / Quá hạn n ngày (chưa tất toán, vẫn chiếm hạn mức) / Tất toán dd/mm.', to: 'tab Biểu đồ › Bảo lãnh đến hạn tất toán' },
     amount: {
-      f: 'Nhập tay, không vượt Được dùng tối đa của nhóm (LC: min({line.r1}; {line.c1}) · loại khác: min({line.r2}; {line.c2})). Giá trị × Tỷ lệ TSBĐ (chốt lúc phát hành) cộng vào TSBĐ cần có.',
+      f: 'Nhập tay, không vượt Được dùng tối đa của nhóm (BLTT, LC: min({line.r1}; còn theo TSBĐ của loại) · loại khác: min({line.r2}; còn theo TSBĐ của loại)). Giá trị × Tỷ lệ TSBĐ (chốt lúc phát hành) cộng vào TSBĐ cần có.',
       src: `${HM} (Được dùng tối đa, Tỷ lệ TSBĐ)`,
-      to: 'LC ⇒ {line.u1}; loại khác ⇒ {line.u2}; TSBĐ cần có ⇒ {line.c1}, {line.c2}',
+      to: 'BLTT, LC ⇒ {line.u1}; loại khác ⇒ {line.u2}; TSBĐ cần có ⇒ {line.c1}, {line.c2}',
     },
   },
   interest: {

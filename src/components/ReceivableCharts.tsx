@@ -34,8 +34,8 @@ const pct = (v: number, max: number) => `${max > 0 ? Math.max(0, (v / max) * 100
 /** Độ dài thanh ngang: chừa ~120px bên phải cho nhãn số tiền để nhãn không tràn khung. */
 const barW = (v: number, max: number) => `calc((100% - 120px) * ${max > 0 ? Math.max(0, v / max) : 0})`;
 
-// ---------- Kích đúp vào biểu đồ ⇒ mở tab Thông số chính lọc đúng các khoản đó ----------
-/** Tiêu chí chuyển sang tab Thông số chính: nhãn hiển thị, danh sách công nợ, phạm vi Khối / Dự án của biểu đồ. */
+// ---------- Kích đúp vào biểu đồ ⇒ mở tab Công nợ phải thu lọc đúng các khoản đó ----------
+/** Tiêu chí chuyển sang tab Công nợ phải thu: nhãn hiển thị, danh sách công nợ, phạm vi Khối / Dự án của biểu đồ. */
 export type ChartPick = { label: string; ids: string[]; div: string; proj: string };
 const PickCtx = React.createContext<((p: ChartPick) => void) | null>(null);
 /** Hàm gọi khi kích đúp: part = phần được chọn (cột / miếng / dòng), rỗng = cả biểu đồ. */
@@ -116,7 +116,7 @@ const DataTable: React.FC<{ head: string[]; rows: (string | number)[][]; total?:
 
 /** Ô ghi chú khi rê chuột — đặt theo vị trí chuột trong khung biểu đồ, lật sang trái khi gần mép phải. */
 type Tip = { x: number; y: number; w: number; body: React.ReactNode } | null;
-/** dblHint: ghi chú "Kích đúp để xem các khoản này ở tab Thông số chính" ở cuối ô ghi chú. */
+/** dblHint: ghi chú "Kích đúp để xem các khoản này ở tab Công nợ phải thu" ở cuối ô ghi chú. */
 const useTip = (dblHint = false) => {
   const ref = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<Tip>(null);
@@ -130,7 +130,7 @@ const useTip = (dblHint = false) => {
       style={{ top: tip.y + 14, ...(tip.x > tip.w - 230 ? { right: tip.w - tip.x + 12 } : { left: tip.x + 12 }) }}
     >
       {tip.body}
-      {dblHint && <div className="mt-1.5 pt-1 border-t border-slate-100 text-[10.5px] text-slate-400">Kích đúp để xem các khoản này ở tab Thông số chính</div>}
+      {dblHint && <div className="mt-1.5 pt-1 border-t border-slate-100 text-[10.5px] text-slate-400">Kích đúp để xem các khoản này ở tab Công nợ phải thu</div>}
     </div>
   );
   return { ref, show, hide: () => setTip(null), node };
@@ -157,9 +157,9 @@ type VBar = {
   tipExtra?: [string, string][];
   /** Công nợ thuộc cột này (để tính thông tin phụ). */
   match?: (r: Receivable) => boolean;
-  /** Mã công nợ của cột (kích đúp ⇒ lọc ở tab Thông số chính). */
+  /** Mã công nợ của cột (kích đúp ⇒ lọc ở tab Công nợ phải thu). */
   ids?: string[];
-  /** Cột là 1 khối / 1 dự án ⇒ kích đúp đặt luôn bộ lọc Khối / Mã dự án ở tab Thông số chính. */
+  /** Cột là 1 khối / 1 dự án ⇒ kích đúp đặt luôn bộ lọc Khối / Mã dự án ở tab Công nợ phải thu. */
   scope?: { div?: string; proj?: string };
 };
 /** Bước chia trục: 1 / 2 / 5 × 10^k, khoảng 8 vạch. */

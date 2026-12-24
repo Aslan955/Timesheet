@@ -3,7 +3,7 @@
  * "Gửi Nam - 02.10.26 - Lập PAKD.xlsx". Mỗi sheet là 1 trạng thái dự án:
  *
  *  • ĐÃ KÝ (sheet "Lập PAKD")
- *      1. Thông tin dự án: Số HĐ · Ngày ký trên HĐ · Ngày ký thực tế · Giá trị HĐ
+ *      1. Thông tin dự án: Số HĐ · Ngày ký trên HĐ · Ngày cập nhật hợp đồng (tự lấy) · Giá trị HĐ
  *      2. Tiến độ & phạm vi (theo HĐ): Bắt đầu · Kết thúc (tháng) · Số tháng · Phạm vi công việc
  *      3. Nghiệm thu, ghi nhận doanh thu & thu tiền (theo mốc)
  *      4. Chi phí (6 nhóm: SX, KD, Dự phòng SX/KD, Thưởng SX/KD)
@@ -18,6 +18,7 @@
  * ĐVT nhập liệu: VNĐ. Tháng lưu dạng YYYY-MM, hiển thị MM/YYYY.
  */
 import type { BizMonthRow } from './BusinessProjectContext';
+import type { JvShare } from './jvPartnerStore';
 
 export type PakdContractState = 'Đã ký' | 'Chưa ký';
 export const COST_GROUPS = ['Sản xuất', 'Kinh doanh', 'Dự phòng sản xuất', 'Dự phòng kinh doanh', 'Thưởng sản xuất', 'Thưởng kinh doanh'] as const;
@@ -38,6 +39,10 @@ export interface PakdMilestone {
   submitMonth: string; // Thời gian gửi hồ sơ (YYYY-MM)
   condition: string; // Điều kiện nghiệm thu
   waitDays: number; // Thời gian chờ (ngày)
+  /** Thực hiện mốc, nhập ở bản điều chỉnh; bỏ trống (undefined) = giữ ngày đang áp dụng (D-26, D-27). */
+  sentDate?: string;
+  acceptedDate?: string;
+  actualNote?: string;
 }
 /**
  * Một khoản mục chi phí, lập kế hoạch theo tháng (thời điểm = các tháng thực hiện dự án):
@@ -69,8 +74,15 @@ export interface PakdFormData {
   // Đã ký
   contractNo: string;
   contractDate: string; // ngày ký trên HĐ (YYYY-MM-DD)
-  actualSignDate: string; // ngày ký thực tế
+  /** @deprecated 23/12/2026 — thay bằng Ngày cập nhật hợp đồng (contract.updatedAt), không còn đọc. */
+  actualSignDate: string;
   contractValue: number;
+  /**
+   * Liên danh (anh Nam 22/12/2026): nhập ngay trong PAKD mục 1.2, đồng bộ 2 chiều với popup hợp đồng / màn Quản lý hợp đồng.
+   * Chỉ ghi nhận — doanh thu PAKD vẫn tính 100% giá trị HĐ. undefined = PAKD lập trước khi có trường này ⇒ lấy theo hợp đồng của dự án.
+   */
+  jointVenture?: boolean;
+  jvShares?: JvShare[];
   startMonth: string;
   endMonth: string;
   milestones: PakdMilestone[];
@@ -236,6 +248,10 @@ export const cashflowSeries = (f: PakdFormData) => {
   });
 };
 
+/** Kiểm tra ngày thực hiện mốc, dùng chung cho PAKD và hợp đồng ngoài dự án. Được nhập ngày tương lai (D-31). */
+export const msDateError = (sent: string, acc: string) =>
+  acc && !sent ? 'Nhập ngày gửi hồ sơ trước ngày nghiệm thu.' : acc && acc < sent ? 'Ngày nghiệm thu không được trước ngày gửi hồ sơ.' : '';
+
 /** Kiểm tra các trường bắt buộc (*) trước khi gửi duyệt. Trả về danh sách lỗi. */
 export const validatePakd = (f: PakdFormData): string[] => {
   const e: string[] = [];
@@ -271,10 +287,10 @@ export const phasesToCosts = (f: PakdFormData): PakdCost[] =>
       ];
     });
 
-/** Đồng bộ thông tin hợp đồng (cập nhật ở khung Hợp đồng) vào PAKD: tình trạng Đã ký, số HĐ, ngày ký, giá trị, kỳ thực hiện. */
+/** Đồng bộ thông tin hợp đồng (cập nhật ở khung Hợp đồng) vào PAKD: tình trạng Đã ký, số HĐ, ngày ký, giá trị, kỳ thực hiện, liên danh. */
 export const syncContractToPakd = (
   f: PakdFormData | undefined,
-  c: { number: string; signDate: string; value: number; from: string; to: string },
+  c: { number: string; signDate: string; value: number; from: string; to: string; jointVenture?: boolean; jvShares?: JvShare[] },
 ): PakdFormData | undefined => {
   if (!f) return f;
   const wasUnsigned = f.contractState === 'Chưa ký';
@@ -285,8 +301,9 @@ export const syncContractToPakd = (
     contractState: 'Đã ký',
     contractNo: c.number || f.contractNo,
     contractDate: c.signDate || f.contractDate,
-    actualSignDate: c.signDate || f.actualSignDate,
     contractValue: c.value || f.contractValue,
+    jointVenture: !!c.jointVenture,
+    jvShares: c.jointVenture ? c.jvShares || [] : [],
     startMonth: (c.from || '').slice(0, 7) || f.startMonth,
     endMonth: (c.to || '').slice(0, 7) || f.endMonth,
     costs: converted.length ? converted : f.costs,

@@ -91,8 +91,8 @@ const SidebarItem: React.FC<{
             isActive ? THEME.itemIconActive : containsActive ? THEME.itemIconActive : THEME.itemIcon
           }`} 
         />
-        {/* Tên module (cấp 0) được xuống dòng nếu dài; mục con vẫn cắt bằng dấu … */}
-        <span className={`flex-1 ${isLevel0 ? 'whitespace-normal leading-snug' : 'truncate'}`}>{item.label ?? item.title}</span>
+        {/* Tên dài thì xuống dòng, không cắt bằng dấu … */}
+        <span className="flex-1 min-w-0 whitespace-normal leading-snug">{item.label ?? item.title}</span>
         {hasChildren && (
           <span className={`${THEME.itemTextMuted} ml-1.5 shrink-0`}>
             <ChevronDown 

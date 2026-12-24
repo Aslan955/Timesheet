@@ -5,7 +5,7 @@
  *    hợp đồng bán ra không qua dự án…).
  *  - Loại hợp đồng: Bán ra (đối tác = khách hàng) / Mua vào (đối tác = nhà cung cấp).
  *  - Thông tin chung: Số HĐ, Tên / nội dung, Đối tác, Ngày ký, Giá trị, Thời hạn, Khối (không bắt buộc), File.
- *  - Theo dõi thêm: mốc nghiệm thu / thanh toán (tự nhập), phụ lục điều chỉnh, liên doanh.
+ *  - Theo dõi thêm: mốc nghiệm thu / thanh toán (tự nhập), phụ lục điều chỉnh, liên danh.
  *  - Xoá: bắt buộc lý do, xoá mềm (ẩn khỏi danh sách), ghi lịch sử.
  *  - Không đối chiếu Công nợ phải thu (không có mã dự án). Không vào báo cáo / mục tiêu của dự án.
  *  - Dữ liệu mẫu giả lập (tên hư cấu), lưu localStorage của trình duyệt; file đính kèm chỉ giữ trong phiên.
@@ -14,6 +14,7 @@ import { useSyncExternalStore } from 'react';
 import type { BizAddendum, BizAttachment } from './BusinessProjectContext';
 import type { PakdMilestone } from './pakd';
 import type { JvShare } from './jvPartnerStore';
+import { dmy, effectiveOf } from './contractStore';
 
 export type ExtKind = 'Bán ra' | 'Mua vào';
 export const EXT_KINDS: ExtKind[] = ['Bán ra', 'Mua vào'];
@@ -107,7 +108,29 @@ const SEED: ExtContract[] = [
     createdBy: SYS,
     updatedAt: '2026-09-10T09:00:00.000Z',
     updatedBy: SYS,
-    history: [{ at: '2026-09-10T09:00:00.000Z', by: SYS, action: 'Thêm hợp đồng', detail: 'Hợp đồng bán ra HĐDV-115/2026/AQT · 650,000,000 VNĐ · liên doanh 1 đơn vị' }],
+    history: [{ at: '2026-09-10T09:00:00.000Z', by: SYS, action: 'Thêm hợp đồng', detail: 'Hợp đồng bán ra HĐDV-115/2026/AQT · 650,000,000 VNĐ · liên danh 1 đơn vị' }],
+  },
+  {
+    id: 'ext-3', kind: 'Bán ra', number: 'HĐDV-121/2026/AQT', title: 'Dịch vụ vận hành hệ thống báo cáo', partner: 'Công ty CP Mẫu G',
+    signDate: '2026-02-10', value: 1_000_000_000, from: '2026-02-15', to: '2026-12-31', division: 'G1', note: '', files: [],
+    addenda: [{ id: 'ext-3-pl1', number: 'PL01', signDate: '2026-11-20', content: 'Bổ sung phân hệ báo cáo, gia hạn 3 tháng', valueDelta: 200_000_000, newTo: '2027-03-31', files: [] }],
+    milestones: [ms('ext-3-m1', 'Tạm ứng', '2026-03', 30, 'Bảo lãnh tạm ứng'), ms('ext-3-m2', 'Nghiệm thu giai đoạn 1', '2026-08', 40, 'Biên bản nghiệm thu giai đoạn 1'), ms('ext-3-m3', 'Quyết toán', '2027-03', 30, 'Biên bản nghiệm thu tổng thể')],
+    jointVenture: false, jvShares: [], createdAt: '2026-02-10T09:00:00.000Z', createdBy: SYS, updatedAt: '2026-11-20T09:00:00.000Z', updatedBy: SYS,
+    history: [{ at: '2026-02-10T09:00:00.000Z', by: SYS, action: 'Thêm hợp đồng', detail: 'Hợp đồng bán ra HĐDV-121/2026/AQT · 1,000,000,000 VNĐ' }, { at: '2026-11-20T09:00:00.000Z', by: SYS, action: 'Sửa hợp đồng', detail: 'Thêm phụ lục PL01: +200,000,000 VNĐ, hết hạn mới 31/03/2027' }],
+  },
+  {
+    id: 'ext-4', kind: 'Mua vào', number: 'HĐMS-07/2026', title: 'Mua máy tính xách tay đợt 1', partner: 'Công ty TNHH Thiết bị Mẫu H',
+    signDate: '2026-05-04', value: 480_000_000, from: '2026-05-05', to: '2026-09-30', division: '', note: '', files: [], addenda: [],
+    milestones: [ms('ext-4-m1', 'Đặt cọc', '2026-05', 30, 'Đơn đặt hàng'), ms('ext-4-m2', 'Bàn giao thiết bị', '2026-08', 70, 'Biên bản bàn giao')],
+    jointVenture: false, jvShares: [], createdAt: '2026-05-04T09:00:00.000Z', createdBy: SYS, updatedAt: '2026-05-04T09:00:00.000Z', updatedBy: SYS,
+    history: [{ at: '2026-05-04T09:00:00.000Z', by: SYS, action: 'Thêm hợp đồng', detail: 'Hợp đồng mua vào HĐMS-07/2026 · 480,000,000 VNĐ' }],
+  },
+  {
+    id: 'ext-5', kind: 'Mua vào', number: 'HĐDV-03/2026', title: 'Dịch vụ rà soát an toàn thông tin', partner: 'Công ty CP An toàn số Mẫu I',
+    signDate: '2026-03-02', value: 150_000_000, from: '2026-03-05', to: '2026-07-31', division: '', note: '', files: [], addenda: [],
+    milestones: [ms('ext-5-m1', 'Bàn giao báo cáo', '2026-07', 100, 'Biên bản bàn giao')],
+    jointVenture: false, jvShares: [], createdAt: '2026-03-02T09:00:00.000Z', createdBy: SYS, updatedAt: '2026-03-02T09:00:00.000Z', updatedBy: SYS,
+    history: [{ at: '2026-03-02T09:00:00.000Z', by: SYS, action: 'Thêm hợp đồng', detail: 'Hợp đồng mua vào HĐDV-03/2026 · 150,000,000 VNĐ' }],
   },
 ];
 
@@ -117,7 +140,7 @@ const load = (): ExtContract[] => {
     if (raw) {
       const v = JSON.parse(raw);
       // File đính kèm chỉ giữ trong phiên: bỏ đường dẫn tạm khi nạp lại
-      if (Array.isArray(v)) return v.map((c: ExtContract) => ({ ...c, files: c.files.map((f) => ({ ...f, url: undefined })), addenda: c.addenda.map((a) => ({ ...a, files: a.files.map((f) => ({ ...f, url: undefined })) })) }));
+      if (Array.isArray(v)) return [...v, ...SEED.filter((x) => !v.some((c: ExtContract) => c.id === x.id))].map((c: ExtContract) => ({ ...c, files: c.files.map((f) => ({ ...f, url: undefined })), addenda: c.addenda.map((a) => ({ ...a, files: a.files.map((f) => ({ ...f, url: undefined })) })) }));
     }
   } catch {
     /* trình duyệt chặn lưu trữ ⇒ dùng dữ liệu mẫu */
@@ -155,7 +178,7 @@ export const extActions = {
       createdBy: by,
       updatedAt: at,
       updatedBy: by,
-      history: [{ at, by, action: 'Thêm hợp đồng', detail: `Hợp đồng ${d.kind.toLowerCase()} ${d.number} · ${money(d.value)} VNĐ${d.jointVenture ? ` · liên doanh ${d.jvShares.length} đơn vị` : ''}` }],
+      history: [{ at, by, action: 'Thêm hợp đồng', detail: `Hợp đồng ${d.kind.toLowerCase()} ${d.number} · ${money(d.value)} VNĐ${d.jointVenture ? ` · liên danh ${d.jvShares.length} đơn vị` : ''}` }],
     };
     commit([...S, c]);
     return id;
@@ -172,9 +195,14 @@ export const extActions = {
           c.value !== d.value && `giá trị ${money(c.value)} → ${money(d.value)}`,
           (c.from !== d.from || c.to !== d.to) && 'thời hạn',
           c.signDate !== d.signDate && 'ngày ký',
-          c.addenda.length !== d.addenda.length && `phụ lục ${c.addenda.length} → ${d.addenda.length}`,
+          c.addenda.length !== d.addenda.length ? `phụ lục ${c.addenda.length} → ${d.addenda.length}` : JSON.stringify(c.addenda) !== JSON.stringify(d.addenda) && 'nội dung phụ lục',
+          (() => {
+            const a = effectiveOf(c.value, c.to, c.addenda);
+            const b = effectiveOf(d.value, d.to, d.addenda);
+            return c.addenda.length + d.addenda.length > 0 && (a.value !== b.value || a.to !== b.to) && `sau phụ lục: ${money(a.value)} → ${money(b.value)} VNĐ, hết hạn ${dmy(a.to)} → ${dmy(b.to)}`;
+          })(),
           JSON.stringify(c.milestones) !== JSON.stringify(d.milestones) && 'mốc nghiệm thu / thanh toán',
-          (c.jointVenture !== d.jointVenture || JSON.stringify(c.jvShares) !== JSON.stringify(d.jvShares)) && 'liên doanh',
+          (c.jointVenture !== d.jointVenture || JSON.stringify(c.jvShares) !== JSON.stringify(d.jvShares)) && 'liên danh',
           c.title !== d.title && 'tên / nội dung',
         ].filter(Boolean);
         return { ...c, ...d, updatedAt: at, updatedBy: by, history: [...c.history, { at, by, action: 'Sửa hợp đồng', detail: parts.length ? parts.join('; ') : 'Lưu, không đổi thông tin chính' }] };

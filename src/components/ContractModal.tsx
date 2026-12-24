@@ -7,17 +7,20 @@
  *   Lý do lệch so với giá trị đã khai báo · Tệp tài liệu (hợp đồng và các tài liệu đính kèm) ·
  *   Phụ lục điều chỉnh: Số phụ lục | Ngày ký | Nội dung điều chỉnh | Cập nhật file phụ lục
  *
- * "Giá trị đã khai báo" = Doanh thu dự kiến của dự án; lệch thì bắt buộc nhập lý do.
- * Liên doanh (15/12/2026): tích "Hợp đồng liên doanh" ⇒ bảng Đơn vị liên doanh (chọn từ danh mục, tạo mới ngay tại đây)
+ * "Giá trị đã khai báo" = Doanh thu dự kiến của dự án; giá trị HĐ gốc lệch quá 2% thì bắt buộc nhập lý do.
+ * Phụ lục có thể kèm Giá trị tăng / giảm và Ngày hết hạn mới ⇒ giá trị, thời hạn hiện hành tự tính (22/12/2026).
+ * Liên danh (15/12/2026): tích "Hợp đồng liên danh" ⇒ bảng Đơn vị liên danh (chọn từ danh mục, tạo mới ngay tại đây)
  *   + % giá trị HĐ, thêm nhiều dòng. Phần công ty mình = 100% − tổng %. Chỉ ghi nhận, không đổi giá trị HĐ ở báo cáo.
  * Tệp đính kèm lưu tạm trong phiên (object URL) — chưa có máy chủ lưu file.
  */
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { X, Save, Paperclip, Plus, Trash2, FileText, AlertCircle, FileSignature, Handshake, Check } from 'lucide-react';
-import { BizAddendum, BizAttachment, BizContract, BizProject } from '../business/BusinessProjectContext';
+import { BizAddendum, BizAttachment, BizContract, BizProject, addendaDelta } from '../business/BusinessProjectContext';
 import { Btn, FormRow, erp } from './erp/Erp';
 import { JvShare, addJvPartner, jvNameError, jvTotalPct, useJvPartners } from '../business/jvPartnerStore';
+import { effectiveOf, useContracts } from '../business/contractStore';
+import { extNumberTaken } from '../business/externalContractStore';
 import type { BizContract as _BizContract } from '../business/BusinessProjectContext';
 
 import { PagedRows } from './erp/Paging';
@@ -29,9 +32,11 @@ export const toAttachments = (list: FileList | null): BizAttachment[] =>
 
 type Draft = Omit<BizContract, 'updatedAt' | 'updatedBy'>;
 
+/** Lệch quá 2% so với giá trị đã khai báo ⇒ bắt buộc lý do (BR-quan-ly-du-an-kinh-doanh-028). */
+const MAX_DEV = 0.02;
 const initialDraft = (p: BizProject): Draft =>
   p.contract
-    ? { ...p.contract, files: [...p.contract.files], addenda: p.contract.addenda.map((a) => ({ ...a, files: [...a.files] })), jvShares: (p.contract.jvShares || []).map((r) => ({ ...r })) }
+    ? { ...p.contract, value: p.contract.baseValue || p.contract.value, to: p.contract.baseTo || p.contract.to, files: [...p.contract.files], addenda: p.contract.addenda.map((a) => ({ ...a, files: [...a.files] })), jvShares: (p.contract.jvShares || []).map((r) => ({ ...r })) }
     : { number: '', signDate: '', value: p.expectedRevenue, from: p.startDate, to: p.endDate, deviationReason: '', files: [], addenda: [], jointVenture: false, jvShares: [] };
 
 const pctText = (n: number) => (n ? String(Math.round(n * 100) / 100) : '');
@@ -41,15 +46,15 @@ const parsePct = (t: string) => {
   return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0;
 };
 
-/** Nhãn "Liên doanh" cạnh số hợp đồng. */
+/** Nhãn "Liên danh" cạnh số hợp đồng. */
 export const JvTag: React.FC<{ c?: Pick<_BizContract, 'jointVenture' | 'jvShares'> }> = ({ c }) =>
   c?.jointVenture ? (
-    <span className="inline-flex items-center gap-1 px-1.5 py-px rounded-[3px] border text-[11px] font-semibold whitespace-nowrap bg-violet-50 text-violet-700 border-violet-300 font-sans" title={`Hợp đồng liên doanh · ${c.jvShares?.length || 0} đơn vị`} data-testid="jv-tag">
-      <Handshake size={11} /> Liên doanh
+    <span className="inline-flex items-center gap-1 px-1.5 py-px rounded-[3px] border text-[11px] font-semibold whitespace-nowrap bg-violet-50 text-violet-700 border-violet-300 font-sans" title={`Hợp đồng liên danh · ${c.jvShares?.length || 0} đơn vị`} data-testid="jv-tag">
+      <Handshake size={11} /> Liên danh
     </span>
   ) : null;
 
-/** Bảng các đơn vị liên doanh của 1 hợp đồng (chỉ xem): đơn vị · % · giá trị; dòng phần công ty mình. */
+/** Bảng các đơn vị liên danh của 1 hợp đồng (chỉ xem): đơn vị · % · giá trị; dòng phần công ty mình. */
 export const JvSummary: React.FC<{ value: number; shares?: JvShare[] }> = ({ value, shares = [] }) => {
   const partners = useJvPartners();
   const sum = jvTotalPct(shares);
@@ -59,7 +64,7 @@ export const JvSummary: React.FC<{ value: number; shares?: JvShare[] }> = ({ val
       <table className={`${erp.table} min-w-[420px]`} data-testid="jv-summary">
         <thead>
           <tr>
-            <th className={`${erp.th} text-left`}>Đơn vị liên doanh</th>
+            <th className={`${erp.th} text-left`}>Đơn vị liên danh</th>
             <th className={`${erp.th} text-right`}>% giá trị HĐ</th>
             <th className={`${erp.th} text-right`}>Giá trị tương ứng</th>
           </tr>
@@ -83,7 +88,7 @@ export const JvSummary: React.FC<{ value: number; shares?: JvShare[] }> = ({ val
   );
 };
 
-/** Ô chọn Đơn vị liên doanh + tạo mới ngay trong ô (danh mục dùng chung). */
+/** Ô chọn Đơn vị liên danh + tạo mới ngay trong ô (danh mục dùng chung). */
 const JvPartnerSelect: React.FC<{ value: string; onChange: (id: string) => void; taken: string[]; bad?: boolean; testid?: string }> = ({ value, onChange, taken, bad, testid }) => {
   const partners = useJvPartners();
   const [adding, setAdding] = useState(false);
@@ -106,7 +111,7 @@ const JvPartnerSelect: React.FC<{ value: string; onChange: (id: string) => void;
             value={name}
             onChange={(e) => (setName(e.target.value), setErr(''))}
             onKeyDown={(e) => (e.key === 'Enter' ? (e.preventDefault(), ok()) : e.key === 'Escape' && setAdding(false))}
-            placeholder="Tên đơn vị liên doanh mới"
+            placeholder="Tên đơn vị liên danh mới"
             className={`${erp.inputFull} ${err ? '!border-rose-400' : ''}`}
             data-testid={testid ? `${testid}-new` : undefined}
           />
@@ -125,7 +130,7 @@ const JvPartnerSelect: React.FC<{ value: string; onChange: (id: string) => void;
       className={`${erp.inputFull} ${bad ? '!border-rose-400 bg-rose-50/40' : ''}`}
       data-testid={testid}
     >
-      <option value="">— Chọn đơn vị liên doanh —</option>
+      <option value="">— Chọn đơn vị liên danh —</option>
       {partners.map((x) => (
         <option key={x.id} value={x.id} disabled={x.id !== value && taken.includes(x.id)}>
           {x.name}
@@ -189,29 +194,31 @@ export const AttachmentList: React.FC<{ files: BizAttachment[]; onAdd: (f: BizAt
 };
 
 
-/** Kiểm tra phụ lục: mỗi dòng cần Số phụ lục và Ngày ký. */
-export const addendaErrors = (addenda: BizAddendum[]) => {
+/** Kiểm tra phụ lục: Số phụ lục + Ngày ký; hạn mới không trước ngày bắt đầu; giá trị sau phụ lục > 0. */
+export const addendaErrors = (addenda: BizAddendum[], from = '', value = 0) => {
   const e: Record<string, string> = {};
   addenda.forEach((a, i) => {
     if (!a.number.trim() || !a.signDate) e[`add-${a.id}`] = `Phụ lục dòng ${i + 1}: nhập Số phụ lục và Ngày ký`;
+    else if (a.newTo && from && a.newTo < from) e[`add-${a.id}`] = `Phụ lục dòng ${i + 1}: Ngày hết hạn mới phải sau ngày bắt đầu hợp đồng`;
   });
+  if (value && effectiveOf(value, '', addenda).value <= 0) e.addSum = 'Giá trị hợp đồng sau phụ lục phải lớn hơn 0';
   return e;
 };
-/** Kiểm tra liên doanh: ≥ 1 đơn vị, chọn đơn vị, 0 < % < 100, tổng < 100%. */
+/** Kiểm tra liên danh: ≥ 1 đơn vị, chọn đơn vị, 0 < % < 100, tổng < 100%. */
 export const jvErrors = (on: boolean, jv: JvShare[]) => {
   const e: Record<string, string> = {};
   if (!on) return e;
   const sum = jvTotalPct(jv);
-  if (!jv.length) e.jv = 'Hợp đồng liên doanh: thêm ít nhất 1 đơn vị liên doanh';
+  if (!jv.length) e.jv = 'Hợp đồng liên danh: thêm ít nhất 1 đơn vị liên danh';
   jv.forEach((r, i) => {
-    if (!r.partnerId) e[`jvp-${r.id}`] = `Liên doanh dòng ${i + 1}: chọn đơn vị`;
-    if (!(r.pct > 0) || r.pct >= 100) e[`jvc-${r.id}`] = `Liên doanh dòng ${i + 1}: % giá trị HĐ phải lớn hơn 0 và nhỏ hơn 100`;
+    if (!r.partnerId) e[`jvp-${r.id}`] = `Liên danh dòng ${i + 1}: chọn đơn vị`;
+    if (!(r.pct > 0) || r.pct >= 100) e[`jvc-${r.id}`] = `Liên danh dòng ${i + 1}: % giá trị HĐ phải lớn hơn 0 và nhỏ hơn 100`;
   });
-  if (jv.length && sum >= 100) e.jvSum = `Tổng % các đơn vị liên doanh là ${sum}% — phải nhỏ hơn 100% (phần còn lại của công ty mình)`;
+  if (jv.length && sum >= 100) e.jvSum = `Tổng % các đơn vị liên danh là ${sum}% — phải nhỏ hơn 100% (phần còn lại của công ty mình)`;
   return e;
 };
 
-/** Ô tích Liên doanh + bảng đơn vị liên doanh (dùng chung cho hợp đồng dự án và hợp đồng ngoài dự án). */
+/** Ô tích Liên danh + bảng đơn vị liên danh (dùng chung cho hợp đồng dự án và hợp đồng ngoài dự án). */
 export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; onToggle: (on: boolean) => void; onChange: (rows: JvShare[]) => void; touched: boolean; errors: Record<string, string> }> = ({
   value,
   on,
@@ -232,7 +239,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                     className="w-4 h-4 accent-[#1f5fa8] cursor-pointer"
                     data-testid="jv-check"
                   />
-                  <Handshake size={14} className="text-[#1f5fa8]" /> Liên doanh
+                  <Handshake size={14} className="text-[#1f5fa8]" /> Liên danh
                   <span className="font-normal text-[11.5px] text-slate-500">— nhiều đơn vị cùng thực hiện hợp đồng</span>
                 </label>
                 {on && (
@@ -241,7 +248,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                       <table className={`${erp.table} min-w-[620px]`} data-testid="jv-table">
                         <thead>
                           <tr>
-                            {['STT', 'Đơn vị liên doanh', '% giá trị HĐ', 'Giá trị tương ứng (VNĐ)', ''].map((h, i) => (
+                            {['STT', 'Đơn vị liên danh', '% giá trị HĐ', 'Giá trị tương ứng (VNĐ)', ''].map((h, i) => (
                               <th key={i} className={`${erp.th} ${i === 2 || i === 3 ? 'text-right' : 'text-left'}`}>
                                 {h}
                               </th>
@@ -286,7 +293,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                           {!jv.length && (
                             <tr>
                               <td colSpan={5} className={`${erp.td} text-center text-slate-400 py-4`}>
-                                Chưa có đơn vị liên doanh — bấm "Thêm đơn vị liên doanh".
+                                Chưa có đơn vị liên danh — bấm "Thêm đơn vị liên danh".
                               </td>
                             </tr>
                           )}
@@ -294,7 +301,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                         <tfoot>
                           <tr className={erp.totalRow}>
                             <td colSpan={2} className={erp.td}>
-                              Tổng các đơn vị liên doanh
+                              Tổng các đơn vị liên danh
                             </td>
                             <td className={`${erp.td} ${erp.num} ${jvSum >= 100 ? 'text-rose-700' : ''}`} data-testid="jv-sum">
                               {jvSum}%
@@ -304,7 +311,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                           </tr>
                           <tr className="bg-[#eef6ff] font-semibold text-[#1e3a5f]">
                             <td colSpan={2} className={erp.td}>
-                              Phần công ty mình (= 100% − tổng liên doanh)
+                              Phần công ty mình (= 100% − tổng liên danh)
                             </td>
                             <td className={`${erp.td} ${erp.num}`} data-testid="jv-own">
                               {Math.max(0, Math.round((100 - jvSum) * 100) / 100)}%
@@ -317,7 +324,7 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Btn icon={Plus} className="h-7" onClick={() => setJv([...jv, { id: uid(), partnerId: '', pct: 0 }])} data-testid="jv-add">
-                        Thêm đơn vị liên doanh
+                        Thêm đơn vị liên danh
                       </Btn>
                       <span className="text-[11px] text-slate-500">Chỉ ghi nhận — giá trị hợp đồng dùng ở báo cáo, mục tiêu, công nợ giữ nguyên.</span>
                     </div>
@@ -325,6 +332,27 @@ export const JvEditor: React.FC<{ value: number; on: boolean; rows: JvShare[]; o
                   </div>
                 )}
               </div>
+  );
+};
+
+/** Ô nhập số tiền có dấu: "-50,000,000" ⇒ giảm; trống ⇒ không đổi giá trị. */
+const DeltaInput: React.FC<{ value?: number; onChange: (v?: number) => void; className: string }> = ({ value, onChange, className }) => {
+  const show = (v?: number) => (v ? `${v > 0 ? '+' : ''}${money(v)}` : '');
+  const [t, setT] = useState(show(value));
+  return (
+    <input
+      value={t}
+      placeholder="VD: +200,000,000"
+      onChange={(e) => {
+        const neg = /^\s*-/.test(e.target.value);
+        const digits = e.target.value.replace(/[^\d]/g, '');
+        const v = digits ? Number(digits) * (neg ? -1 : 1) : undefined;
+        setT(digits ? show(v) : neg ? '-' : '');
+        onChange(v || undefined);
+      }}
+      className={`${className} text-right tabular-nums`}
+      data-testid="add-delta"
+    />
   );
 };
 
@@ -346,10 +374,10 @@ export const AddendaEditor: React.FC<{ addenda: BizAddendum[]; onChange: (rows: 
               </Btn>
             </header>
             <div className="overflow-x-auto">
-              <table className={`${erp.table} min-w-[760px]`}>
+              <table className={`${erp.table} min-w-[1080px]`}>
                 <thead>
                   <tr>
-                    {['STT', 'Số phụ lục', 'Ngày ký', 'Nội dung điều chỉnh', 'Cập nhật file phụ lục', ''].map((h, i) => (
+                    {['STT', 'Số phụ lục', 'Ngày ký', 'Nội dung điều chỉnh', 'Giá trị tăng / giảm (VNĐ)', 'Ngày hết hạn mới', 'Cập nhật file phụ lục', ''].map((h, i) => (
                       <th key={i} className={`${erp.th} text-left border-t-0 first:border-l-0 last:border-r-0`}>
                         {h}
                       </th>
@@ -378,6 +406,12 @@ export const AddendaEditor: React.FC<{ addenda: BizAddendum[]; onChange: (rows: 
                             className={`${cell} h-auto min-h-8 py-1.5 resize-y`}
                           />
                         </td>
+                        <td className="border border-slate-200 p-0 w-40">
+                          <DeltaInput value={a.valueDelta} onChange={(v) => setAddendum(a.id, { valueDelta: v })} className={cell} />
+                        </td>
+                        <td className="border border-slate-200 p-0 w-36">
+                          <input type="date" value={a.newTo || ''} onChange={(e) => setAddendum(a.id, { newTo: e.target.value || undefined })} className={cell} data-testid="add-newto" />
+                        </td>
                         <td className={`${erp.td} w-56`}>
                           <AttachmentList
                             compact
@@ -402,7 +436,7 @@ export const AddendaEditor: React.FC<{ addenda: BizAddendum[]; onChange: (rows: 
                   }} />
                   {!addenda.length && (
                     <tr>
-                      <td colSpan={6} className={`${erp.td} text-center text-slate-400 py-5 border-x-0`}>
+                      <td colSpan={8} className={`${erp.td} text-center text-slate-400 py-5 border-x-0`}>
                         Chưa có phụ lục điều chỉnh — bấm "Thêm phụ lục" khi có.
                       </td>
                     </tr>
@@ -410,33 +444,63 @@ export const AddendaEditor: React.FC<{ addenda: BizAddendum[]; onChange: (rows: 
                 </tbody>
               </table>
             </div>
+            <p className="px-3 py-1.5 text-[11px] text-slate-500 border-t border-slate-200">Để trống Giá trị tăng / giảm và Ngày hết hạn mới nếu phụ lục không đổi giá trị, thời hạn. Giá trị giảm nhập dấu trừ.</p>
+            {touched && errors.addSum && <p className="px-3 pb-1.5 text-[11px] text-rose-600">{errors.addSum}</p>}
           </section>
   );
 };
 
-export const ContractModal: React.FC<{ project: BizProject; onClose: () => void; onSave: (c: Draft) => void }> = ({ project: p, onClose, onSave }) => {
+/** Dòng "Sau phụ lục": giá trị và ngày hết hạn hiện hành, hiện khi phụ lục có đổi. */
+export const EffectiveNote: React.FC<{ value: number; to: string; addenda: BizAddendum[] }> = ({ value, to, addenda }) => {
+  const e = effectiveOf(value, to, addenda);
+  if (e.value === value && e.to === to) return null;
+  const d = (s: string) => (s ? s.split('-').reverse().join('/') : '—');
+  return (
+    <p className="px-3 py-2 rounded-[3px] bg-[#eef6ff] border border-[#b9d3f0] text-[12px] text-[#1e3a5f]" data-testid="eff-note">
+      Sau phụ lục: giá trị <b>{money(e.value)} VNĐ</b> (gốc {money(value)}) · hết hạn <b>{d(e.to)}</b> (gốc {d(to)})
+    </p>
+  );
+};
+
+export const ContractModal: React.FC<{
+  project: BizProject;
+  onClose: () => void;
+  onSave: (c: Draft) => void;
+  /** Nơi mở: dự án Pending chỉ sửa được từ Quản lý hợp đồng (D-19). */
+  from: 'project' | 'contract';
+  /** Lý do vai trò này chỉ được xem (trống = được sửa). */
+  denied?: string;
+}> = ({ project: p, onClose, onSave, from, denied }) => {
   const [d, setD] = useState<Draft>(() => initialDraft(p));
   const [touched, setTouched] = useState(false);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((prev) => ({ ...prev, [k]: v }));
 
-  const diff = d.value - p.expectedRevenue;
-  const diffPct = p.expectedRevenue ? (diff / p.expectedRevenue) * 100 : 0;
+  const { liq } = useContracts();
+  /** Chỉ xem: hợp đồng đã thanh lý / dự án Đóng / chưa được cấp mã (BR-quan-ly-du-an-kinh-doanh-049). */
+  const locked = liq[p.id] ? 'Hợp đồng đã thanh lý — huỷ thanh lý ở màn Quản lý hợp đồng trước khi sửa.' : p.status === 'Kết thúc' ? 'Dự án đã Đóng — hợp đồng chỉ xem.' : p.status === 'Chờ duyệt mã' ? 'Dự án chưa được cấp mã — hợp đồng chỉ xem.' : from === 'project' && p.status === 'Pending' ? 'Dự án đang Pending — sửa hợp đồng ở màn Quản lý hợp đồng, hoặc mở lại dự án trước.' : denied || '';
+  // Doanh thu dự kiến đã gồm phụ lục đã lưu ⇒ bỏ ra để so với giá trị gốc
+  const declared = p.expectedRevenue - addendaDelta(p.contract);
+  const diff = d.value - declared;
+  const diffPct = declared ? (diff / declared) * 100 : 0;
+
+  const needReason = declared > 0 && Math.abs(diff) / declared > MAX_DEV;
 
   const errors: Record<string, string> = {};
   if (!d.number.trim()) errors.number = 'Nhập số hợp đồng';
+  else if (extNumberTaken(d.number)) errors.number = 'Số hợp đồng đã có ở hợp đồng ngoài dự án';
   if (!d.signDate) errors.signDate = 'Chọn ngày ký';
   if (!d.value) errors.value = 'Nhập giá trị hợp đồng';
   if (!d.from || !d.to) errors.period = 'Chọn thời hạn thực hiện';
   else if (d.to < d.from) errors.period = 'Ngày kết thúc phải sau ngày bắt đầu';
-  if (diff && !d.deviationReason.trim()) errors.deviationReason = 'Giá trị hợp đồng khác giá trị đã khai báo — bắt buộc nhập lý do';
-  Object.assign(errors, addendaErrors(d.addenda), jvErrors(!!d.jointVenture, d.jvShares || []));
+  if (needReason && !d.deviationReason.trim()) errors.deviationReason = 'Giá trị hợp đồng lệch quá 2% so với giá trị đã khai báo — bắt buộc nhập lý do';
+  Object.assign(errors, addendaErrors(d.addenda, d.from, d.value), jvErrors(!!d.jointVenture, d.jvShares || []));
   const jv = d.jvShares || [];
   const err = (k: string) => (touched ? errors[k] : undefined);
   const errCount = Object.keys(errors).length;
 
   const save = () => {
     setTouched(true);
-    if (errCount) return;
+    if (errCount || locked) return;
     onSave({ ...d, number: d.number.trim(), deviationReason: diff ? d.deviationReason.trim() : '', jointVenture: !!d.jointVenture, jvShares: d.jointVenture ? jv : [] });
   };
 
@@ -456,7 +520,8 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
               <FileSignature size={16} /> Cập nhật ký hợp đồng
             </h3>
             <p className="text-[11px] text-slate-300 truncate">
-              {p.masterCode} — {p.name} · Giá trị đã khai báo (Doanh thu dự kiến): {money(p.expectedRevenue)} VNĐ
+              {p.masterCode} — {p.name}
+              {` · Giá trị đã khai báo (Doanh thu dự kiến): ${money(declared)} VNĐ`}
             </p>
           </div>
           <button onClick={onClose} className="p-1 rounded hover:bg-white/10 cursor-pointer" title="Đóng">
@@ -474,6 +539,14 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
             </div>
           )}
 
+          {locked && (
+            <div className="flex items-start gap-2 px-3 py-2 rounded-[3px] bg-amber-50 border border-amber-300 text-[12px] text-amber-800" data-testid="ct-locked">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" /> {locked}
+            </div>
+          )}
+
+          {/* Chỉ xem thì khoá mọi ô nhập */}
+          <fieldset disabled={!!locked} className="min-w-0 space-y-3 [&_input:disabled]:bg-slate-100 [&_textarea:disabled]:bg-slate-100 [&_select:disabled]:bg-slate-100 [&_button:disabled]:opacity-40 [&_:disabled]:cursor-not-allowed" data-testid="ct-fields">
           {/* Thông tin hợp đồng */}
           <section className="bg-white border border-slate-300 rounded-[4px]">
             <header className="px-3 h-9 flex items-center bg-gradient-to-b from-[#f7f9fc] to-[#edf1f6] border-b border-slate-300 text-[12px] font-bold uppercase tracking-wide text-[#1e3a5f]">
@@ -483,10 +556,13 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
               <FormRow label="Số hợp đồng" required error={err('number')}>
                 <input value={d.number} onChange={(e) => set('number', e.target.value)} placeholder="VD: 2907/2026/HĐ/CTK-AQT" className={erp.inputFull} />
               </FormRow>
-              <FormRow label="Ngày ký" required error={err('signDate')}>
-                <input type="date" value={d.signDate} onChange={(e) => set('signDate', e.target.value)} className={erp.inputFull} />
+              <FormRow label="Ngày ký trên hợp đồng" required error={err('signDate')}>
+                <input type="date" value={d.signDate} onChange={(e) => set('signDate', e.target.value)} className={erp.inputFull} data-testid="ct-sign" />
               </FormRow>
-              <FormRow label="Giá trị hợp đồng" required error={err('value')}>
+              <FormRow label="Ngày cập nhật hợp đồng" hint="Hệ thống tự ghi khi lưu">
+                <input value={p.contract ? new Date(p.contract.updatedAt).toLocaleDateString('en-GB') : '—'} readOnly disabled className={erp.inputFull} data-testid="ct-updated" />
+              </FormRow>
+              <FormRow label="Giá trị hợp đồng gốc" required error={err('value')}>
                 <div className="relative">
                   <input
                     inputMode="numeric"
@@ -508,7 +584,7 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
               </FormRow>
 
               {/* Đối chiếu với giá trị đã khai báo */}
-              <div className="lg:col-span-2">
+              <div className="lg:col-span-2" data-testid="ct-compare">
                 <table className={erp.table}>
                   <thead>
                     <tr>
@@ -522,7 +598,7 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
                   <tbody>
                     <tr>
                       <td className={erp.td}>Doanh thu dự kiến ↔ Giá trị hợp đồng</td>
-                      <td className={`${erp.td} ${erp.num}`}>{money(p.expectedRevenue)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{money(declared)}</td>
                       <td className={`${erp.td} ${erp.num} font-semibold`}>{money(d.value)}</td>
                       <td className={`${erp.td} ${erp.num} ${diff ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
                         {diff ? `${diff > 0 ? '+' : ''}${money(diff)} (${diffPct > 0 ? '+' : ''}${diffPct.toFixed(1)}%)` : '0'}
@@ -541,13 +617,14 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
                 </table>
               </div>
 
-              <FormRow label="Lý do lệch so với giá trị đã khai báo" required={!!diff} error={err('deviationReason')} className="lg:col-span-2">
+              <FormRow label="Lý do lệch so với giá trị đã khai báo" required={needReason} error={err('deviationReason')} className="lg:col-span-2">
                 <textarea
                   value={d.deviationReason}
                   onChange={(e) => set('deviationReason', e.target.value)}
                   rows={2}
                   disabled={!diff}
-                  placeholder={diff ? 'VD: Khách hàng cắt giảm hạng mục đào tạo…' : 'Giá trị hợp đồng khớp giá trị đã khai báo — không cần nhập'}
+                  data-testid="ct-reason"
+                  placeholder={diff ? (needReason ? 'VD: Khách hàng cắt giảm hạng mục đào tạo…' : 'Lệch không quá 2% — không bắt buộc nhập') : 'Giá trị hợp đồng khớp giá trị đã khai báo — không cần nhập'}
                   className={`${erp.inputFull} h-auto py-1.5`}
                 />
               </FormRow>
@@ -561,15 +638,17 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
                 />
               </FormRow>
 
-              {/* Liên doanh */}
+              {/* Liên danh */}
               <div className="lg:col-span-2 border-t border-slate-200 pt-2.5">
-                <JvEditor value={d.value} on={!!d.jointVenture} rows={d.jvShares || []} onToggle={(on) => setD((prev) => ({ ...prev, jointVenture: on, jvShares: on && !(prev.jvShares || []).length ? [{ id: uid(), partnerId: '', pct: 0 }] : prev.jvShares }))} onChange={(rows) => set('jvShares', rows)} touched={touched} errors={errors} />
+                <JvEditor value={effectiveOf(d.value, d.to, d.addenda).value} on={!!d.jointVenture} rows={d.jvShares || []} onToggle={(on) => setD((prev) => ({ ...prev, jointVenture: on, jvShares: on && !(prev.jvShares || []).length ? [{ id: uid(), partnerId: '', pct: 0 }] : prev.jvShares }))} onChange={(rows) => set('jvShares', rows)} touched={touched} errors={errors} />
               </div>
             </div>
           </section>
 
           {/* Phụ lục điều chỉnh */}
+          <EffectiveNote value={d.value} to={d.to} addenda={d.addenda} />
           <AddendaEditor addenda={d.addenda} onChange={(rows) => set('addenda', rows)} touched={touched} errors={errors} />
+          </fieldset>
         </div>
 
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-300 bg-white rounded-b-[3px]">
@@ -580,7 +659,7 @@ export const ContractModal: React.FC<{ project: BizProject; onClose: () => void;
             <Btn icon={X} onClick={onClose}>
               Huỷ
             </Btn>
-            <Btn variant="primary" icon={Save} onClick={save}>
+            <Btn variant="primary" icon={Save} onClick={save} disabled={!!locked} data-testid="ct-save">
               {p.contract ? 'Lưu thay đổi' : 'Lưu & xác nhận đã ký'}
             </Btn>
           </div>

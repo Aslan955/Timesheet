@@ -38,6 +38,7 @@ import {
   LayoutList,
   ListChecks,
   AlertCircle,
+  AlertTriangle,
   Building2,
   Hash,
   Check,
@@ -58,6 +59,7 @@ import {
   Lock,
 } from 'lucide-react';
 import {
+  lockLiquidated,
   BizPhase,
   BizProject,
   BizProjectInput,
@@ -78,6 +80,7 @@ import {
   PakdVersion,
   workingPakd,
   canDecidePakd,
+  pakdContractChanges,
   canEditPakdVersion,
   canReopen,
   isPakdLocked,
@@ -142,7 +145,9 @@ import { BizMonthlyImportModal, fmtMonth } from './BizMonthlyImportModal';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { groupMgmtCostOf, groupMgmtMonths } from '../business/useFinFlows';
 import { useFinCost } from '../business/finCostStore';
+import { pendingMsDates } from '../business/contractStore';
 import { AttachmentList, ContractModal, JvSummary, JvTag } from './ContractModal';
+import { jvName, type JvShare } from '../business/jvPartnerStore';
 import { ProjectTracker } from './ProjectTracker';
 import { PakdForm, PakdHeaderActions } from './PakdForm';
 import { pakdTotals, type PakdFormData } from '../business/pakd';
@@ -514,7 +519,39 @@ const RoleSelect: React.FC<{ role: BizRole; onChange: (r: BizRole) => void }> = 
   </label>
 );
 
+/** Liên danh dạng chữ cho màn duyệt: "Công ty A 35%, Công ty B 10%" / "Không". */
+const jvText = (c?: { jointVenture?: boolean; jvShares?: JvShare[] }) =>
+  c?.jointVenture ? (c.jvShares || []).map((r) => `${jvName(r.partnerId) || '(đơn vị đã xoá)'} ${r.pct}%`).join(', ') || 'Có' : 'Không';
+
 /** Hộp thoại GĐ khối / Kế toán / BOD duyệt hoặc từ chối PAKD (kể cả bản bị trả về). */
+/** Quyền trên popup hợp đồng mở từ dự án (BusinessProject.Contract): AM, SM, GĐK, Kế toán, quản trị sửa được (D-18). */
+const contractAccess = (role: BizRole) => ({ from: 'project' as const, denied: role === 'BOD' || role === 'PM' ? `Vai trò ${role} chỉ xem hợp đồng.` : '' });
+const CT_LABEL = { state: 'Tình trạng', number: 'Số HĐ', signDate: 'Ngày ký', value: 'Giá trị HĐ (VNĐ)', startMonth: 'Bắt đầu', endMonth: 'Kết thúc' } as const;
+/** Nhãn "Hợp đồng vừa đổi sau khi nộp" + các mục cũ → mới, cho người duyệt (D-17). */
+const ContractChangedNote: React.FC<{ project: BizProject; version?: PakdVersion }> = ({ project: p, version: v }) => {
+  const ch = pakdContractChanges(p, v);
+  if (!v || !ch.length) return null;
+  const show = (k: keyof typeof CT_LABEL, x: string | number) =>
+    k === 'value' ? money(Number(x)) : k === 'signDate' ? dmy(String(x)) || '—' : k === 'startMonth' || k === 'endMonth' ? String(x).split('-').reverse().join('/') || '—' : x || '—';
+  return (
+    <div className="px-3 py-2 rounded-[3px] bg-amber-50 border border-amber-300 text-[12px] text-amber-900" data-testid="pk-contract-changed">
+      <p className="flex items-center gap-1.5 font-bold">
+        <AlertTriangle size={14} className="shrink-0" /> Hợp đồng vừa đổi sau khi nộp
+      </p>
+      <ul className="mt-1 space-y-0.5 tabular-nums">
+        {ch.map((c) => (
+          <li key={c.key}>
+            {CT_LABEL[c.key]}: <span className="line-through text-amber-700">{show(c.key, c.from)}</span> → <b>{show(c.key, c.to)}</b>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-[11px]">
+        {v.contractChangedBy} cập nhật lúc {v.contractChangedAt ? new Date(v.contractChangedAt).toLocaleString('en-GB').replace(',', '') : '—'}. Chi phí không tự đổi theo.
+      </p>
+    </div>
+  );
+};
+
 const PakdDecisionModal: React.FC<{ project: BizProject; role: BizRole; onClose: () => void; onDecide: (approve: boolean, note: string) => void }> = ({
   project: p,
   role,
@@ -553,18 +590,25 @@ const PakdDecisionModal: React.FC<{ project: BizProject; role: BizRole; onClose:
               { label: 'Trạng thái', value: `${pakdStateLabel(last)}${last.state === 'Từ chối' && last.note ? ` — ${last.note}` : ''}` },
               ...(last.adjust && p.pakdDraft
                 ? (() => {
-                    const t = pakdTotals(p.pakdDraft);
+                    const draft = lockLiquidated(p, p.pakdDraft);
+                    const t = pakdTotals(draft);
+                    const msDates = pendingMsDates(p.id, draft.milestones);
                     const arrow = (a: number, b: number) => (
                       <span>
                         <span className="text-slate-400 line-through mr-1.5">{money(a)}</span>→ <b>{money(b)}</b>
                       </span>
                     );
                     return [
-                      { label: 'Tình trạng hợp đồng', value: `${p.contractSigned ? 'Đã ký' : 'Chưa ký'} → ${p.pakdDraft.contractState}` },
+                      { label: 'Tình trạng hợp đồng', value: `${p.contractSigned ? 'Đã ký' : 'Chưa ký'} → ${draft.contractState}` },
                       { label: 'Doanh thu (VNĐ)', value: arrow(p.expectedRevenue, t.revenue), num: true },
                       { label: 'Chi phí kế hoạch (VNĐ)', value: arrow(plannedCost(p), t.cost), num: true },
                       { label: 'LN gộp kế hoạch (VNĐ)', value: <>{arrow(gp, t.profit)} ({(t.margin * 100).toFixed(1)}%)</>, num: true },
-                      ...(p.pakdDraft.contractState === 'Đã ký' ? [{ label: 'Số HĐ / ngày ký', value: `${p.pakdDraft.contractNo || '—'} · ${dmy(p.pakdDraft.actualSignDate || p.pakdDraft.contractDate || '')}` }] : []),
+                      ...(draft.contractState === 'Đã ký' ? [{ label: 'Số HĐ / ngày ký', value: `${draft.contractNo || '—'} · ${dmy(draft.contractDate || '')}` }] : []),
+                      ...(msDates.length ? [{ label: 'Ngày gửi hồ sơ / nghiệm thu', value: <span data-testid="pk-ms-dates">{msDates.map((x) => <span key={x.id} className="block">{x.text}</span>)}</span> }] : []),
+                      // Liên danh: hiện khi bản điều chỉnh hoặc hợp đồng đang áp dụng có liên danh, để người duyệt thấy thay đổi
+                      ...(draft.contractState === 'Đã ký' && (draft.jointVenture || p.contract?.jointVenture)
+                        ? [{ label: 'Liên danh', value: `${jvText(p.contract)} → ${jvText(draft.jointVenture === undefined ? p.contract : draft)}` }]
+                        : []),
                     ];
                   })()
                 : [
@@ -575,6 +619,7 @@ const PakdDecisionModal: React.FC<{ project: BizProject; role: BizRole; onClose:
                   ]),
             ]}
           />
+          <ContractChangedNote project={p} version={last} />
           <FormRow label="Ý kiến" required={needNote} error={needNote && !note.trim() ? 'Nhập lý do từ chối' : undefined}>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Ý kiến phê duyệt / lý do từ chối" className={`${erp.inputFull} h-auto py-1.5`} />
           </FormRow>
@@ -945,7 +990,8 @@ const ProjectList: React.FC<{
         }
       />
 
-      <ProjectTracker projects={projects} year={year} division={division} />
+      {/* AM không xem Sổ theo dõi (D-23) */}
+      {role !== 'AM' && <ProjectTracker projects={projects} year={year} division={division} />}
 
       <Panel
         title="Danh sách dự án"
@@ -1207,8 +1253,9 @@ const ProjectList: React.FC<{
         )}
         {contractOf && (
           <ContractModal
-            key="contract"
+            key={`contract-${contractOf.id}`}
             project={contractOf}
+            {...contractAccess(role)}
             onClose={() => setContractOf(null)}
             onSave={(c) => {
               onSaveContract(contractOf, c);
@@ -2276,7 +2323,7 @@ const ProjectDetail: React.FC<{
         meta={[
           { label: 'Version', value: `v${p.version}` },
           { label: 'Trạng thái', value: <ProjectStatus project={p} /> },
-          ...(showPakd ? [{ label: 'PAKD', value: pakdVersionText(p) }] : []),
+          ...(showPakd ? [{ label: 'PAKD', value: pakdContractChanges(p, workingPakd(p)).length ? <>{pakdVersionText(p)} <span className="ml-1 px-1.5 py-0.5 rounded-[3px] border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-semibold" data-testid="pk-contract-changed-tag">Hợp đồng vừa đổi sau khi nộp</span></> : pakdVersionText(p) }] : []),
           { label: 'Cập nhật', value: dt(p.updatedAt) },
         ]}
         notice={
@@ -2426,7 +2473,7 @@ const ProjectDetail: React.FC<{
           </div>
           )}
 
-          {/* PAKD: hiện sau khi GĐK duyệt mã — người lập (AM / SM / GĐK) và người duyệt (GĐK / Kế toán / BOD). */}
+          {/* PAKD: hiện sau khi GĐK duyệt mã — người lập (SM / GĐK), người duyệt (GĐK / Kế toán / BOD), AM chỉ xem. */}
           {p.status !== 'Chờ duyệt mã' &&
             (showPakd ? (
               <PakdForm
@@ -2446,7 +2493,7 @@ const ProjectDetail: React.FC<{
                 <div className="flex items-center justify-center gap-2.5 py-3 text-[12.5px] text-slate-500 text-center">
                   <Lock size={15} className="text-slate-400 shrink-0" />
                   <span>
-                    PAKD của dự án chỉ hiển thị với người lập (<b>AM</b>, <b>SM</b>, <b>Giám đốc khối</b>) và người duyệt (Kế toán, BOD).
+                    PAKD của dự án chỉ hiển thị với người lập (<b>SM</b>, <b>Giám đốc khối</b>), người duyệt (Kế toán, BOD) và <b>AM</b> (chỉ xem).
                   </span>
                 </div>
               </Panel>
@@ -2515,6 +2562,7 @@ const ProjectDetail: React.FC<{
           <ContractModal
             key="contract"
             project={p}
+            {...contractAccess(role)}
             onClose={() => setShowContract(false)}
             onSave={(c) => {
               onSaveContract(c);

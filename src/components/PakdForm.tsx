@@ -16,6 +16,7 @@ import {
   PAKD_DAYS,
   canAdjustPakd,
   canEditPakdVersion,
+  lockLiquidated,
   isApproverEdit,
   isPakdLocked,
   isPakdPending,
@@ -52,11 +53,15 @@ import {
   newMilestone,
   newPhase,
   pakdTotals,
+  msDateError,
   validatePakd,
+  uid,
 } from '../business/pakd';
 import { Btn, KpiBox, Panel, Tag, erp } from './erp/Erp';
 import { MonthPickerButton } from './erp/MonthPicker';
 import { PakdImportBar } from './PakdImport';
+import { isAccepted, msKey, useContracts } from '../business/contractStore';
+import { JvEditor, JvSummary, JvTag, jvErrors } from './ContractModal';
 
 const money = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 
@@ -558,22 +563,31 @@ export const PakdForm: React.FC<{
 }> = ({ project: p, role, actor, onSave, onAdjust, onCancelAdjust, allowAdjust = false, startAdjust = false, adjustSignal = 0, onHeaderActions }) => {
   const running = p.status === 'Đang thực hiện';
   const initial = (useDraft = true) => {
-    const src = useDraft && running && p.pakdDraft ? p.pakdDraft : p.pakdForm;
+    const src = useDraft && running && p.pakdDraft ? lockLiquidated(p, p.pakdDraft) : p.pakdForm;
     return src
       ? (() => {
           const c = structuredClone(src);
-          return { ...c, costs: c.costs.map(normalizeCost) };
+          // PAKD lập trước khi có trường Liên danh ⇒ lấy theo hợp đồng của dự án
+          const jv = c.jointVenture === undefined ? { jointVenture: !!p.contract?.jointVenture, jvShares: structuredClone(p.contract?.jvShares || []) } : {};
+          return { ...c, ...jv, costs: c.costs.map(normalizeCost) };
         })()
       : {
           ...emptyPakd(p.contractSigned, p.contract?.value ?? p.expectedRevenue),
           contractNo: p.contract?.number || '',
           contractDate: p.contract?.signDate || '',
-          actualSignDate: p.contract?.signDate || '',
+          jointVenture: !!p.contract?.jointVenture,
+          jvShares: structuredClone(p.contract?.jvShares || []),
           startMonth: (p.contract?.from || p.startDate || '').slice(0, 7),
           endMonth: (p.contract?.to || p.endDate || '').slice(0, 7),
           expectedSignMonth: (p.expectedSignDate || '').slice(0, 7),
           ...seedCosts(p),
         };
+  };
+  const { track, liq } = useContracts();
+  /** Ngày thực hiện mốc: bản đang sửa trước, chưa đụng tới thì lấy ngày đang áp dụng. */
+  const actualOf = (m: PakdFormData['milestones'][number]) => {
+    const t = track[msKey(p.id, m.id)];
+    return { sent: m.sentDate ?? t?.sentDate ?? '', acc: m.acceptedDate ?? t?.acceptedDate ?? '', note: m.actualNote ?? t?.note ?? '', cur: t };
   };
   const [f, setF] = useState<PakdFormData>(() => initial());
   const [errors, setErrors] = useState<string[]>([]);
@@ -665,11 +679,22 @@ export const PakdForm: React.FC<{
   const flow = useMemo(() => cashflowSeries(f), [f]);
   const nMonths = monthsBetween(f.startMonth, f.endMonth);
   const msTotal = f.milestones.reduce((a, m) => ({ pct: a.pct + (m.percent || 0), val: a.val + msValue(f, m), cash: a.cash + msCash(f, m) }), { pct: 0, val: 0, cash: 0 });
+  // Ngày gửi hồ sơ / nghiệm thu thực tế: chỉ nhập ở bản điều chỉnh, đi đủ chuỗi duyệt (D-27)
+  const showActual = running || f.milestones.some((m) => actualOf(m).sent);
+  // Hợp đồng đã thanh lý: khoá Mục 1, 2, 3; chi phí vẫn điều chỉnh được (D-33)
+  const ctLocked = !!liq[p.id];
+  const canActual = inAdjust && editable && !ctLocked;
   const totalInvest = t.cost;
   const deviation = p.contract?.value && t.revenue ? Math.abs(p.contract.value - t.revenue) / t.revenue : 0;
 
   const save = (submit: boolean) => {
-    const e = submit ? validatePakd(f) : [];
+    const e = submit ? [...validatePakd(f), ...(signed ? Object.values(jvErrors(!!f.jointVenture, f.jvShares || [])) : [])] : [];
+    if (submit && inAdjust && signed)
+      f.milestones.forEach((m, i) => {
+        const a = actualOf(m);
+        const er = msDateError(a.sent, a.acc);
+        if (er) e.push(`Mốc ${m.name || i + 1}: ${er}`);
+      });
     setErrors(e);
     if (e.length) {
       setTimeout(() => document.getElementById('pakd-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
@@ -743,7 +768,7 @@ export const PakdForm: React.FC<{
                 : w
                   ? `PAKD V${w.version} đang chờ ${waiting} — chỉ xem.`
                   : lapPhase
-                    ? 'Chọn vai trò người lập (AM / SM / GĐK / Kế toán / BOD) để nhập PAKD.'
+                    ? 'Chọn vai trò người lập (SM / GĐK / Kế toán / BOD) để nhập PAKD.'
                     : 'Chỉ xem.';
   const footerBtns = (
     <span className="flex items-center gap-2">
@@ -970,6 +995,12 @@ export const PakdForm: React.FC<{
       </div>
 
       <fieldset disabled={!editable} className="min-w-0">
+        {ctLocked && (
+          <p className="mb-2 px-3 py-2 rounded-[3px] border border-amber-200 bg-amber-50 text-[12px] text-amber-800" data-testid="pk-liq">
+            Hợp đồng đã thanh lý — thông tin hợp đồng, tiến độ và mốc chỉ xem; chi phí vẫn điều chỉnh được.
+          </p>
+        )}
+        <fieldset disabled={ctLocked} className="min-w-0">
         {/* 1. Thông tin dự án: 1.1 hợp đồng dự kiến (luôn hiện) · 1.2 hợp đồng thực tế (nhập khi đã ký) */}
         <Section title="1. Thông tin dự án">
           <div className="border border-slate-200 rounded-[3px] p-3 bg-slate-50/40">
@@ -1013,18 +1044,47 @@ export const PakdForm: React.FC<{
               <Field label="Ngày ký trên hợp đồng">
                 <input type="date" value={f.contractDate} onChange={(e) => set('contractDate', e.target.value)} disabled={!signed} className={INP} />
               </Field>
-              <Field label="Ngày ký thực tế">
-                <input type="date" value={f.actualSignDate} onChange={(e) => set('actualSignDate', e.target.value)} disabled={!signed} className={INP} />
+              <Field label="Ngày cập nhật hợp đồng">
+                <input value={p.contract ? dmy(p.contract.updatedAt) : '—'} readOnly disabled title="Hệ thống tự lấy ngày cập nhật hợp đồng gần nhất" className={INP} />
               </Field>
               <Field label="Giá trị hợp đồng (VNĐ)" required={signed}>
                 <NumIn value={f.contractValue} onChange={(n) => set('contractValue', n)} className={INP} disabled={!signed} />
               </Field>
             </div>
+            {/* Liên danh: cùng bộ nhập với popup hợp đồng; chỉ ghi nhận, doanh thu PAKD vẫn tính theo toàn bộ giá trị HĐ */}
+            {signed && (
+              <div className="mt-3 pt-3 border-t border-slate-200" data-testid="pakd-jv">
+                {editable ? (
+                  <JvEditor
+                    key={`${lastKey}-${adjusting}`}
+                    value={f.contractValue}
+                    on={!!f.jointVenture}
+                    rows={f.jvShares || []}
+                    onToggle={(on) => {
+                      setF((prev) => ({ ...prev, jointVenture: on, jvShares: on && !prev.jvShares?.length ? [{ id: uid(), partnerId: '', pct: 0 }] : prev.jvShares }));
+                      setErrors([]);
+                    }}
+                    onChange={(rows) => set('jvShares', rows)}
+                    touched={errors.length > 0}
+                    errors={jvErrors(!!f.jointVenture, f.jvShares || [])}
+                  />
+                ) : f.jointVenture ? (
+                  <div className="space-y-1.5">
+                    <JvTag c={f} />
+                    <JvSummary value={f.contractValue} shares={f.jvShares} />
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-slate-500">Liên danh: Không</p>
+                )}
+              </div>
+            )}
           </div>
         </Section>
+        </fieldset>
 
         {signed ? (
           <>
+            <fieldset disabled={ctLocked} className="min-w-0">
             {/* 2. Tiến độ và phạm vi */}
             <Section title="2. Tiến độ thực hiện (theo hợp đồng)">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -1043,7 +1103,7 @@ export const PakdForm: React.FC<{
             {/* 3. Nghiệm thu, ghi nhận doanh thu và thu tiền */}
             <Section title="3. Nghiệm thu, ghi nhận doanh thu và thu tiền">
               <div className="overflow-x-auto border border-slate-200 rounded-[3px]">
-                <table className={`${erp.table} min-w-[1150px]`}>
+                <table className={`${erp.table} ${showActual ? 'min-w-[1560px]' : 'min-w-[1150px]'}`}>
                   <thead>
                     <tr>
                       {(
@@ -1059,6 +1119,7 @@ export const PakdForm: React.FC<{
                           ['Điều kiện nghiệm thu'],
                           ['Thời gian chờ (ngày)'],
                           ['Tháng thu tiền', 'cash'],
+                          ...(showActual ? [['Ngày gửi hồ sơ thực tế'], ['Ngày nghiệm thu thực tế'], ['Ghi chú thực hiện']] : []),
                           [''],
                         ] as [string, ('rev' | 'cash')?][]
                       ).map(([h, to], i) => (
@@ -1076,12 +1137,20 @@ export const PakdForm: React.FC<{
                   </thead>
                   <tbody>
                     {f.milestones.map((m, i) => {
+                      const a = actualOf(m);
+                      const dErr = msDateError(a.sent, a.acc);
+                      const changed = a.sent !== (a.cur?.sentDate || '') || a.acc !== (a.cur?.acceptedDate || '');
                       const up = (patch: Partial<typeof m>) => set('milestones', f.milestones.map((x) => (x.id === m.id ? { ...x, ...patch } : x)));
                       return (
                         <tr key={m.id} className={erp.tr}>
                           <td className={`${erp.td} text-center text-slate-500 border-l-0 w-10`}>{i + 1}</td>
                           <td className="border border-slate-200 p-0 min-w-[190px]">
                             <input value={m.name} onChange={(e) => up({ name: e.target.value })} placeholder="Mốc" className={CELL} />
+                            {track[msKey(p.id, m.id)]?.acceptedDate && (
+                              <p className="px-2 pb-1 text-[11px] text-emerald-700" title="Xoá mốc sẽ mất ngày nghiệm thu đã ghi, chỉ còn trong lịch sử hợp đồng" data-testid={`pk-accepted-${i + 1}`}>
+                                {isAccepted(track[msKey(p.id, m.id)]) ? 'Đã nghiệm thu' : 'Ngày nghiệm thu'} {dmy(track[msKey(p.id, m.id)].acceptedDate)}
+                              </p>
+                            )}
                           </td>
                           <td className="border border-slate-200 p-0 w-24">
                             <MonthIn value={m.month} onChange={(v) => up({ month: v })} />
@@ -1104,6 +1173,24 @@ export const PakdForm: React.FC<{
                             <NumIn value={m.waitDays} onChange={(n) => up({ waitDays: n })} />
                           </td>
                           <td className={`${erp.td} text-center w-24 bg-slate-50/70`}>{my(msCashMonth(m))}</td>
+                          {showActual && (
+                            <>
+                              <td className="border border-slate-200 p-0 w-32">
+                                <input type="date" value={a.sent} disabled={!canActual} onChange={(e) => up({ sentDate: e.target.value })} className={CELL} data-testid={`pk-sent-${i + 1}`} />
+                              </td>
+                              <td className="border border-slate-200 p-0 w-36">
+                                <input type="date" value={a.acc} disabled={!canActual} onChange={(e) => up({ acceptedDate: e.target.value })} className={CELL} data-testid={`pk-acc-${i + 1}`} />
+                                {dErr ? (
+                                  <p className="px-2 pb-1 text-[11px] text-rose-600" data-testid={`pk-date-err-${i + 1}`}>{dErr}</p>
+                                ) : (
+                                  changed && <p className="px-2 pb-1 text-[11px] text-amber-700" data-testid={`pk-date-wait-${i + 1}`}>Chưa duyệt — chưa hiện ở Quản lý hợp đồng</p>
+                                )}
+                              </td>
+                              <td className="border border-slate-200 p-0 min-w-[150px]">
+                                <input value={a.note} disabled={!canActual} onChange={(e) => up({ actualNote: e.target.value })} placeholder={canActual ? 'Ghi chú…' : ''} className={CELL} data-testid={`pk-note-${i + 1}`} />
+                              </td>
+                            </>
+                          )}
                           <td className={`${erp.td} text-center border-r-0 w-10`}>
                             <DelBtn onClick={() => set('milestones', f.milestones.filter((x) => x.id !== m.id))} />
                           </td>
@@ -1120,10 +1207,10 @@ export const PakdForm: React.FC<{
                       <td className={`${erp.td} ${erp.num}`}>{money(msTotal.val)}</td>
                       <td className={erp.td} />
                       <td className={`${erp.td} ${erp.num}`}>{money(msTotal.cash)}</td>
-                      <td colSpan={5} className={`${erp.td} border-r-0`} />
+                      <td colSpan={showActual ? 8 : 5} className={`${erp.td} border-r-0`} />
                     </tr>
                     <tr>
-                      <td colSpan={12} className="px-2 py-1 border-t border-slate-200">
+                      <td colSpan={showActual ? 15 : 12} className="px-2 py-1 border-t border-slate-200">
                         <AddRow onClick={() => set('milestones', [...f.milestones, newMilestone()])} />
                       </td>
                     </tr>
@@ -1134,7 +1221,13 @@ export const PakdForm: React.FC<{
                 Số liệu đổ sang kế hoạch theo tháng (màn Báo cáo hiệu quả dự án, Tổng quan): <b className="text-emerald-700">Thời điểm + Giá trị → Doanh thu kế hoạch</b> của tháng đó;{' '}
                 <b className="text-[#1f5fa8]">Tháng thu tiền + Giá trị thu đợt này → Dòng tiền thu kế hoạch</b>. Tháng thu tiền = Thời gian gửi hồ sơ (hoặc Thời điểm) + Thời gian chờ quy ra tháng.
               </p>
+              {showActual && (
+                <p className="mt-1 text-[11.5px] text-slate-500" data-testid="pk-actual-hint">
+                  {liq[p.id] ? 'Hợp đồng đã thanh lý — mốc và ngày gửi hồ sơ / nghiệm thu chỉ xem.' : `Ngày gửi hồ sơ / nghiệm thu thực tế: ${canActual ? 'nhập rồi gửi duyệt' : 'nhập khi điều chỉnh PAKD'}; duyệt bước cuối thì hiện ở Quản lý hợp đồng.`}
+                </p>
+              )}
             </Section>
+            </fieldset>
 
             {/* 4. Kế hoạch chi phí theo tháng */}
             <CostPlan f={f} setCosts={(costs) => set('costs', costs)} code={p.masterCode} />

@@ -7,10 +7,12 @@
  *  2. Tạo / Chi tiết công nợ phải trả: Kế toán nhập A–X (Mã dự án ⇒ tự lấy Tên dự án, Khối); người chi thêm / sửa / xoá đợt của mình,
  *     CFO sửa / xoá mọi đợt (điền là chi luôn, sửa ngày nhiều lần có lịch sử); nhóm Tài chính ghi chú (AC); BOD chỉ xem. Lịch sử mọi thao tác.
  *  Công thức: U = S × T · Đã TT (VNĐ) = Σ số tiền đợt × tỷ giá đợt · W = (S − V) × T. Dữ liệu mẫu giả lập.
+ *  Tab Công nợ phải trả dài hạn (anh Nam 23/12/2026): cùng màn với tab Công nợ phải trả, chỉ khác danh sách (longTerm). Nút "Dài hạn" / "Về phải trả" ở mỗi dòng chuyển qua lại, có hỏi lại.
+ *  Dashboard và báo cáo vẫn lấy cả 2 tab.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { BarChart3, AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Copy, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Columns3, Copy, Download, FileText, Filter, HandCoins, History, MessageSquare, Pencil, Plus, Save, Search, Trash2, Upload, UserCog, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { CurrencyDef, currencyError, useReceivables } from '../business/ReceivableContext';
 import {
@@ -854,24 +856,58 @@ const ColumnMenu: React.FC<{ hidden: ColKey[]; onChange: (h: ColKey[]) => void }
   );
 };
 
+/** Hỏi lại trước khi chuyển khoản chi giữa 2 tab Công nợ phải trả ⇄ Công nợ phải trả dài hạn. */
+const LongTermModal: React.FC<{ p: Payable; onClose: () => void; flash: Flash }> = ({ p, onClose, flash }) => {
+  const user = useApUser();
+  const toLong = !p.longTerm;
+  const ok = () => {
+    apActions.setLongTerm(user, p.id, toLong);
+    flash(`Đã chuyển ${p.reqCode} ${toLong ? 'sang Công nợ phải trả dài hạn' : 'về Công nợ phải trả'}`);
+    onClose();
+  };
+  return (
+    <Modal
+      title={toLong ? 'Chuyển sang Công nợ phải trả dài hạn' : 'Chuyển về Công nợ phải trả'}
+      icon={toLong ? ArrowRight : ArrowLeft}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="primary" icon={toLong ? ArrowRight : ArrowLeft} onClick={ok} data-testid="long-ok">
+            Xác nhận chuyển
+          </Btn>
+        </>
+      }
+    >
+      <p>
+        Chuyển <b>{p.reqCode}</b> {toLong ? 'sang tab Công nợ phải trả dài hạn' : 'về tab Công nợ phải trả'}?
+      </p>
+      <InfoLine p={p} />
+      <p className="text-slate-500">Chỉ đổi chỗ trong danh sách. Kế hoạch chi, các đợt đã chi giữ nguyên; Dashboard và báo cáo vẫn tính khoản này như cũ. Có thể chuyển lại bất cứ lúc nào.</p>
+    </Modal>
+  );
+};
+
 // ==========================================================================
 // Màn 1 — Tổng hợp
 // ==========================================================================
-const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onCopy: (id: string) => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, flash }) => {
-  const { items: allItems } = usePayables();
+type PayTab = 'main' | 'long' | 'dash';
+const SummaryScreen: React.FC<{ onCreate: (long: boolean) => void; onOpen: (id: string) => void; onCopy: (id: string) => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, flash }) => {
+  const { items: everything } = usePayables();
   const { projects } = useBusinessProjects(); // chỉ để sinh dữ liệu test (prototype)
   const { currencies } = useReceivables();
   // Lọc Khối áp cho mọi thứ trên màn: KPI, số kèm lọc nhanh, lưới, dòng TỔNG, Xuất Excel
   const [block, setBlock] = useState('');
-  // 2 tab: Thông số chính / Dashboard — nhớ tab đã chọn trên trình duyệt này
-  const [tab, setTabState] = useState<'main' | 'dash'>(() => {
+  // 3 tab: Công nợ phải trả / Công nợ phải trả dài hạn / Dashboard — nhớ tab đã chọn trên trình duyệt này
+  const [tab, setTabState] = useState<PayTab>(() => {
     try {
-      return localStorage.getItem('imis.payable.tab') === 'dash' ? 'dash' : 'main';
+      const t = localStorage.getItem('imis.payable.tab');
+      return t === 'long' || t === 'dash' ? t : 'main';
     } catch {
       return 'main';
     }
   });
-  const setTab = (t: 'main' | 'dash') => {
+  const setTab = (t: PayTab) => {
     setTabState(t);
     try {
       localStorage.setItem('imis.payable.tab', t);
@@ -879,6 +915,9 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       /* trình duyệt chặn lưu ⇒ bỏ qua */
     }
   };
+  // 2 tab danh sách dùng chung màn: chỉ khác tập khoản chi. Dashboard dùng `everything` (gồm cả 2 tab)
+  const long = tab === 'long';
+  const allItems = useMemo(() => everything.filter((p) => !!p.longTerm === long), [everything, long]);
   /** Lọc chuyển từ tab Dashboard (kích đúp vào thanh): chỉ hiện đúng các khoản của thanh đã chọn. */
   const [chartPick, setChartPick] = useState<{ label: string; ids: Set<string> } | null>(null);
   const blocks = useMemo(() => [...new Set([...DIVISIONS, ...allItems.map((p) => p.division)].filter(Boolean))], [allItems]);
@@ -890,7 +929,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const [hidden, setHiddenState] = useState<ColKey[]>(loadHidden);
   const v = (k: ColKey) => !hidden.includes(k);
   const [quick, setQuick] = useState<'' | 'owing' | 'overdue' | 'today' | 'week' | 'unpaid' | 'noplan' | 'planToday' | 'plan3' | 'planned' | 'planThisWeek' | 'planThisMonth'>('');
-  const [dlg, setDlg] = useState<{ k: 'pay'; id: string; planId?: string } | { k: 'plan'; id: string } | { k: 'date'; id: string; pid: string } | { k: 'import' } | null>(null);
+  const [dlg, setDlg] = useState<{ k: 'pay'; id: string; planId?: string } | { k: 'plan'; id: string } | { k: 'date'; id: string; pid: string } | { k: 'long'; id: string } | { k: 'import' } | null>(null);
   const today = todayIso();
   const needle = q.trim().toLowerCase();
   const isOverdue = (p: Payable) => remFxOf(p) > 0 && !!p.dueDate && p.dueDate < today;
@@ -941,6 +980,15 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   );
   const LABEL: Record<string, string> = { nextPlan: 'Kế hoạch chi', requester: 'Người đề nghị', payee: 'Người nhận tiền', division: 'Khối', code: 'Mã dự án', currency: 'Loại tiền', company: 'Công ty', due: 'Hạn thanh toán', method: 'Hình thức', state: 'Trạng thái', source: 'Nguồn' };
   const colF = useColumnFilters<Payable>(base, getters);
+  /** Tab danh sách đang / vừa xem — sang tab danh sách kia thì bỏ bộ lọc cũ (trừ khi đang lọc từ Dashboard: giữ để xem đủ khoản ở cả 2 tab). */
+  const lastList = useRef<'main' | 'long'>(long ? 'long' : 'main');
+  const pickTab = (t: PayTab) => {
+    if (t !== 'dash' && t !== lastList.current) {
+      lastList.current = t;
+      if (!chartPick) (setBlock(''), setQ(''), setQuick(''), colF.clear());
+    }
+    setTab(t);
+  };
   const setHidden = (h: ColKey[]) => {
     // ẩn cột thì bỏ luôn lọc của cột đó
     h.forEach((k) => {
@@ -970,6 +1018,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const planned = items.filter(isPlanWeek);
   const cnt = (f: (p: Payable) => boolean) => items.filter(f).length;
   const curD = dlg?.k === 'date' ? items.find((p) => p.id === dlg.id) : undefined;
+  const curL = dlg?.k === 'long' ? items.find((p) => p.id === dlg.id) : undefined;
+  /** Khoản còn nợ ở tab dài hạn (cùng Khối đang chọn) — nhắc trên ô số khi chưa lọc gì thêm. */
+  const otherOwing = everything.filter((p) => !!p.longTerm !== long && remFxOf(p) > 0 && (!block || p.division === block));
+  const noFilter = !quick && !needle && !chartPick && !colF.active.length;
+  const emptyText = long && !allItems.length ? 'Chưa có công nợ phải trả dài hạn. Bấm "Dài hạn" ở một dòng của tab Công nợ phải trả để chuyển sang đây.' : 'Không có khoản chi nào phù hợp.';
   const curPay = dlg?.k === 'date' ? curD?.payments.find((x) => x.id === dlg.pid) : undefined;
 
   const exportXlsx = () => {
@@ -1000,7 +1053,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     ]);
     pays['!cols'] = [12, 28, 30, 16, 14, 36, 5, 10, 14, 14, 8, 10, 14, 14, 30, 16].map((w) => ({ wch: w }));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Phải trả');
+    XLSX.utils.book_append_sheet(wb, ws, long ? 'Phải trả dài hạn' : 'Phải trả');
     XLSX.utils.book_append_sheet(wb, pays, 'Các đợt thanh toán');
     const plans = XLSX.utils.aoa_to_sheet([
       ['ID', 'Người nhận tiền', 'Nội dung', 'Lần', 'Ngày dự kiến chi', 'Số tiền kế hoạch', 'Loại tiền', 'Quy đổi VNĐ', 'Đã chi', 'Còn phải chi', 'Trạng thái', 'Hình thức dự kiến', 'Ghi chú', 'Người lập'],
@@ -1008,7 +1061,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     ]);
     plans['!cols'] = [12, 28, 36, 5, 14, 14, 8, 14, 14, 14, 12, 14, 30, 12].map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, plans, 'Kế hoạch chi');
-    XLSX.writeFile(wb, `Cong-no-phai-tra_${today}.xlsx`);
+    XLSX.writeFile(wb, `${long ? 'Cong-no-phai-tra-dai-han' : 'Cong-no-phai-tra'}_${today}.xlsx`);
     flash(`Đã xuất ${rows.length} dòng ra Excel (đúng mẫu "Phải trả" + sheet các đợt thanh toán, kế hoạch chi)`);
   };
 
@@ -1041,7 +1094,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             </Btn>
             )}
             {canEditLine(user) && (
-              <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="ap-create">
+              <Btn variant="primary" icon={Plus} onClick={() => onCreate(long)} data-testid="ap-create">
                 Tạo khoản chi
               </Btn>
             )}
@@ -1050,18 +1103,19 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       />
       <FolderTabs
         tabs={[
-          { key: 'main' as const, label: 'Thông số chính', icon: Wallet },
-          { key: 'dash' as const, label: 'Dashboard', icon: BarChart3 },
+          { key: 'main' as PayTab, label: 'Công nợ phải trả', icon: Wallet },
+          { key: 'long' as PayTab, label: `Công nợ phải trả dài hạn (${everything.filter((p) => p.longTerm).length})`, icon: CalendarClock },
+          { key: 'dash' as PayTab, label: 'Dashboard', icon: BarChart3 },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={pickTab}
       />
       {tab === 'dash' && (
         <PayableDashboard
-          items={allItems}
+          items={everything}
           tools={
             // @an-giao-dien CHỈ-PROTOTYPE: thêm / bỏ dữ liệu test nhiều khoản để xem Dashboard khi dữ liệu lớn.
-            hasTestPayables(allItems) ? (
+            hasTestPayables(everything) ? (
               <button type="button" className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100" onClick={removeTestPayables} data-testid="ap-test-remove">
                 Bỏ dữ liệu test
               </button>
@@ -1072,24 +1126,27 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             )
           }
           onPick={(label, ids, div) => {
-            // Đưa các khoản của cột / miếng đã chọn sang tab Thông số chính, đặt Khối theo biểu đồ, bỏ các lọc khác
+            // Đưa các khoản của cột / miếng đã chọn sang tab danh sách, đặt Khối theo biểu đồ, bỏ các lọc khác
             setBlock(div || '');
             setQuick('');
             setQ('');
             setChartPick({ label, ids: new Set(ids) });
-            setTab('main');
+            // Toàn khoản dài hạn ⇒ mở tab dài hạn; có cả 2 loại ⇒ mở tab phải trả, nhãn lọc có đường dẫn sang tab kia
+            const t = ids.length > 0 && ids.every((id) => everything.find((p) => p.id === id)?.longTerm) ? 'long' : 'main';
+            lastList.current = t;
+            setTab(t);
           }}
         />
       )}
       <div className={`space-y-2 sm:space-y-3 ${tab === 'dash' ? 'hidden' : ''}`}>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Tổng các khoản chi (VNĐ)" value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
+        <KpiBox label={long ? 'Tổng các khoản chi dài hạn (VNĐ)' : 'Tổng các khoản chi (VNĐ)'} value={fmt(tot.vnd)} valueText={fmt(tot.vnd)} sub={`${rows.length} khoản · Σ Số tiền nguyên tệ × Tỷ giá`} />
         <KpiBox
-          label="Công nợ còn phải trả"
+          label={long ? 'Công nợ dài hạn còn phải trả' : 'Công nợ còn phải trả'}
           value={fmt(tot.rem)}
           valueText={fmt(tot.rem)}
           tone={tot.rem ? 'bad' : 'good'}
-          sub="Σ Còn phải thanh toán = (Số tiền nguyên tệ − Đã TT) × Tỷ giá — bấm để lọc"
+          sub={!long && noFilter && otherOwing.length ? `Chưa gồm ${otherOwing.length} khoản dài hạn (${fmt(otherOwing.reduce((s, p) => s + remVndOf(p), 0))}) — bấm để lọc` : 'Σ Còn phải thanh toán = (Số tiền nguyên tệ − Đã TT) × Tỷ giá — bấm để lọc'}
           onClick={() => setQuick((v) => (v === 'owing' ? '' : 'owing'))}
           active={quick === 'owing'}
         />
@@ -1114,7 +1171,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       </div>
 
       <Panel
-        title="Tổng hợp khoản chi"
+        title={long ? 'Tổng hợp khoản chi dài hạn' : 'Tổng hợp khoản chi'}
         icon={Wallet}
         noPad
         footer="Quy đổi VNĐ = Số tiền nguyên tệ × Tỷ giá · Số tiền đã thanh toán = Σ các đợt quy đổi VNĐ (số tiền đợt × tỷ giá ngày chi) · Còn phải thanh toán = (Số tiền nguyên tệ − Đã thanh toán) × Tỷ giá. Cột nền vàng: Kế hoạch chi = lần kế hoạch tiếp theo (sớm nhất còn chờ chi) do CFO lập bằng nút Kế hoạch (Lần 2/3 = lần 2 trên tổng 3 lần; số tiền = còn phải chi của lần đó; dòng TỔNG quy đổi VNĐ); xem đủ các lần trong chi tiết; Ngày thanh toán thực tế, Hình thức = các đợt đã chi — 1 dòng có nhiều đợt. Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
@@ -1194,6 +1251,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             <span className="inline-flex items-center gap-1 rounded-[3px] border border-amber-300 bg-amber-50 px-2 h-7 text-[12px] text-amber-800 max-w-full" data-testid="ap-chart-pick">
               <BarChart3 size={13} className="shrink-0" />
               <span className="truncate">Lọc từ Dashboard: {chartPick.label}</span>
+              {everything.some((p) => !!p.longTerm !== long && chartPick.ids.has(p.id)) && (
+                <button type="button" className="shrink-0 underline" onClick={() => pickTab(long ? 'main' : 'long')} data-testid="ap-chart-pick-other">
+                  {everything.filter((p) => !!p.longTerm !== long && chartPick.ids.has(p.id)).length} khoản ở tab {long ? 'phải trả' : 'dài hạn'}
+                </button>
+              )}
               <button type="button" className="px-1 text-amber-700 hover:text-rose-600" onClick={() => setChartPick(null)} title="Bỏ lọc từ Dashboard" data-testid="ap-chart-pick-clear">
                 ✕
               </button>
@@ -1242,7 +1304,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             <MobileCardList
               rows={rows}
               testId="ap-cards"
-              empty="Không có khoản chi nào phù hợp."
+              empty={emptyText}
               total={
                 rows.length > 0 && (
                   <>
@@ -1282,6 +1344,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                       {canEditLine(user) && (
                         <Btn icon={Copy} onClick={() => onCopy(p.id)} data-testid={`m-copy-${p.reqCode}`}>
                           Nhân bản
+                        </Btn>
+                      )}
+                      {canEditLine(user) && (long || rem > 0) && (
+                        <Btn icon={long ? ArrowLeft : ArrowRight} onClick={() => setDlg({ k: 'long', id: p.id })} data-testid={`m-long-${p.reqCode}`}>
+                          {long ? 'Về phải trả' : 'Dài hạn'}
                         </Btn>
                       )}
                       {planBtn && (
@@ -1451,8 +1518,19 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                           </Btn>
                         )}
                         {canEditLine(user) && (
-                          <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo khoản chi điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(p.id)} data-testid={`copy-${p.reqCode}`}>
-                            Nhân bản
+                          <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo khoản chi điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(p.id)} aria-label="Nhân bản" data-testid={`copy-${p.reqCode}`} />
+                        )}
+                        {canEditLine(user) && (
+                          <Btn
+                            icon={long ? ArrowLeft : ArrowRight}
+                            className="h-6 !px-2 text-[11.5px]"
+                            disabled={!long && !rem}
+                            title={long ? 'Chuyển về Công nợ phải trả' : rem ? 'Chuyển sang Công nợ phải trả dài hạn' : 'Đã trả đủ'}
+                            aria-label={long ? 'Chuyển về Công nợ phải trả' : 'Chuyển sang Công nợ phải trả dài hạn'}
+                            onClick={() => setDlg({ k: 'long', id: p.id })}
+                            data-testid={`long-${p.reqCode}`}
+                          >
+                            {long ? 'Về phải trả' : 'Dài hạn'}
                           </Btn>
                         )}
                       </span>
@@ -1463,7 +1541,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               {!rows.length && (
                 <tr>
                   <td colSpan={2 + ALL_COLS.length - hidden.length} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                    Không có khoản chi nào phù hợp.
+                    {emptyText}
                   </td>
                 </tr>
               )}
@@ -1500,7 +1578,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       {cur && <PayModal p={cur} planId={dlg?.k === 'pay' ? dlg.planId : undefined} onClose={() => setDlg(null)} flash={flash} />}
       {curPl && <PlanAddModal p={curPl} onClose={() => setDlg(null)} flash={flash} />}
       {curD && curPay && <DateModal p={curD} pay={curPay} onClose={() => setDlg(null)} flash={flash} />}
-      {dlg?.k === 'import' && <ImportModal onClose={() => setDlg(null)} flash={flash} />}
+      {curL && <LongTermModal p={curL} onClose={() => setDlg(null)} flash={flash} />}
+      {dlg?.k === 'import' && <ImportModal longTerm={long} onClose={() => setDlg(null)} flash={flash} />}
     </>
   );
 };
@@ -1583,7 +1662,7 @@ const toDraft = (p: Payable | undefined): Draft =>
     : { reqCode: '', requestDate: todayIso(), docDate: todayIso(), dueDate: addDays(todayIso(), 30), requester: '', payee: '', payeeType: 'external', bankAccount: '', bankName: '', division: '', projectCode: '', content: '', invoiceNo: '', currency: 'VND', amountFx: '', rate: '1', company: 'AQT', note: '' };
 
 /** copyId: Nhân bản — màn Tạo khoản chi điền sẵn dữ liệu của khoản copyId (ID mới, bỏ số hóa đơn; không chép đợt chi, kế hoạch chi, lịch sử). */
-const FormScreen: React.FC<{ id?: string; copyId?: string; onBack: () => void; flash: Flash }> = ({ id, copyId, onBack, flash }) => {
+const FormScreen: React.FC<{ id?: string; copyId?: string; longTerm?: boolean; onBack: () => void; flash: Flash }> = ({ id, copyId, longTerm, onBack, flash }) => {
   const { items } = usePayables();
   const user = useApUser();
   const { projects } = useBusinessProjects();
@@ -1655,6 +1734,8 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; onBack: () => void; f
       rate: rate!,
       company: f.company,
       note: p ? p.note : f.note.trim(),
+      // Khoản tạo mới / nhân bản nằm ở tab đang mở; khoản cũ giữ nguyên tab
+      longTerm: (p ? p.longTerm : src ? src.longTerm : longTerm) || undefined,
     };
     apActions.save(user, rec, !p);
     flash(p ? `Đã lưu thay đổi ${rec.reqCode}` : `Đã tạo ${rec.reqCode} — ${fmt(vnd)} VNĐ`);
@@ -1670,8 +1751,8 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; onBack: () => void; f
   return (
     <>
       <ErpTitleBar
-        crumbs={[...CRUMBS, p ? p.reqCode : src ? 'Nhân bản khoản chi' : 'Tạo khoản chi']}
-        title={p ? `Chi tiết khoản chi — ${p.reqCode}` : src ? `Nhân bản khoản chi — từ ${src.reqCode}` : 'Tạo khoản chi'}
+        crumbs={[...CRUMBS, p ? p.reqCode : src ? 'Nhân bản khoản chi' : longTerm ? 'Tạo khoản chi dài hạn' : 'Tạo khoản chi']}
+        title={p ? `Chi tiết khoản chi — ${p.reqCode}` : src ? `Nhân bản khoản chi — từ ${src.reqCode}` : longTerm ? 'Tạo khoản chi dài hạn' : 'Tạo khoản chi'}
         onBack={onBack}
         backLabel="Tổng hợp khoản chi"
         backVariant="primary"
@@ -1681,7 +1762,7 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; onBack: () => void; f
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
           <KpiBox label="Quy đổi thành tiền VNĐ" value={fmt(vndOf(p))} valueText={fmt(vndOf(p))} sub={p.currency !== 'VND' ? `${fx(p.amountFx, p.currency)} ${p.currency} × ${fx(p.rate)}` : 'VND'} />
           <KpiBox label="Số tiền đã thanh toán (VNĐ)" value={fmt(paidVndOf(p))} valueText={fmt(paidVndOf(p))} tone="good" sub={`${fx(paidFxOf(p), p.currency)} ${p.currency} · ${p.payments.length} đợt`} />
-          <KpiBox label="Còn phải thanh toán (VNĐ)" value={fmt(remVndOf(p))} valueText={fmt(remVndOf(p))} tone={remVndOf(p) ? 'bad' : 'good'} sub={stateOf(p)} />
+          <KpiBox label="Còn phải thanh toán (VNĐ)" value={fmt(remVndOf(p))} valueText={fmt(remVndOf(p))} tone={remVndOf(p) ? 'bad' : 'good'} sub={`${stateOf(p)}${p.longTerm ? ' · Công nợ phải trả dài hạn' : ''}`} />
           <KpiBox label="Hạn thanh toán" value={dmy(p.dueDate) || '—'} sub={lastPayDate(p) ? `Đợt gần nhất ${dmy(lastPayDate(p))}` : 'Chưa thanh toán'} />
           <KpiBox label="Tình trạng hạn" value={<LateCell p={p} />} tone={lateOf(p).days > 0 && !lateOf(p).settled ? 'bad' : 'good'} sub={SOURCE_LABEL[p.source]} />
         </div>
@@ -2350,7 +2431,8 @@ const downloadApTemplate = (projects: { masterCode: string; name: string; divisi
 // Import Excel (đúng mẫu "Phải trả": 2 dòng tiêu đề, ngày tách Ngày / Tháng / Năm)
 // ==========================================================================
 type ImpRow = { line: number; errors: string[]; warnings: string[]; rec?: Payable };
-const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose, flash }) => {
+/** longTerm: import từ tab dài hạn ⇒ các dòng vào tab dài hạn. */
+const ImportModal: React.FC<{ longTerm?: boolean; onClose: () => void; flash: Flash }> = ({ longTerm, onClose, flash }) => {
   const { items } = usePayables();
   const user = useApUser();
   const { projects } = useBusinessProjects();
@@ -2504,6 +2586,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
             rate,
             company,
             note: s(28),
+            longTerm: longTerm || undefined,
             payments: [],
             plans: [],
             history: [{ at: new Date().toISOString(), by: user, action: 'Import Excel', detail: `File ${file.name}, dòng ${line}` }],
@@ -2525,7 +2608,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
   const good = rows?.filter((r) => r.rec) || [];
   return (
     <Modal
-      title="Import khoản chi từ Excel"
+      title={longTerm ? 'Import khoản chi dài hạn từ Excel' : 'Import khoản chi từ Excel'}
       icon={Upload}
       width="max-w-4xl"
       onClose={onClose}
@@ -2626,7 +2709,7 @@ const ImportModal: React.FC<{ onClose: () => void; flash: Flash }> = ({ onClose,
 export const PayablePage: React.FC = () => {
   const { projects } = useBusinessProjects();
   const { currencies } = useReceivables();
-  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string }>({ k: 'list' });
+  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string; long?: boolean }>({ k: 'list' });
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   useEffect(() => {
     if (projects.length) seedPayables(projects, (c) => currencies.find((x) => x.code === c)?.refRate || 0);
@@ -2643,9 +2726,9 @@ export const PayablePage: React.FC = () => {
         </div>
       )}
       {screen.k === 'list' ? (
-        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} flash={flash} />
+        <SummaryScreen onCreate={(long) => setScreen({ k: 'form', long })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} flash={flash} />
       ) : (
-        <FormScreen key={screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')} id={screen.id} copyId={screen.copy} onBack={() => setScreen({ k: 'list' })} flash={flash} />
+        <FormScreen key={screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')} id={screen.id} copyId={screen.copy} longTerm={screen.long} onBack={() => setScreen({ k: 'list' })} flash={flash} />
       )}
     </ErpPage>
   );

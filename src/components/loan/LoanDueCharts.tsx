@@ -2,6 +2,7 @@
  * Khế ước vay › tab "Biểu đồ" (anh Nam 22/12/2026, theo mẫu ảnh anh gửi).
  *  - Biểu đồ tháng luôn đủ 12 cột (12 tháng). Mặc định tháng đầu tiên = tháng hiện tại.
  *  - Cách chọn thời gian: Thời gian tùy chọn (Từ tháng → Đến tháng; đổi 1 đầu thì đầu kia tự dời để luôn đủ 12 tháng) / Theo năm (01–12).
+ *    Từ tháng / Đến tháng gõ tay mm/yyyy (gõ tắt 0227 ⇒ 02/2027) hoặc bấm biểu tượng lịch, như ô ngày ở Công nợ phải thu (anh Nam 22/12/2026).
  *  - 3 ô số: Gốc vay đến hạn · Tiết kiệm đến hạn tất toán · Bảo lãnh đến hạn tất toán — bấm 1 ô để cả 3 biểu đồ đổi sang loại đó.
  *  - Biểu đồ 1: đến hạn theo 12 tháng. Biểu đồ 2: theo ngày của tháng hiện tại (bấm cột tháng ở biểu đồ 1 để đổi tháng).
  *    Biểu đồ 3: theo ngày của cùng tháng, tách màu theo từng ngân hàng.
@@ -14,8 +15,9 @@
  * Giao diện làm đúng theo ảnh mẫu anh Nam gửi 22/12/2026: ô số nền loang nhạt có chấm vuông màu, ô đang chọn viền xanh đáy đậm; khung trắng bo tròn,
  * tiêu đề + dòng phụ, chú thích nằm trong khung; cột đang chọn tô nền cả nhãn tháng, tháng / ngày trống có vạch mảnh.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { softErp as erp } from '../erp/Soft';
+import { MonthPickerButton } from '../erp/MonthPicker';
 import { PagedRows } from '../erp/Paging';
 import { TipRow, niceMax, useTip } from '../ReceivableCharts';
 import { bankCode, bankName, dmy, guaranteeActive, guaranteeName, money, outstanding, todayIso, useLoans } from '../../business/loanStore';
@@ -88,6 +90,53 @@ const FilterBox: React.FC<{ label: string; children: React.ReactNode }> = ({ lab
   </label>
 );
 
+/** Đọc tháng gõ tay: "02/2027", "2/27", "0227" (tự chèn "/") ⇒ 2027-02; sai ⇒ null. */
+const parseMonth = (raw: string): string | null => {
+  const m = raw.trim().match(/^(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!m) return null;
+  const mm = Number(m[1]);
+  const y = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
+  return mm >= 1 && mm <= 12 && y >= 2000 && y <= 2099 ? `${y}-${String(mm).padStart(2, '0')}` : null;
+};
+/** Ô tháng gõ tay mm/yyyy + nút lịch. Áp dụng khi Enter / rời ô; bỏ trống ⇒ giữ tháng cũ; sai ⇒ viền đỏ, biểu đồ không đổi. */
+const MonthText: React.FC<{ value: string; onChange: (ym: string) => void; title: string; testid: string }> = ({ value, onChange, title, testid }) => {
+  const [text, setText] = useState(mLong(value));
+  const [bad, setBad] = useState(false);
+  const reset = () => (setText(mLong(value)), setBad(false));
+  useEffect(reset, [value]);
+  const commit = () => {
+    if (!text.trim()) return reset();
+    const v = parseMonth(text);
+    if (!v) return setBad(true);
+    setBad(false);
+    setText(mLong(v));
+    if (v !== value) onChange(v);
+  };
+  return (
+    <span className="relative block w-[140px]">
+      <input
+        value={text}
+        maxLength={7}
+        inputMode="numeric"
+        placeholder="mm/yyyy"
+        title={bad ? 'Nhập đúng dạng mm/yyyy, ví dụ 02/2027' : title}
+        aria-invalid={bad}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const t = e.target.value.replace(/[^\d/]/g, '');
+          setText(!t.includes('/') && t.length > 2 ? `${t.slice(0, 2)}/${t.slice(2)}` : t);
+          setBad(false);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => (e.key === 'Enter' ? e.currentTarget.blur() : e.key === 'Escape' && reset())}
+        className={`${erp.inputFull} pr-9 tabular-nums ${bad ? '!border-rose-400 !bg-rose-50' : ''}`}
+        data-testid={testid}
+      />
+      <MonthPickerButton value={value} onChange={(v) => (reset(), v && v !== value && onChange(v))} minYear={2000} maxYear={2099} className="absolute right-2 top-1/2 -translate-y-1/2" />
+    </span>
+  );
+};
+
 export const LoanDueCharts: React.FC = () => {
   const st = useLoans();
   const today = todayIso();
@@ -140,8 +189,6 @@ export const LoanDueCharts: React.FC = () => {
   const year = yearPick !== null && years.includes(yearPick) ? yearPick : years.includes(nowY) ? nowY : years.find((y) => y > nowY) ?? years[years.length - 1] ?? nowY;
   const start = mode === 'year' ? `${year}-01` : from;
   const months = Array.from({ length: 12 }, (_, i) => addMonth(start, i));
-  /** Chọn được từ 2 năm trước đến 4 năm sau tháng hiện tại. */
-  const fromOptions = Array.from({ length: 73 }, (_, i) => addMonth(ym(today), i - 24));
   const inPeriod = scoped.filter((x) => ym(x.date) >= months[0] && ym(x.date) <= months[11]);
   const periodText = `${mLong(months[0])} – ${mLong(months[11])} · 12 tháng · Tỷ đồng`;
 
@@ -210,22 +257,10 @@ export const LoanDueCharts: React.FC = () => {
         ) : (
           <>
             <FilterBox label="Từ tháng">
-              <select className={`${erp.input} min-w-[120px]`} value={months[0]} onChange={(e) => (setFrom(e.target.value), setMonthPick(null))} title="Đến tháng tự nhảy theo để luôn đủ 12 tháng" data-testid="ln-ch-from">
-                {fromOptions.map((k) => (
-                  <option key={k} value={k}>
-                    {mLong(k)}
-                  </option>
-                ))}
-              </select>
+              <MonthText value={months[0]} onChange={(v) => (setFrom(v), setMonthPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Đến tháng tự nhảy theo để luôn đủ 12 tháng" testid="ln-ch-from" />
             </FilterBox>
             <FilterBox label="Đến tháng">
-              <select className={`${erp.input} min-w-[120px]`} value={months[11]} onChange={(e) => (setFrom(addMonth(e.target.value, -11)), setMonthPick(null))} title="Từ tháng tự lùi theo để luôn đủ 12 tháng" data-testid="ln-ch-to">
-                {fromOptions.map((k) => (
-                  <option key={k} value={addMonth(k, 11)}>
-                    {mLong(addMonth(k, 11))}
-                  </option>
-                ))}
-              </select>
+              <MonthText value={months[11]} onChange={(v) => (setFrom(addMonth(v, -11)), setMonthPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Từ tháng tự lùi theo để luôn đủ 12 tháng" testid="ln-ch-to" />
             </FilterBox>
           </>
         )}

@@ -298,7 +298,7 @@ export const PermissionScreen: React.FC<{ onBack: () => void; onOpenReceivable: 
   return (
     <>
       <ErpTitleBar
-        crumbs={['Quản trị dự án & Tài chính', 'Công nợ phải thu', 'Phân quyền']}
+        crumbs={['Quản trị dự án & Tài chính', 'Công nợ phải thu - dự thu', 'Phân quyền']}
         title="Phân quyền Công nợ phải thu"
         onBack={back}
         backLabel="Tổng hợp công nợ"

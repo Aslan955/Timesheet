@@ -69,7 +69,7 @@ export interface RecPayment {
 export interface RecLog {
   at: string; // ISO
   by: string;
-  action: 'Tạo công nợ' | 'Tạo từ sổ kế toán' | 'Cập nhật theo sổ kế toán' | 'Import dữ liệu cũ' | 'Sửa thông tin' | 'Thu tiền' | 'Điều chỉnh lịch thanh toán' | 'Huỷ lần thu';
+  action: 'Tạo công nợ' | 'Tạo từ sổ kế toán' | 'Cập nhật theo sổ kế toán' | 'Import dữ liệu cũ' | 'Sửa thông tin' | 'Thu tiền' | 'Điều chỉnh lịch thanh toán' | 'Huỷ lần thu' | 'Chuyển sang khó đòi' | 'Chuyển về phải thu';
   detail: string;
   reason?: string;
 }
@@ -81,6 +81,11 @@ export interface Receivable {
   imported?: boolean;
   /** Dự thu: chưa xuất hóa đơn (không có Số hóa đơn) ⇒ KHÔNG sinh dòng Doanh thu thực tế ở Báo cáo hiệu quả dự án. */
   forecast?: boolean;
+  /**
+   * Công nợ khó đòi (anh Nam 23/12/2026): chỉ là nhãn để tách danh sách sang tab "Công nợ khó đòi".
+   * Biểu đồ, So sánh, email nhắc, Tổng quan, Báo cáo hiệu quả dự án vẫn lấy cả 2 tab.
+   */
+  badDebt?: boolean;
   division: string;
   projectCode: string;
   projectName: string;
@@ -498,6 +503,8 @@ type Ctx = {
   /** Điều chỉnh hạn TT; trả số người nhận email Đã điều chỉnh lịch thanh toán. */
   reschedule: (id: string, newDue: string, reason: string, by: string) => number;
   remove: (id: string) => void;
+  /** Chuyển công nợ sang tab Công nợ khó đòi (true) / về lại Công nợ phải thu (false); ghi lịch sử, không đổi số liệu. */
+  setBadDebt: (id: string, bad: boolean, by: string) => void;
   /** Import dữ liệu cũ: thêm các công nợ đã kiểm tra (kèm lần thu = số Đã TT trong file). */
   importMany: (recs: Receivable[], by: string) => number;
   /** Ma trận quyền theo vai trò (xem theo dự án / xem toàn bộ / ghi / nhận email nhắc). */
@@ -580,7 +587,7 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (!old) return [{ ...r, payments: [], history: [{ at: now(), by, action: 'Tạo công nợ', detail: `Tạo công nợ ${r.forecast ? 'dự thu' : `hóa đơn ${r.invoiceNo}`} — doanh thu ${n(revenueOf(r))}, thuế ${vatLabel(r.vat)}, tổng cộng ${n(totalOf(r))} VNĐ` }] }, ...xs];
       const changes = diffOf(old, r);
       if (!changes.length) return xs;
-      return xs.map((x) => (x.id === r.id ? { ...r, payments: old.payments, history: [...old.history, { at: now(), by, action: 'Sửa thông tin', detail: changes.join('; ') }] } : x));
+      return xs.map((x) => (x.id === r.id ? { ...r, badDebt: old.badDebt, payments: old.payments, history: [...old.history, { at: now(), by, action: 'Sửa thông tin', detail: changes.join('; ') }] } : x));
     });
   };
   const collect: Ctx['collect'] = (id, p, by) => {
@@ -607,6 +614,18 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (r) setRemoved((rs) => [...rs, { r, at: now() }]);
     setItems((xs) => xs.filter((x) => x.id !== id));
   };
+  const setBadDebt: Ctx['setBadDebt'] = (id, bad, by) =>
+    setItems((xs) =>
+      xs.map((x) =>
+        x.id === id && !!x.badDebt !== bad
+          ? {
+              ...x,
+              badDebt: bad || undefined,
+              history: [...x.history, { at: now(), by, action: bad ? 'Chuyển sang khó đòi' : 'Chuyển về phải thu', detail: `${bad ? 'Công nợ phải thu → Công nợ khó đòi' : 'Công nợ khó đòi → Công nợ phải thu'} · còn phải thu ${n(remainingOf(x))} VNĐ` }],
+            }
+          : x,
+      ),
+    );
   const importMany: Ctx['importMany'] = (recs, by) => {
     setItems((xs) => [...recs, ...xs]);
     // Mỗi dòng có Đã TT ⇒ 1 khoản thu; gộp 1 email / người nhận / lần import (🔶 D-27 d)
@@ -647,7 +666,7 @@ export const ReceivableProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [items, removed, viewer, projects, perms],
   );
 
-  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, importMany, perms, savePerms, viewer, setViewer, visible, writable, reschedulable, outbox, snapshotAt }}>{children}</C.Provider>;
+  return <C.Provider value={{ items, currencies, addCurrency, save, collect, reschedule, remove, setBadDebt, importMany, perms, savePerms, viewer, setViewer, visible, writable, reschedulable, outbox, snapshotAt }}>{children}</C.Provider>;
 };
 
 export const useReceivables = () => {

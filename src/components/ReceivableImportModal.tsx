@@ -96,7 +96,8 @@ const parseVat = (v: unknown): VatRate | '' | null => {
 
 export type ImportRow = { line: number; errors: string[]; warnings: string[]; rec?: Receivable; code: string; invoiceNo: string };
 
-export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: string, k?: 'ok' | 'error') => void }> = ({ onClose, flash }) => {
+/** badDebt: mở từ tab Công nợ khó đòi ⇒ các dòng import nằm ở tab đó. */
+export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: string, k?: 'ok' | 'error') => void; badDebt?: boolean }> = ({ onClose, flash, badDebt }) => {
   const { items, currencies, importMany, viewer } = useReceivables();
   const { projects } = useBusinessProjects();
   const [file, setFile] = useState<File | null>(null);
@@ -281,7 +282,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
   const warn = ok.filter((r) => r.warnings.length);
   const doImport = () => {
     if (!ok.length) return;
-    const sent = importMany(ok.map((r) => r.rec!), viewer);
+    const sent = importMany(ok.map((r) => (badDebt ? { ...r.rec!, badDebt: true } : r.rec!)), viewer);
     flash(`Đã import ${ok.length} hóa đơn công nợ${bad.length ? `, bỏ qua ${bad.length} dòng lỗi` : ''}${sent ? ` · đã gửi email Phát sinh khoản thu (gộp 1 email / người) tới ${sent} người` : ''}`);
     onClose();
   };
@@ -291,7 +292,7 @@ export const ReceivableImportModal: React.FC<{ onClose: () => void; flash: (m: s
       <div className="bg-white rounded-[4px] shadow-xl w-full max-w-6xl border border-slate-300 flex flex-col max-h-[92vh]" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 h-10 bg-[#1e3a5f] text-white rounded-t-[4px] shrink-0">
           <h3 className="text-[13px] font-bold flex items-center gap-2">
-            <Upload size={14} /> Import dữ liệu công nợ cũ
+            <Upload size={14} /> Import dữ liệu công nợ cũ{badDebt ? ' vào Công nợ khó đòi' : ''}
           </h3>
           <button onClick={onClose} className="text-white/80 hover:text-white">
             <X size={16} />

@@ -140,7 +140,7 @@ export const Panel: React.FC<{
       </header>
       {/* Mobile: bảng rộng hơn màn hình thì cuộn ngang trong khung, không bị cắt */}
       {shown && <div className={`max-md:overflow-x-auto ${noPad ? '' : 'p-3'}`}>{children}</div>}
-      {shown && footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">{footer}</div>}
+      {shown && footer && <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 empty:hidden">{footer}</div>}
     </section>
   );
 };

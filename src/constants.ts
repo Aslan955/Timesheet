@@ -152,7 +152,7 @@ export const NAVIGATION: NavItem[] = [
     children: [
       { title: 'PM · Tổng quan', label: 'Tổng quan', icon: PieChart },
       { title: 'Mục tiêu kinh doanh', icon: Award },
-      { title: 'Công nợ phải thu', icon: Wallet },
+      { title: 'Công nợ phải thu', label: 'Công nợ phải thu - dự thu', icon: Wallet },
       { title: 'Công nợ phải trả', icon: Wallet },
       { title: 'Quản lý hợp đồng', icon: FileText },
       { title: 'Khế ước vay', icon: Landmark },

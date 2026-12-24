@@ -18,6 +18,7 @@
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { PakdFormData, pakdMonthlyPlan, pakdTotals, syncContractToPakd } from './pakd';
+import { ctActions, effectiveOf, isLiquidated } from './contractStore';
 import type { JvShare } from './jvPartnerStore';
 
 export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV'];
@@ -51,10 +52,10 @@ export const inWarrantyPhase = (p: Pick<BizProject, 'warranty'>) => p.warranty?.
 export const mainCodesClosed = (p: Pick<BizProject, 'status' | 'warranty'>) => p.status === 'Kết thúc' || p.status === 'Bảo hành' || inWarrantyPhase(p);
 /** Vai trò được tạo dự án / sửa thông tin cơ bản. */
 export const canCreateProject = (role: BizRole) => role === 'AM' || role === 'SM' || role === 'GĐK';
-/** Vai trò được lập PAKD (bản đầu, điều chỉnh, bảo hành) — trạng thái sau khi gửi theo vai cao nhất. */
-export const canLapPakd = (role: BizRole) => role === 'AM' || role === 'SM' || role === 'GĐK' || role === 'CFO' || role === 'BOD';
-/** Vai trò xem được khối PAKD: người lập + người duyệt. */
-export const canViewPakd = canLapPakd;
+/** Vai trò được lập PAKD (bản đầu, điều chỉnh, bảo hành) — trạng thái sau khi gửi theo vai cao nhất. AM mặc định chỉ xem (D-21, D-28). */
+export const canLapPakd = (role: BizRole) => role === 'SM' || role === 'GĐK' || role === 'CFO' || role === 'BOD';
+/** Vai trò xem được khối PAKD: người lập + người duyệt + AM. */
+export const canViewPakd = (role: BizRole) => role === 'AM' || canLapPakd(role);
 /** Đã chốt 04/11 + D-25 (30/11): mở lại dự án Pending / Đóng — CFO, GĐKD (SM), GĐ khối và quản trị. */
 export const canReopen = (role: BizRole) => role === 'CFO' || role === 'SM' || role === 'GĐK' || role === 'QT';
 /** Đã chốt 04/11: dự án Pending khoá duyệt / từ chối / sửa / gửi PAKD — phải Mở lại trước. */
@@ -70,7 +71,7 @@ export const canDeleteProject = (p: Pick<BizProject, 'status'>) => p.status === 
 /** Vai trò trong quy trình (chưa có đăng nhập — chọn trên màn để thao tác thử). */
 export type BizRole = 'AM' | 'GĐK' | 'SM' | 'PM' | 'CFO' | 'BOD' | 'QT';
 export const BIZ_ROLES: { key: BizRole; label: string }[] = [
-  { key: 'AM', label: 'AM (tạo yêu cầu cấp mã, lập PAKD)' },
+  { key: 'AM', label: 'AM (tạo yêu cầu cấp mã, xem PAKD)' },
   { key: 'SM', label: 'Giám đốc kinh doanh (SM)' },
   { key: 'GĐK', label: 'GĐK (duyệt mã, duyệt PAKD bước 1)' },
   { key: 'CFO', label: 'Kế toán (CFO)' },
@@ -97,7 +98,45 @@ export interface PakdVersion {
   adjust?: boolean;
   /** PAKD bảo hành — lập ở trạng thái "Bảo hành" sau khi cấp mã .3. */
   warranty?: boolean;
+  /** Thông tin HĐ trên PAKD lúc nộp, ghi khi hợp đồng đổi lần đầu sau khi nộp (D-17). */
+  contractBase?: PakdContractInfo;
+  contractChangedAt?: string;
+  contractChangedBy?: string;
 }
+/** Phần thông tin hợp đồng trên Mục 1, 2 của PAKD. */
+export interface PakdContractInfo {
+  state: string;
+  number: string;
+  signDate: string;
+  value: number;
+  startMonth: string;
+  endMonth: string;
+}
+/** Hợp đồng đã thanh lý: bản điều chỉnh chỉ đổi được chi phí; Mục 1, 2, 3 lấy lại theo bản đang áp dụng, kể cả bản đã soạn / nộp trước khi thanh lý (D-33). */
+export const lockLiquidated = (p: BizProject, f: PakdFormData): PakdFormData =>
+  p.pakdForm && isLiquidated(p.id) ? { ...p.pakdForm, costs: f.costs, phases: f.phases, savedAt: f.savedAt, savedBy: f.savedBy } : f;
+/** Bản đang dùng để duyệt: điều chỉnh ⇒ pakdDraft; còn lại ⇒ pakdForm; dữ liệu cũ chưa có form ⇒ lấy theo dự án. */
+export const pakdContractInfo = (p: BizProject, v: PakdVersion): PakdContractInfo => {
+  const f = v.adjust ? p.pakdDraft && lockLiquidated(p, p.pakdDraft) : p.pakdForm;
+  const signed = f ? f.contractState === 'Đã ký' : p.contractSigned;
+  return f
+    ? { state: f.contractState, number: f.contractNo, signDate: f.contractDate, value: signed ? f.contractValue : f.expectedValue, startMonth: f.startMonth, endMonth: f.endMonth }
+    : {
+        state: signed ? 'Đã ký' : 'Chưa ký',
+        number: p.contract?.number || '',
+        signDate: p.contract?.signDate || '',
+        value: p.contract?.value ?? p.expectedRevenue,
+        startMonth: (p.contract?.from || p.startDate || '').slice(0, 7),
+        endMonth: (p.contract?.to || p.endDate || '').slice(0, 7),
+      };
+};
+/** Các mục hợp đồng đổi sau khi nộp (so với lúc nộp); đổi về như cũ ⇒ rỗng. */
+export const pakdContractChanges = (p: BizProject, v?: PakdVersion): { key: keyof PakdContractInfo; from: string | number; to: string | number }[] => {
+  if (!v?.contractBase) return [];
+  const cur = pakdContractInfo(p, v);
+  const base = v.contractBase;
+  return (Object.keys(base) as (keyof PakdContractInfo)[]).filter((k) => base[k] !== cur[k]).map((key) => ({ key, from: base[key], to: cur[key] }));
+};
 /** Vai trò được lập bản điều chỉnh PAKD khi dự án đang thực hiện. */
 export const canAdjustPakd = canLapPakd;
 export const latestPakd = (p: Pick<BizProject, 'pakd'>) => p.pakd[p.pakd.length - 1] as PakdVersion | undefined;
@@ -121,9 +160,9 @@ export const pakdApproveTo = (v: PakdVersion, role: BizRole): PakdState =>
 export const pakdRejectStep = (v: PakdVersion): PakdStep => (v.state === 'Từ chối' ? PREV_STEP[rejectedStepOf(v)] || 'GĐK' : pendingStep(v) || 'GĐK');
 /** Lập / gửi lại = duyệt luôn bước của vai cao nhất. */
 export const pakdEntryState = (role: BizRole): PakdState => (role === 'BOD' ? 'Đã duyệt' : role === 'CFO' ? 'Chờ BOD' : role === 'GĐK' ? 'Chờ CFO' : 'Chờ GĐK');
-/** Sửa bản đang làm: chưa có ⇒ người lập; chờ bước X ⇒ vai X; bị trả về ⇒ cấp liền trước; GĐ khối từ chối ⇒ SM / AM. */
+/** Sửa bản đang làm: chưa có ⇒ người lập; chờ bước X ⇒ vai X; bị trả về ⇒ cấp liền trước; GĐ khối từ chối ⇒ SM. */
 export const canEditPakdVersion = (v: PakdVersion | undefined, role: BizRole) =>
-  !v ? canLapPakd(role) : v.state === 'Từ chối' && !isPakdReturned(v) ? role === 'SM' || role === 'AM' : (isPakdPending(v) || isPakdReturned(v)) && pendingRole(v) === role;
+  !v ? canLapPakd(role) : v.state === 'Từ chối' && !isPakdReturned(v) ? role === 'SM' : (isPakdPending(v) || isPakdReturned(v)) && pendingRole(v) === role;
 /** Người duyệt sửa ở chân mình ⇒ "Gửi" = duyệt bước đó (giữ bản, không thêm bản mới). */
 export const isApproverEdit = (v: PakdVersion | undefined, role: BizRole) => !!v && (isPakdPending(v) || isPakdReturned(v)) && canEditPakdVersion(v, role);
 /** Trạng thái sau khi bấm "Gửi". */
@@ -599,7 +638,7 @@ export interface BizProject {
   closeRequest?: BizCloseRequest;
   /** Yêu cầu đóng đã duyệt gần nhất, hết hiệu lực khi mở lại dự án — dùng điền sẵn 3 khoản ở yêu cầu mới (D-23) và 4 ô đánh giá (FR-022 🔶). */
   reopenedClose?: BizCloseRequest & { reopenedAt: string };
-  pakdForm?: PakdFormData; // Nội dung PAKD lập trên hệ thống (AM / GĐK nhập trong hạn PAKD_DAYS ngày)
+  pakdForm?: PakdFormData; // Nội dung PAKD lập trên hệ thống (SM / GĐK nhập trong hạn PAKD_DAYS ngày)
   pakdDraft?: PakdFormData; // Bản điều chỉnh PAKD (GĐK / SM sửa khi dự án đang thực hiện) — nháp / chờ Kế toán duyệt
   pakd: PakdVersion[]; // các phiên bản PAKD đã nộp
   contract?: BizContract; // thông tin ký hợp đồng (cập nhật trên màn chi tiết)
@@ -641,24 +680,36 @@ export interface BizAddendum {
   number: string; // Số phụ lục
   signDate: string; // Ngày ký
   content: string; // Nội dung điều chỉnh
+  /** Giá trị tăng (+) / giảm (−) theo phụ lục, VNĐ. Trống = không đổi giá trị. */
+  valueDelta?: number;
+  /** Ngày hết hạn mới theo phụ lục (YYYY-MM-DD). Trống = không đổi thời hạn. */
+  newTo?: string;
   files: BizAttachment[]; // File phụ lục
 }
 export interface BizContract {
   number: string; // Số hợp đồng
-  signDate: string; // Ngày ký
-  value: number; // Giá trị hợp đồng (VNĐ)
+  signDate: string; // Ngày ký trên hợp đồng
+  /** Giá trị HIỆN HÀNH (VNĐ), đã gồm phụ lục — mọi màn dùng số này (D-8, 23/12/2026). */
+  value: number;
+  /** Giá trị gốc trên hợp đồng; trống ⇒ bằng value. */
+  baseValue?: number;
+  /** Ngày hết hạn gốc; trống ⇒ bằng to. */
+  baseTo?: string;
   from: string; // Thời hạn thực hiện — từ
-  to: string; // — đến
+  to: string; // — đến (hiện hành, đã gồm phụ lục)
   deviationReason: string; // Lý do lệch so với giá trị đã khai báo (Doanh thu dự kiến)
   files: BizAttachment[]; // Hợp đồng và các tài liệu đính kèm
   addenda: BizAddendum[];
-  /** Hợp đồng liên doanh (nhiều đơn vị cùng làm). Chỉ ghi nhận — giá trị HĐ dùng ở báo cáo / mục tiêu / công nợ không đổi. */
+  /** Hợp đồng liên danh (nhiều đơn vị cùng làm). Chỉ ghi nhận — giá trị HĐ dùng ở báo cáo / mục tiêu / công nợ không đổi. */
   jointVenture?: boolean;
-  /** Các đơn vị liên doanh và % giá trị HĐ của từng đơn vị; phần công ty mình = 100% − tổng. */
+  /** Các đơn vị liên danh và % giá trị HĐ của từng đơn vị; phần công ty mình = 100% − tổng. */
   jvShares?: JvShare[];
   updatedAt: string;
   updatedBy: string;
 }
+
+/** Tổng tăng / giảm của phụ lục đã lưu trên hợp đồng. */
+export const addendaDelta = (c?: Pick<BizContract, 'addenda'>) => effectiveOf(0, '', c?.addenda || []).value;
 
 export const plannedCost = (p: Pick<BizProject, 'plannedBusinessCost' | 'plannedProductionCost'>) =>
   (p.plannedBusinessCost || 0) + (p.plannedProductionCost || 0);
@@ -1774,25 +1825,33 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const t = pakdTotals(f);
     const signed = f.contractState === 'Đã ký';
     const plan = pakdMonthlyPlan(f);
+    // Giá trị trên PAKD đã gồm phụ lục ⇒ số gốc = giá trị PAKD − phụ lục (không cộng phụ lục 2 lần)
+    const add = effectiveOf(0, '', p.contract?.addenda || []);
+    const keepDay = (old: string | undefined, month: string, day: string) => (month ? (old?.startsWith(month) ? old : `${month}-${day}`) : old || '');
+    const to = add.to || keepDay(p.contract?.to, f.endMonth, '28');
     return {
       expectedRevenue: t.revenue,
       plannedProductionCost: t.sx,
       plannedBusinessCost: t.kd,
       contractSigned: signed,
-      expectedSignDate: signed ? f.actualSignDate || f.contractDate || p.expectedSignDate : f.expectedSignMonth ? `${f.expectedSignMonth}-01` : p.expectedSignDate,
+      expectedSignDate: signed ? f.contractDate || p.expectedSignDate : f.expectedSignMonth ? `${f.expectedSignMonth}-01` : p.expectedSignDate,
       ...(signed && f.startMonth ? { startDate: `${f.startMonth}-01` } : {}),
       ...(signed && f.endMonth ? { endDate: `${f.endMonth}-28` } : {}),
       pakdPlan: plan,
       ...(plan.length ? { plan, planImport: { fileName: 'PAKD lập trên hệ thống', at: now(), by } } : {}),
-      ...(signed
+      ...(signed && !(p.contract && isLiquidated(p.id))
         ? {
             contract: {
               ...(p.contract || { deviationReason: '', files: [], addenda: [] }),
               number: f.contractNo || p.contract?.number || '',
-              signDate: f.actualSignDate || f.contractDate || p.contract?.signDate || '',
+              signDate: f.contractDate || p.contract?.signDate || '',
               value: f.contractValue,
-              from: f.startMonth ? `${f.startMonth}-01` : p.contract?.from || '',
-              to: f.endMonth ? `${f.endMonth}-28` : p.contract?.to || '',
+              // PAKD lập trước khi có trường Liên danh (undefined) ⇒ giữ liên danh đang có của hợp đồng
+              ...(f.jointVenture === undefined ? {} : { jointVenture: f.jointVenture, jvShares: f.jointVenture ? f.jvShares || [] : [] }),
+              baseValue: f.contractValue - add.value,
+              from: keepDay(p.contract?.from, f.startMonth, '01'),
+              to,
+              baseTo: add.to ? p.contract?.baseTo || p.contract?.to : to,
               updatedAt: now(),
               updatedBy: by,
             },
@@ -1802,7 +1861,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
   };
   const pakdSummary = (f: PakdFormData) => {
     const t = pakdTotals(f);
-    return `${f.contractState} · Doanh thu ${Math.round(t.revenue).toLocaleString('en-US')} · Chi phí ${Math.round(t.cost).toLocaleString('en-US')}`;
+    return `${f.contractState} · Doanh thu ${Math.round(t.revenue).toLocaleString('en-US')} · Chi phí ${Math.round(t.cost).toLocaleString('en-US')}${f.contractState === 'Đã ký' && f.jointVenture ? ` · liên danh ${f.jvShares?.length || 0} đơn vị` : ''}`;
   };
 
   /** Duyệt / từ chối 1 bản: duyệt ⇒ bước kế tiếp; từ chối ⇒ ghi bước từ chối (cấp liền trước duyệt lại). */
@@ -1839,7 +1898,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
   const savePakdAdjust = (id: string, form: PakdFormData, by: string, submit: boolean, role: BizRole) => {
     const p0 = projects.find((x) => x.id === id);
     if (!p0) return undefined;
-    const f: PakdFormData = { ...form, savedAt: now(), savedBy: by };
+    const f = lockLiquidated(p0, { ...form, savedAt: now(), savedBy: by });
     const w = workingPakd(p0);
     if (!submit) {
       patch(id, () => ({ pakdDraft: f }), by, 'Lưu điều chỉnh PAKD', w ? `V${w.version} · giữ bước: ${pakdStateLabel(w)}` : 'Nháp');
@@ -1859,6 +1918,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
       edit ? `${role} sửa & duyệt điều chỉnh PAKD` : 'Gửi điều chỉnh PAKD',
       `V${v.version} · ${pakdSummary(f)} · ${pakdTargetLabel(v.state)}`,
     );
+    if (done) ctActions.syncMilestones(by, id, p0.pakdForm?.milestones || [], f.milestones);
     return v.state;
   };
   const cancelPakdAdjust = (id: string, by: string) => patch(id, () => ({ pakdDraft: undefined }), by, 'Huỷ bản điều chỉnh PAKD');
@@ -1869,11 +1929,12 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     note = note.trim();
     if (!w || !canDecidePakd(w, role) || (!approve && !note)) return undefined;
     const v = decideVersion(w, approve, role, note);
+    const draft = p0?.pakdDraft && lockLiquidated(p0, p0.pakdDraft);
     patch(
       id,
       (p) => ({
         // Bản điều chỉnh: duyệt bước cuối ⇒ áp số liệu mới; còn lại giữ bản đang áp dụng.
-        ...(v.state === 'Đã duyệt' && v.adjust && p.pakdDraft ? { ...applyPakd(p, p.pakdDraft, by), pakdForm: p.pakdDraft, pakdDraft: undefined } : {}),
+        ...(v.state === 'Đã duyệt' && v.adjust && draft ? { ...applyPakd(p, draft, by), pakdForm: draft, pakdDraft: undefined } : {}),
         pakd: [...p.pakd.slice(0, -1), v],
         status: statusAfterPakd(p, v),
       }),
@@ -1881,6 +1942,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
       `${role} ${approve ? 'duyệt' : 'từ chối'} ${kindText(w)}PAKD`,
       `V${v.version} · ${approve ? pakdTargetLabel(v.state) : `trả về: ${pakdWaitingText(v)}`}${note ? ` · ${note}` : ''}`,
     );
+    if (v.state === 'Đã duyệt' && v.adjust && p0 && draft) ctActions.syncMilestones(by, id, p0.pakdForm?.milestones || [], draft.milestones);
     return v.state;
   };
 
@@ -2077,8 +2139,26 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     );
   };
 
-  const saveContract = (id: string, contract: Omit<BizContract, 'updatedAt' | 'updatedBy'>, by: string) => {
+  /**
+   * Lưu hợp đồng, không qua duyệt (D-1, D-9). `input.value` / `input.to` là số GỐC nhập ở popup; giá trị / hạn hiện hành = gốc + phụ lục.
+   * PAKD, Doanh thu dự kiến và kế hoạch theo tháng sinh từ PAKD tự đổi theo giá trị hiện hành (D-8); hạn mới đổi cả tháng kết thúc PAKD và ngày kết thúc dự án (D-16).
+   */
+  const saveContract = (id: string, input: Omit<BizContract, 'updatedAt' | 'updatedBy'>, by: string) => {
     const at = now();
+    const eff = effectiveOf(input.value, input.to, input.addenda);
+    const contract = { ...input, baseValue: input.value, baseTo: input.to, value: eff.value, to: eff.to };
+    const derived = (p: BizProject): Partial<BizProject> => {
+      const form = syncContractToPakd(p.pakdForm, contract);
+      const plan = form && p.planImport?.fileName === 'PAKD lập trên hệ thống' ? pakdMonthlyPlan(form) : [];
+      const delta = eff.value - input.value - addendaDelta(p.contract);
+      return { pakdForm: form, expectedRevenue: p.expectedRevenue + delta, ...(eff.to && eff.to !== p.contract?.to ? { endDate: eff.to } : {}), ...(plan.length ? { plan, pakdPlan: plan } : {}) };
+    };
+    /** Bản PAKD đang trong luồng duyệt: nhớ số lúc nộp để màn duyệt báo hợp đồng đổi sau khi nộp (D-17). */
+    const markChanged = (p: BizProject): Partial<BizProject> => {
+      const w = workingPakd(p);
+      if (!w) return {};
+      return { pakd: [...p.pakd.slice(0, -1), { ...w, contractBase: w.contractBase || pakdContractInfo(p, w), contractChangedAt: at, contractChangedBy: by }] };
+    };
     setProjects((prev) =>
       prev.map((p) =>
         p.id === id
@@ -2087,7 +2167,8 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
               contractSigned: true,
               contract: { ...contract, updatedAt: at, updatedBy: by },
               // Thông tin HĐ tự cập nhật xuống PAKD (bản đang áp dụng và bản điều chỉnh nếu có)
-              pakdForm: syncContractToPakd(p.pakdForm, contract),
+              ...derived(p),
+              ...markChanged(p),
               pakdDraft: syncContractToPakd(p.pakdDraft, contract),
               version: p.version + 1,
               updatedAt: at,
@@ -2097,7 +2178,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
                   at,
                   by,
                   action: p.contract ? 'Cập nhật hợp đồng' : 'Ký hợp đồng',
-                  note: `HĐ ${contract.number} · ${contract.addenda.length} phụ lục${contract.jointVenture ? ` · liên doanh ${contract.jvShares?.length || 0} đơn vị` : ''} · Version ${p.version + 1}`,
+                  note: `HĐ ${contract.number} · ${contract.addenda.length} phụ lục · giá trị ${Math.round(contract.value).toLocaleString('en-US')}${contract.value !== contract.baseValue ? ` (gốc ${Math.round(contract.baseValue).toLocaleString('en-US')})` : ''}${contract.jointVenture ? ` · liên danh ${contract.jvShares?.length || 0} đơn vị` : ''} · Version ${p.version + 1}`,
                 },
               ],
             }

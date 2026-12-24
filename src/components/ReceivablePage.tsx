@@ -10,13 +10,15 @@
  *     Mỗi dòng: [Thu tiền] [Điều chỉnh lịch thanh toán]; bấm dòng ⇒ chi tiết.
  *  Phân quyền (07/12/2026): Giám đốc khối / AM / Sale (Giám đốc kinh doanh) của dự án nào thì xem công nợ dự án đó; Kế toán / CFO, Tài chính, BOD xem toàn bộ;
  *     chỉ người có quyền Ghi mới thấy nút tạo / sửa / thu tiền. Email nhắc công nợ (Sắp đến hạn / Đến hạn / Quá hạn) cấp theo quyền — màn Phân quyền (ReceivablePermissionPage).
+ *  Tab Công nợ khó đòi (anh Nam 23/12/2026): cùng màn với tab Công nợ phải thu, chỉ khác danh sách (badDebt). Nút "Khó đòi" / "Về phải thu" ở mỗi dòng chuyển qua lại, có hỏi lại.
+ *     Biểu đồ, So sánh và các báo cáo vẫn lấy cả 2 tab.
  *  2. Tạo công nợ / Chi tiết công nợ: nhập Mã dự án ⇒ tự lấy Tên dự án, Khối, Khách hàng, AM, Giám đốc khối (Danh sách dự án); Doanh thu = nguyên tệ × tỷ giá
  *     (VND ⇒ tỷ giá 1); Thuế: Không chịu thuế / 0% / 8% / 10%; Tổng cộng = Doanh thu + Tiền thuế (số khách phải trả, Còn phải TT tính theo số này). Chi tiết có danh sách các lần thu và lịch sử (tạo, sửa, thu tiền, điều chỉnh lịch TT kèm lý do).
  * ĐVT: VNĐ. Dữ liệu mẫu giả lập.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, ArrowRightLeft, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Copy, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, ArrowRightLeft, BarChart3, BellRing, BookOpen, CalendarClock, CheckCircle2, Copy, Download, Eye, FileText, ShieldCheck, HandCoins, History, Pencil, Plus, Save, Search, Trash2, Upload, Wallet, X } from 'lucide-react';
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import {
   Currency,
@@ -54,7 +56,8 @@ import { ReceivableCompare } from './ReceivableCompare';
 import { PagedRows } from './erp/Paging';
 import { MobileCardList, MobileFilters, TotalLine, useIsMobile } from './erp/Mobile';
 const USER = 'Kế toán công nợ';
-const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu'];
+/** Menu / đường dẫn ghi "Công nợ phải thu - dự thu"; tên màn vẫn là "Công nợ phải thu" (D-19). */
+const CRUMBS = ['Quản trị dự án & Tài chính', 'Công nợ phải thu - dự thu'];
 /** Cột ghim bên phải: viền + bóng bên trái để tách khỏi phần cuộn. */
 const PIN_SHADOW = 'shadow-[-4px_0_6px_-2px_rgba(15,23,42,0.12)]';
 const fmt = (v: number) => Math.round(v || 0).toLocaleString('en-US');
@@ -352,14 +355,78 @@ const RescheduleModal: React.FC<{ r: Receivable; onClose: () => void; flash: Fla
   );
 };
 
+/** Hỏi lại trước khi chuyển công nợ giữa 2 tab Công nợ phải thu ⇄ Công nợ khó đòi. */
+const BadDebtModal: React.FC<{ r: Receivable; onClose: () => void; flash: Flash }> = ({ r, onClose, flash }) => {
+  const { setBadDebt } = useReceivables();
+  const toBad = !r.badDebt;
+  /** Chưa quá hạn (hạn từ hôm nay trở đi): chỉ cảnh báo, vẫn cho chuyển. */
+  const notDue = toBad && !!r.dueDate && r.dueDate >= todayIso();
+  const ok = () => {
+    setBadDebt(r.id, toBad, USER);
+    flash(`Đã chuyển ${invName(r)} ${toBad ? 'sang Công nợ khó đòi' : 'về Công nợ phải thu'}`);
+    onClose();
+  };
+  return (
+    <Modal
+      title={toBad ? 'Chuyển sang Công nợ khó đòi' : 'Chuyển về Công nợ phải thu'}
+      icon={toBad ? ArrowRight : ArrowLeft}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn onClick={onClose}>Huỷ</Btn>
+          <Btn variant="primary" icon={toBad ? ArrowRight : ArrowLeft} onClick={ok} data-testid="bad-ok">
+            Xác nhận chuyển
+          </Btn>
+        </>
+      }
+    >
+      <p>
+        Chuyển <b>{invName(r)}</b> {toBad ? 'sang tab Công nợ khó đòi' : 'về tab Công nợ phải thu'}?
+      </p>
+      <InfoLine r={r} />
+      {notDue && (
+        <p className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-[3px] border border-amber-300 bg-amber-50 text-amber-900" data-testid="bad-warn">
+          <AlertCircle size={14} className="shrink-0 mt-0.5" /> Công nợ này chưa quá hạn thanh toán (hạn {dmy(r.dueDate)}). Bạn vẫn chuyển được nếu chắc chắn.
+        </p>
+      )}
+      <p className="text-slate-500">Chỉ đổi chỗ trong danh sách. Biểu đồ, So sánh và báo cáo vẫn tính khoản này như cũ. Có thể chuyển lại bất cứ lúc nào.</p>
+    </Modal>
+  );
+};
+
 // ==========================================================================
 // Màn 1 — Tổng hợp công nợ
 // ==========================================================================
-type Dlg = { k: 'collect' | 'resched'; id: string } | { k: 'import'; id?: undefined } | null;
+/** Dòng thông tin người xem + email nhắc trên bảng — đã ẩn (anh Nam 23/12/2026). */
+const SHOW_INFO_ROWS: boolean = false;
+type Dlg = { k: 'collect' | 'resched' | 'bad'; id: string } | { k: 'import'; id?: undefined } | null;
 
-const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => void; onCopy: (id: string) => void; onPerm: () => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, onPerm, flash }) => {
+const SummaryScreen: React.FC<{ onCreate: (bad: boolean) => void; onOpen: (id: string) => void; onCopy: (id: string) => void; onPerm: () => void; flash: Flash }> = ({ onCreate, onOpen, onCopy, onPerm, flash }) => {
   // Phân quyền xem: GĐK / AM / Sale chỉ thấy công nợ dự án mình phụ trách; Kế toán / CFO, Tài chính, BOD thấy tất cả
-  const { visible: items, items: allItems, viewer, perms, writable, reschedulable } = useReceivables();
+  const { visible, items: everything, viewer, perms, writable, reschedulable } = useReceivables();
+  /** Các tab: Công nợ phải thu (bảng tổng hợp) / Công nợ khó đòi / Biểu đồ / So sánh — nhớ tab đã chọn trên trình duyệt này. */
+  type Tab = 'main' | 'bad' | 'chart' | 'compare';
+  const [tab, setTabState] = useState<Tab>(() => {
+    try {
+      const t = localStorage.getItem('imis.receivable.tab');
+      return t === 'bad' || t === 'chart' || t === 'compare' ? t : 'main';
+    } catch {
+      return 'main';
+    }
+  });
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try {
+      localStorage.setItem('imis.receivable.tab', t);
+    } catch {
+      /* trình duyệt chặn lưu ⇒ bỏ qua */
+    }
+  };
+  // 2 tab danh sách dùng chung màn: chỉ khác tập công nợ. Biểu đồ / So sánh dùng `visible` (gồm cả 2 tab)
+  const bad = tab === 'bad';
+  const isList = tab === 'main' || bad;
+  const items = useMemo(() => visible.filter((r) => !!r.badDebt === bad), [visible, bad]);
+  const allItems = useMemo(() => everything.filter((r) => !!r.badDebt === bad), [everything, bad]);
   const { projects } = useBusinessProjects();
   const mobile = useIsMobile();
   /** Sale của dự án — trường "Giám đốc kinh doanh" ở Danh sách dự án. */
@@ -412,23 +479,14 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [divOpts, custOpts, projOpts]);
   const pickCust = (v: string) => (setFCust(v), setFProj(''));
-  /** 2 tab: Thông số chính (bảng tổng hợp) / Biểu đồ — nhớ tab đã chọn trên trình duyệt này. */
-  type Tab = 'main' | 'chart' | 'compare';
-  const [tab, setTabState] = useState<Tab>(() => {
-    try {
-      const t = localStorage.getItem('imis.receivable.tab');
-      return t === 'chart' || t === 'compare' ? t : 'main';
-    } catch {
-      return 'main';
+  /** Tab danh sách đang / vừa xem — sang tab danh sách kia thì bỏ bộ lọc cũ (trừ khi đang lọc từ biểu đồ: giữ để xem đủ khoản ở cả 2 tab). */
+  const lastList = useRef<'main' | 'bad'>(bad ? 'bad' : 'main');
+  const pickTab = (t: Tab) => {
+    if ((t === 'main' || t === 'bad') && t !== lastList.current) {
+      lastList.current = t;
+      if (!chartPick) (pickDiv(''), setQ(''), setKpi(''), colF.clear());
     }
-  });
-  const setTab = (t: Tab) => {
-    setTabState(t);
-    try {
-      localStorage.setItem('imis.receivable.tab', t);
-    } catch {
-      /* trình duyệt chặn lưu ⇒ bỏ qua */
-    }
+    setTab(t);
   };
   /** Công nợ trong phạm vi đang chọn (Khối / KH / Dự án). */
   const scoped = useMemo(
@@ -469,16 +527,32 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       gdk: (r: Receivable) => projects.find((p) => p.masterCode === r.projectCode)?.salesDirector || '',
       sale: (r: Receivable) => projects.find((p) => p.masterCode === r.projectCode)?.businessDirector || '',
       invoiceDate: (r: Receivable) => dmy(r.invoiceDate),
-      invType: (r: Receivable) => (r.invoiceNo ? 'Có số HĐ' : r.forecast ? 'Dự thu' : 'Chưa có số HĐ'),
+      // Lọc được cả theo nhóm (Có số HĐ / Dự thu / Chưa có số HĐ) lẫn từng số hóa đơn
+      invType: (r: Receivable) => (r.invoiceNo ? ['Có số HĐ', r.invoiceNo] : r.forecast ? 'Dự thu' : 'Chưa có số HĐ'),
       currency: (r: Receivable) => r.currency,
       vat: (r: Receivable) => vatLabel(r.vat),
       due: (r: Receivable) => dmy(r.dueDate),
       state: (r: Receivable) => stateOf(r),
       source: (r: Receivable) => sourceOf(r),
+      // Mọi cột đều có phễu lọc (anh Nam 23/12/2026) — giá trị đúng như hiển thị trên bảng
+      content: (r: Receivable) => r.content,
+      fx: (r: Receivable) => fmtFx(r.amountFx, r.currency),
+      rate: (r: Receivable) => fmtRate(r.rate),
+      rev: (r: Receivable) => fmt(revenueOf(r)),
+      tax: (r: Receivable) => fmt(taxOf(r)),
+      total: (r: Receivable) => fmt(totalOf(r)),
+      paid: (r: Receivable) => fmt(paidOf(r)),
+      rem: (r: Receivable) => fmt(remainingOf(r)),
+      payDate: (r: Receivable) => dmy(actualPayDate(r)),
+      late: (r: Receivable) => {
+        const { days, settled } = lateInfo(r);
+        return settled || days > 0 ? String(days) : days === 0 ? 'Đến hạn hôm nay' : `Còn ${-days} ngày`;
+      },
+      note: (r: Receivable) => r.note || '',
     }),
-    [],
+    [projects],
   );
-  const LABEL: Record<string, string> = { division: 'Khối', code: 'Mã dự án', name: 'Tên dự án', am: 'AM', gdk: 'Giám đốc khối', sale: 'Sale (GĐ kinh doanh)', invoiceDate: 'Ngày hóa đơn', invType: 'Số hóa đơn', currency: 'Loại tiền', vat: 'Thuế', due: 'Hạn TT', state: 'Trạng thái', source: 'Nguồn' };
+  const LABEL: Record<string, string> = { division: 'Khối', code: 'Mã dự án', name: 'Tên dự án', am: 'AM', gdk: 'Giám đốc khối', sale: 'Sale (GĐ kinh doanh)', invoiceDate: 'Ngày hóa đơn', invType: 'Số hóa đơn', currency: 'Loại tiền', vat: 'Thuế', due: 'Hạn TT', state: 'Trạng thái', source: 'Nguồn', content: 'Nội dung', fx: 'Số tiền nguyên tệ', rate: 'Tỷ giá', rev: 'Doanh thu', tax: 'Tiền thuế', total: 'Tổng cộng', paid: 'Đã TT', rem: 'Còn phải TT', payDate: 'Ngày TT thực tế', late: 'Số ngày chậm', note: 'Ghi chú' };
   const colF = useColumnFilters<Receivable>(base, getters);
   const rows = colF.rows;
   const sum = (f: (r: Receivable) => number) => rows.reduce((s, r) => s + f(r), 0);
@@ -491,7 +565,9 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
   const dueToday = scoped.filter(isDueToday);
   const origMaxLate = origOver.reduce((m, r) => Math.max(m, daysBetween(r.dueDate, today)), 0);
   const origResched = origOver.filter((r) => dueChangesOf(r) > 0).length;
-  const cur = dlg && items.find((r) => r.id === dlg.id);
+  const cur = dlg && visible.find((r) => r.id === dlg.id);
+  /** Số khoản còn nợ của tab kia trong cùng phạm vi lọc — ghi ở ô Tổng số dư để đối chiếu với Biểu đồ / báo cáo (gồm cả 2 tab). */
+  const otherOpen = visible.filter((r) => !!r.badDebt !== bad && open(r) && inDiv(r) && inCust(r) && (!fProj || r.projectCode === fProj));
 
   const exportXlsx = () => {
     const head = ['Khối', 'Mã dự án', 'Tên dự án', 'AM', 'Giám đốc khối', 'Sale (GĐ kinh doanh)', 'Nội dung', 'Ngày hóa đơn', 'Số hóa đơn', 'Dự thu', 'Loại tiền', 'Số tiền nguyên tệ', 'Tỷ giá', 'Doanh thu', 'Thuế', 'Tiền thuế', 'Tổng cộng', 'Đã TT', 'Còn phải TT', 'Hạn thanh toán theo quy định', 'Ngày thanh toán thực tế', 'Số ngày chậm so với quy định', 'Ghi chú', 'Nguồn'];
@@ -502,8 +578,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
     const ws = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', '', '', '', '', '', '', '', '', '', '', tot.rev, '', tot.tax, tot.vnd, tot.paid, tot.rem, '', '', '', '', '']]);
     ws['!cols'] = [6, 10, 30, 24, 20, 20, 34, 12, 12, 8, 16, 10, 16, 14, 14, 16, 16, 16, 14, 14, 12, 30, 18, 14, 40].map((w) => ({ wch: w }));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Phải thu');
-    XLSX.writeFile(wb, `Cong-no-phai-thu_${todayIso()}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, bad ? 'Khó đòi' : 'Phải thu');
+    XLSX.writeFile(wb, `${bad ? 'Cong-no-kho-doi' : 'Cong-no-phai-thu'}_${todayIso()}.xlsx`);
     flash(`Đã xuất ${rows.length} dòng ra Excel`);
   };
 
@@ -528,9 +604,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       )}
     </>
   );
+  const emptyText = bad && !items.length ? 'Chưa có công nợ khó đòi. Bấm "Khó đòi" ở một dòng của tab Công nợ phải thu để chuyển sang đây.' : 'Không có hóa đơn công nợ nào phù hợp.';
   const th = `${erp.th} border-t-0 align-middle`;
-  const thF = (label: string, key: string, cls = '') => (
-    <th className={`${th} ${cls}`}>
+  const thF = (label: string, key: string, cls = '', title?: string) => (
+    <th className={`${th} ${cls}`} title={title}>
       <span className="inline-flex items-center gap-1">
         {label}
         {colF.funnel(key, label)}
@@ -544,7 +621,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         title="Công nợ phải thu"
         actions={
           // Tab Biểu đồ / So sánh chỉ để xem số liệu ⇒ ẩn cụm nút Phân quyền, Import dữ liệu cũ, Xuất Excel, Tạo công nợ
-          tab !== 'main' ? undefined : (
+          !isList ? undefined : (
           <>
             {/* Mobile: Phân quyền (ma trận quyền), Import, Xuất Excel chỉ dùng trên máy tính */}
             {!mobile && (
@@ -563,7 +640,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             </Btn>
             )}
             {writable && (
-              <Btn variant="primary" icon={Plus} onClick={onCreate} data-testid="rec-create">
+              <Btn variant="primary" icon={Plus} onClick={() => onCreate(bad)} data-testid="rec-create">
                 Tạo công nợ
               </Btn>
             )}
@@ -573,12 +650,13 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       />
       <FolderTabs
         tabs={[
-          { key: 'main', label: 'Thông số chính', icon: Wallet },
+          { key: 'main', label: 'Công nợ phải thu', icon: Wallet },
+          { key: 'bad', label: `Công nợ khó đòi (${visible.filter((r) => r.badDebt).length})`, icon: AlertCircle },
           { key: 'chart', label: 'Biểu đồ', icon: BarChart3 },
           { key: 'compare', label: 'So sánh', icon: ArrowRightLeft },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={pickTab}
       />
       {tab === 'compare' ? (
         <>
@@ -586,10 +664,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             <span className="text-slate-500">So sánh số liệu đã chốt 23:00 của một ngày đã qua (không thay đổi) với số liệu hiện tại.</span>
             <span className="ml-auto flex items-center gap-3">
               <ViewerSelect />
-              <span className="text-slate-500">{items.length} công nợ được xem</span>
+              <span className="text-slate-500">{visible.length} công nợ được xem (gồm khó đòi)</span>
             </span>
           </div>
-          <ReceivableCompare items={items} />
+          <ReceivableCompare items={visible} />
         </>
       ) : tab === 'chart' ? (
         <>
@@ -597,11 +675,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
             <span className="text-slate-500">Mỗi biểu đồ có bộ lọc Khối / Dự án / Ngày chốt riêng ngay trên biểu đồ.</span>
             <span className="ml-auto flex items-center gap-3">
               <ViewerSelect />
-              <span className="text-slate-500">{items.length} công nợ được xem</span>
+              <span className="text-slate-500">{visible.length} công nợ được xem (gồm khó đòi)</span>
             </span>
           </div>
           <ReceivableCharts
-            items={items}
+            items={visible}
             custOf={custOf}
             onPick={(p: ChartPick) => {
               // Đưa phạm vi Khối / Dự án của biểu đồ sang bộ lọc, bỏ các lọc khác để thấy đủ các khoản đã chọn
@@ -611,7 +689,10 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
               setKpi('');
               setQ('');
               setChartPick({ label: p.label, ids: new Set(p.ids) });
-              setTab('main');
+              // Toàn khoản khó đòi ⇒ mở tab khó đòi; có cả 2 loại ⇒ mở tab phải thu, nhãn lọc có đường dẫn sang tab kia
+              const t = p.ids.length > 0 && p.ids.every((id) => visible.find((r) => r.id === id)?.badDebt) ? 'bad' : 'main';
+              lastList.current = t;
+              setTab(t);
             }}
           />
         </>
@@ -619,12 +700,12 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" data-testid="rec-kpis">
             <KpiBox
-              label="Tổng số dư phải thu"
+              label={bad ? 'Tổng số dư khó đòi' : 'Tổng số dư phải thu'}
               value={fmt(remSum(openAll))}
               valueText={fmt(remSum(openAll))}
               tone={openAll.length ? 'neutral' : 'good'}
               badge={`${openAll.length} khoản`}
-              sub={`${scopeText} · gồm thuế`}
+              sub={`${scopeText} · gồm thuế${!bad && otherOpen.length ? ` · chưa gồm ${otherOpen.length} khoản khó đòi (${fmt(remSum(otherOpen))})` : ''}`}
               onClick={kpi ? () => setKpi('') : undefined}
             />
             <KpiBox
@@ -660,7 +741,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
           </div>
 
           <Panel
-            title="Tổng hợp công nợ phải thu"
+            title={bad ? 'Tổng hợp công nợ khó đòi' : 'Tổng hợp công nợ phải thu'}
             icon={Wallet}
             noPad
             footer="Doanh thu = Số tiền nguyên tệ × Tỷ giá · Tiền thuế = Doanh thu × thuế suất · Tổng cộng = Doanh thu + Tiền thuế · Còn phải TT = Tổng cộng − Đã TT · Số ngày chậm = Ngày thanh toán thực tế − Hạn thanh toán theo quy định; chưa thu đủ ⇒ đếm đến hôm nay (đỏ = đang quá hạn, tăng mỗi ngày). Bấm 1 dòng để xem chi tiết. ĐVT: VNĐ."
@@ -681,6 +762,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   <span className="truncate">
                     Từ biểu đồ: <b>{chartPick.label}</b> ({chartPick.ids.size} khoản)
                   </span>
+                  {visible.some((r) => !!r.badDebt !== bad && chartPick.ids.has(r.id)) && (
+                    <button type="button" className="shrink-0 underline" onClick={() => pickTab(bad ? 'main' : 'bad')} data-testid="rec-chart-pick-other">
+                      {visible.filter((r) => !!r.badDebt !== bad && chartPick.ids.has(r.id)).length} khoản ở tab {bad ? 'phải thu' : 'khó đòi'}
+                    </button>
+                  )}
                   <button type="button" className="px-1 text-amber-700 hover:text-rose-600" onClick={() => setChartPick(null)} title="Bỏ lọc từ biểu đồ" data-testid="rec-chart-pick-clear">
                     <X size={13} />
                   </button>
@@ -691,43 +777,48 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                 <span className="text-slate-500 whitespace-nowrap">{rows.length} hóa đơn</span>
               </span>
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
-              <Eye size={13} className="shrink-0" />
-              <span>
-                Đang xem với tư cách <b>{viewer}</b> ({rolesOf(viewer, projects).map((r) => ROLE_SHORT[r]).join(', ') || 'chưa có vai trò'}) —{' '}
-                {seesAll(viewer, projects, perms) ? (
-                  <>
-                    xem toàn bộ <b>{items.length}</b> công nợ
-                  </>
-                ) : (
-                  <>
-                    chỉ thấy <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Sale (Giám đốc khối: cả khối mình)
-                  </>
-                )}
-                {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}
-                {hasReschedule(viewer, projects, perms) ? ' · được điều chỉnh lịch thanh toán công nợ mình thấy' : ''}.
-              </span>
-            </div>
-            {(() => {
-              const today = todayIso();
-              const mine = rolesOf(viewer, projects);
-              return (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b border-slate-200 bg-amber-50/60 text-[11.5px] text-slate-700" data-testid="rec-remind-info">
-                  <BellRing size={13} className="shrink-0 text-amber-700" />
-                  <span className="font-semibold">Email nhắc công nợ:</span>
-                  {MAIL_KINDS.map((k) => (
-                    <span key={k} className="inline-flex items-center gap-1">
-                      <Tag cls={MAIL_CLS[k]}>{MAIL_LABEL[k]}</Tag> <b>{items.filter((r) => remindStateOf(r, today) === k).length}</b>
-                      {!mine.some((r) => perms[r][MAIL_PERM[k]]) && <span className="text-slate-400">(không nhận email)</span>}
-                    </span>
-                  ))}
-                  <span className="text-slate-500 max-md:hidden">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
-                  <button type="button" className="text-[#1f5fa8] hover:underline max-md:hidden" onClick={onPerm} data-testid="rec-remind-open">
-                    Phân quyền
-                  </button>
+            {/* @an-giao-dien KHỐI: 2 dòng "Đang xem với tư cách…" và "Email nhắc công nợ" trên bảng đã ẩn ở cả tab Công nợ phải thu và Công nợ khó đòi (anh Nam 23/12/2026). Hiện lại: SHOW_INFO_ROWS = true. */}
+            {SHOW_INFO_ROWS && (
+              <>
+                <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-200 bg-indigo-50/80 text-[11.5px] text-indigo-900" data-testid="rec-viewer-info">
+                  <Eye size={13} className="shrink-0" />
+                  <span>
+                    Đang xem với tư cách <b>{viewer}</b> ({rolesOf(viewer, projects).map((r) => ROLE_SHORT[r]).join(', ') || 'chưa có vai trò'}) —{' '}
+                    {seesAll(viewer, projects, perms) ? (
+                      <>
+                        xem toàn bộ <b>{items.length}</b> công nợ
+                      </>
+                    ) : (
+                      <>
+                        chỉ thấy <b>{items.length}</b>/{allItems.length} công nợ của <b>{new Set(items.map((r) => r.projectCode)).size}</b> dự án mình là Giám đốc khối, AM hoặc Sale (Giám đốc khối: cả khối mình)
+                      </>
+                    )}
+                    {writable ? ' · có quyền ghi công nợ' : ' · chỉ xem'}
+                    {hasReschedule(viewer, projects, perms) ? ' · được điều chỉnh lịch thanh toán công nợ mình thấy' : ''}.
+                  </span>
                 </div>
-              );
-            })()}
+                {(() => {
+                  const today = todayIso();
+                  const mine = rolesOf(viewer, projects);
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 border-b border-slate-200 bg-amber-50/60 text-[11.5px] text-slate-700" data-testid="rec-remind-info">
+                      <BellRing size={13} className="shrink-0 text-amber-700" />
+                      <span className="font-semibold">Email nhắc công nợ:</span>
+                      {MAIL_KINDS.map((k) => (
+                        <span key={k} className="inline-flex items-center gap-1">
+                          <Tag cls={MAIL_CLS[k]}>{MAIL_LABEL[k]}</Tag> <b>{items.filter((r) => remindStateOf(r, today) === k).length}</b>
+                          {!mine.some((r) => perms[r][MAIL_PERM[k]]) && <span className="text-slate-400">(không nhận email)</span>}
+                        </span>
+                      ))}
+                      <span className="text-slate-500 max-md:hidden">· Sắp đến hạn = còn ≤ 5 ngày · Quá hạn nhắc Thứ 2, Thứ 5 · gửi 09:00 · người nhận theo</span>
+                      <button type="button" className="text-[#1f5fa8] hover:underline max-md:hidden" onClick={onPerm} data-testid="rec-remind-open">
+                        Phân quyền
+                      </button>
+                    </div>
+                  );
+                })()}
+              </>
+            )}
             {colF.active.length > 0 && (
               <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
             )}
@@ -737,7 +828,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                 <MobileCardList
                   rows={rows}
                   testId="rec-cards"
-                  empty="Không có hóa đơn công nợ nào phù hợp."
+                  empty={emptyText}
                   total={
                     rows.length > 0 && (
                       <>
@@ -778,6 +869,11 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                               Nhân bản
                             </Btn>
                           )}
+                          {writable && (bad || rem > 0) && (
+                            <Btn icon={bad ? ArrowLeft : ArrowRight} onClick={() => setDlg({ k: 'bad', id: r.id })} data-testid={`m-bad-${id}`}>
+                              {bad ? 'Về phải thu' : 'Khó đòi'}
+                            </Btn>
+                          )}
                           {rem > 0 && (
                             <>
                               {reschedulable(r) && (
@@ -809,24 +905,22 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                     {thF('AM', 'am', 'text-left')}
                     {thF('Giám đốc khối', 'gdk', 'text-left')}
                     {thF('Sale (GĐ kinh doanh)', 'sale', 'text-left')}
-                    <th className={`${th} text-left`}>Nội dung</th>
+                    {thF('Nội dung', 'content', 'text-left')}
                     {thF('Ngày hóa đơn', 'invoiceDate', 'text-center')}
                     {thF('Số hóa đơn', 'invType', 'text-center')}
                     {thF('Loại tiền', 'currency', 'text-center')}
-                    <th className={`${th} text-right`}>Số tiền nguyên tệ</th>
-                    <th className={`${th} text-right`}>Tỷ giá</th>
-                    <th className={`${th} text-right`}>Doanh thu</th>
+                    {thF('Số tiền nguyên tệ', 'fx', 'text-right')}
+                    {thF('Tỷ giá', 'rate', 'text-right')}
+                    {thF('Doanh thu', 'rev', 'text-right')}
                     {thF('Thuế', 'vat', 'text-center')}
-                    <th className={`${th} text-right`}>Tiền thuế</th>
-                    <th className={`${th} text-right`}>Tổng cộng</th>
-                    <th className={`${th} text-right`}>Đã TT</th>
-                    <th className={`${th} text-right`}>Còn phải TT</th>
+                    {thF('Tiền thuế', 'tax', 'text-right')}
+                    {thF('Tổng cộng', 'total', 'text-right')}
+                    {thF('Đã TT', 'paid', 'text-right')}
+                    {thF('Còn phải TT', 'rem', 'text-right')}
                     {thF('Hạn TT theo quy định', 'due', 'text-center')}
-                    <th className={`${th} text-center`}>Ngày TT thực tế</th>
-                    <th className={`${th} text-center`} title="= Ngày thanh toán thực tế − Hạn thanh toán; chưa thu đủ ⇒ đếm đến hôm nay">
-                      Số ngày chậm so với quy định
-                    </th>
-                    <th className={`${th} text-left`}>Ghi chú</th>
+                    {thF('Ngày TT thực tế', 'payDate', 'text-center')}
+                    {thF('Số ngày chậm so với quy định', 'late', 'text-center', '= Ngày thanh toán thực tế − Hạn thanh toán; chưa thu đủ ⇒ đếm đến hôm nay')}
+                    {thF('Ghi chú', 'note', 'text-left')}
                     {thF('Nguồn', 'source', 'text-left')}
                     {thF('Trạng thái', 'state', 'text-left')}
                     <th className={`${th} border-r-0 text-center sticky right-0 z-20 ${PIN_SHADOW}`}>Thao tác</th>
@@ -890,8 +984,19 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                               </Btn>
                             )}
                             {writable && (
-                              <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo công nợ điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(r.id)} data-testid={`copy-${r.invoiceNo || r.id}`}>
-                                Nhân bản
+                              <Btn icon={Copy} className="h-6 !px-2 text-[11.5px]" title="Nhân bản — mở màn Tạo công nợ điền sẵn dữ liệu của dòng này để sửa" onClick={() => onCopy(r.id)} aria-label="Nhân bản" data-testid={`copy-${r.invoiceNo || r.id}`} />
+                            )}
+                            {writable && (
+                              <Btn
+                                icon={bad ? ArrowLeft : ArrowRight}
+                                className="h-6 !px-2 text-[11.5px]"
+                                disabled={!bad && !rem}
+                                title={bad ? 'Chuyển về Công nợ phải thu' : rem ? 'Chuyển sang Công nợ khó đòi' : 'Đã thu đủ'}
+                                aria-label={bad ? 'Chuyển về Công nợ phải thu' : 'Chuyển sang Công nợ khó đòi'}
+                                onClick={() => setDlg({ k: 'bad', id: r.id })}
+                                data-testid={`bad-${r.invoiceNo || r.id}`}
+                              >
+                                {bad ? 'Về phải thu' : 'Khó đòi'}
                               </Btn>
                             )}
                           </span>
@@ -902,7 +1007,7 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
                   {!rows.length && (
                     <tr>
                       <td colSpan={25} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                        Không có hóa đơn công nợ nào phù hợp.
+                        {emptyText}
                       </td>
                     </tr>
                   )}
@@ -932,7 +1037,8 @@ const SummaryScreen: React.FC<{ onCreate: () => void; onOpen: (id: string) => vo
       )}
       {cur && dlg?.k === 'collect' && <CollectModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
       {cur && dlg?.k === 'resched' && <RescheduleModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
-      {dlg?.k === 'import' && <ReceivableImportModal onClose={() => setDlg(null)} flash={flash} />}
+      {cur && dlg?.k === 'bad' && <BadDebtModal r={cur} onClose={() => setDlg(null)} flash={flash} />}
+      {dlg?.k === 'import' && <ReceivableImportModal badDebt={bad} onClose={() => setDlg(null)} flash={flash} />}
     </>
   );
 };
@@ -1018,7 +1124,7 @@ const toDraft = (r?: Receivable): FormDraft =>
     : { projectCode: '', content: '', invoiceDate: todayIso(), invoiceNo: '', forecast: false, currency: 'VND', amountFx: '', rate: '1', vat: '10', dueDate: addDays(todayIso(), 30), note: '' };
 
 /** copyId: Nhân bản — màn Tạo công nợ điền sẵn dữ liệu của công nợ copyId (bỏ số hóa đơn vì không được trùng; không chép các lần thu, lịch sử). */
-const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: boolean; onBack: () => void; flash: Flash }> = ({ id, copyId, openReschedule, onBack, flash }) => {
+const FormScreen: React.FC<{ id?: string; copyId?: string; badDebt?: boolean; openReschedule?: boolean; onBack: () => void; flash: Flash }> = ({ id, copyId, badDebt, openReschedule, onBack, flash }) => {
   const { items, currencies, save, remove, writable, reschedulable } = useReceivables();
   const { projects } = useBusinessProjects();
   const mobile = useIsMobile();
@@ -1086,6 +1192,8 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: bool
       id: r?.id || `CN-${Date.now()}`,
       imported: r?.imported,
       seed: r?.seed,
+      // Tạo từ tab Công nợ khó đòi / nhân bản từ khoản khó đòi ⇒ khoản mới nằm ở tab khó đòi
+      badDebt: (r ? r.badDebt : src ? src.badDebt : badDebt) || undefined,
       division: proj?.division || '',
       projectCode: proj?.code || '',
       projectName: proj?.name || '',
@@ -1129,8 +1237,8 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: bool
   return (
     <>
       <ErpTitleBar
-        crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : src ? 'Nhân bản công nợ' : 'Tạo công nợ']}
-        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode || 'Không có mã dự án'} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : src ? `Nhân bản công nợ — từ ${invName(src)}` : 'Tạo công nợ'}
+        crumbs={[...CRUMBS, r ? (r.invoiceNo ? `Hóa đơn ${r.invoiceNo}` : r.forecast ? 'Dự thu' : 'Hóa đơn (chưa có số)') : src ? 'Nhân bản công nợ' : badDebt ? 'Tạo công nợ khó đòi' : 'Tạo công nợ']}
+        title={r ? `Chi tiết công nợ — ${r.invoiceNo ? `hóa đơn ${r.invoiceNo}` : `${r.projectCode || 'Không có mã dự án'} · ${dmy(r.invoiceDate)} (${r.forecast ? 'dự thu' : 'chưa có số HĐ'})`}` : src ? `Nhân bản công nợ — từ ${invName(src)}` : badDebt ? 'Tạo công nợ khó đòi' : 'Tạo công nợ'}
         onBack={onBack}
         backLabel="Tổng hợp công nợ"
         backVariant="primary"
@@ -1139,7 +1247,7 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: bool
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
           <KpiBox label="Tổng cộng (gồm thuế)" value={fmt(totalOf(r))} valueText={fmt(totalOf(r))} sub={`Doanh thu ${fmt(revenueOf(r))} + thuế ${vatLabel(r.vat)}${r.currency !== 'VND' ? ` · ${fmtFx(r.amountFx, r.currency)} ${r.currency} × ${fmt(r.rate)}` : ''}`} />
           <KpiBox label="Đã thanh toán" value={fmt(paidOf(r))} valueText={fmt(paidOf(r))} tone="good" sub={`${r.payments.length} lần thu`} />
-          <KpiBox label="Còn phải thanh toán" value={fmt(remainingOf(r))} valueText={fmt(remainingOf(r))} tone={remainingOf(r) ? 'bad' : 'good'} sub={stateOf(r)} />
+          <KpiBox label="Còn phải thanh toán" value={fmt(remainingOf(r))} valueText={fmt(remainingOf(r))} tone={remainingOf(r) ? 'bad' : 'good'} sub={`${stateOf(r)}${r.badDebt ? ' · Công nợ khó đòi' : ''}`} />
           <KpiBox label="Hạn thanh toán" value={dmy(r.dueDate)} sub={actualPayDate(r) ? `Thu đủ ngày ${dmy(actualPayDate(r))}` : 'Chưa thu đủ'} />
           <KpiBox
             label="Số ngày chậm so với quy định"
@@ -1513,7 +1621,7 @@ const FormScreen: React.FC<{ id?: string; copyId?: string; openReschedule?: bool
 // Trang
 // ==========================================================================
 export const ReceivablePage: React.FC = () => {
-  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string; resched?: boolean } | { k: 'perm' }>({ k: 'list' });
+  const [screen, setScreen] = useState<{ k: 'list' } | { k: 'form'; id?: string; copy?: string; bad?: boolean; resched?: boolean } | { k: 'perm' }>({ k: 'list' });
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
@@ -1527,11 +1635,11 @@ export const ReceivablePage: React.FC = () => {
         </div>
       )}
       {screen.k === 'list' ? (
-        <SummaryScreen onCreate={() => setScreen({ k: 'form' })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} onPerm={() => setScreen({ k: 'perm' })} flash={flash} />
+        <SummaryScreen onCreate={(bad) => setScreen({ k: 'form', bad })} onOpen={(id) => setScreen({ k: 'form', id })} onCopy={(id) => setScreen({ k: 'form', copy: id })} onPerm={() => setScreen({ k: 'perm' })} flash={flash} />
       ) : screen.k === 'perm' ? (
         <PermissionScreen onBack={() => setScreen({ k: 'list' })} onOpenReceivable={(id, resched) => setScreen({ k: 'form', id, resched })} flash={flash} />
       ) : (
-        <FormScreen key={`${screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')}-${screen.resched ? 'r' : ''}`} id={screen.id} copyId={screen.copy} openReschedule={screen.resched} onBack={() => setScreen({ k: 'list' })} flash={flash} />
+        <FormScreen key={`${screen.id || (screen.copy ? `copy-${screen.copy}` : 'new')}-${screen.resched ? 'r' : ''}`} id={screen.id} copyId={screen.copy} badDebt={screen.bad} openReschedule={screen.resched} onBack={() => setScreen({ k: 'list' })} flash={flash} />
       )}
     </ErpPage>
   );
