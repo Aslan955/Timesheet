@@ -1,0 +1,9 @@
+Quản trị dự án & Tài chính › Khế ước vay › Hạn mức tín dụng: bấm vào dòng mở popup thông tin hạn mức, bỏ nút Sửa và sửa tại ô
+
+THAY ĐỔI
+- Khế ước vay › tab Hạn mức tín dụng: bấm vào dòng mở popup thông tin hạn mức, cùng mẫu với popup Thêm hạn mức, điền sẵn số liệu của dòng, xem và sửa được.
+
+XOÁ / BỎ
+- Khế ước vay › tab Hạn mức tín dụng: bỏ nút Sửa trên dòng và bỏ sửa trực tiếp tại ô (Chi nhánh, Số hợp đồng, Từ ngày, Đến ngày, Hạn mức được cấp); mọi chỉnh sửa làm trong popup.
+
+File chính: src/components/loan/LoanPage.tsx, src/components/loan/FormulaNote.tsx

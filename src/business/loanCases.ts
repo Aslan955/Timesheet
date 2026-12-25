@@ -1,7 +1,7 @@
 /**
  * Khế ước vay › Hạn mức tín dụng — bộ TRƯỜNG HỢP MẪU (anh Nam 22/12/2026).
  *  - Mỗi trường hợp = 1 đơn vị mẫu riêng (MAU01, MAU02…) nên không lẫn với số liệu người dùng nhập; xoá được riêng cả bộ.
- *  - Có đủ khế ước, bảo lãnh / LC, tài sản để cột 9–14 ra kết quả. Số tròn (tỷ đồng) để tính nhẩm được; cách tính ghi ở Ghi chú (nút Sửa).
+ *  - Có đủ khế ước, bảo lãnh / LC, tài sản để cột 9–14 ra kết quả. Số tròn (tỷ đồng) để tính nhẩm được; cách tính ghi ở Ghi chú (bấm vào dòng).
  *  - Ngày tính theo hôm nay lúc thêm, nên các trường hợp "sắp hết hạn", "đã hết hạn" luôn đúng tình trạng.
  */
 // @an-giao-dien CHỈ-PROTOTYPE: bộ trường hợp mẫu để đối chiếu công thức — không đưa vào tài liệu nghiệp vụ.

@@ -251,7 +251,7 @@ export const resolveRefs = (text: string, here?: string) =>
 
 const DM = 'tab Danh mục';
 const HM = 'tab Hạn mức tín dụng';
-/** Hợp đồng hạn mức khai báo 1 lần ở popup này; bảng chỉ hiện lại, sửa tại ô khi cần (anh Nam 22/12/2026). */
+/** Hợp đồng hạn mức khai báo 1 lần ở popup này; bảng chỉ hiện lại, sửa trong popup khi bấm vào dòng (anh Nam 25/12/2026). */
 const ADD_LINE = 'popup Thêm hạn mức';
 const TSBD_NEED = 'TSBĐ cần có = Σ {loan.rest} × Tỷ lệ TSBĐ Vay + Σ {guarantee.amount} chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành';
 const LIMIT_RULE = 'Số đã sử dụng của cả 2 nhóm đều trừ vào mỗi hạn mức; âm thì hiện 0. Hợp đồng hết hạn chưa cấp lại = 0.';
@@ -259,16 +259,16 @@ const LIMIT_RULE = 'Số đã sử dụng của cả 2 nhóm đều trừ vào m
 export const COL_HINTS: Record<string, Record<string, HintDef>> = {
   line: {
     bank: { f: 'Ngân hàng cấp hạn mức — chọn khi thêm hạn mức.', src: DM },
-    branch: { f: 'Chi nhánh ngân hàng cấp hạn mức. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Chi nhánh ngân hàng` },
+    branch: { f: 'Chi nhánh ngân hàng cấp hạn mức. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Chi nhánh ngân hàng` },
     entity: { f: 'Đơn vị (pháp nhân) được cấp hạn mức — chọn khi thêm hạn mức.', src: DM },
     contract: {
-      f: 'Số hợp đồng cấp tín dụng. Bấm ô để sửa khi cần. Tình trạng: so {line.from} / {line.to} với hôm nay — Sắp hết hạn khi còn ≤ 30 ngày. "HĐ cũ — đã cấp lại": cặp ngân hàng – đơn vị đã có hợp đồng mới, hợp đồng này không còn tính đã dùng / còn lại.',
+      f: 'Số hợp đồng cấp tín dụng. Bấm vào dòng để sửa trong popup. Tình trạng: so {line.from} / {line.to} với hôm nay — Sắp hết hạn khi còn ≤ 30 ngày. "HĐ cũ — đã cấp lại": cặp ngân hàng – đơn vị đã có hợp đồng mới, hợp đồng này không còn tính đã dùng / còn lại.',
       src: `${ADD_LINE} › Số hợp đồng`,
     },
-    from: { f: 'Ngày bắt đầu hiệu lực hợp đồng hạn mức. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Hiệu lực từ` },
-    to: { f: 'Ngày hết hiệu lực, tự điền = Từ ngày + 12 tháng khi thêm hạn mức. Bấm ô để sửa khi cần. Qua ngày này mà chưa cấp lại ⇒ cột 11, 12 = 0, không vay / bảo lãnh mới được.', src: `${ADD_LINE} › Hiệu lực đến` },
-    limitLoan: { f: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC theo hợp đồng tín dụng. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Hạn mức Vay, BLTT, LC`, to: '{line.r1}; {line.r2}' },
-    limitBl: { f: 'Hạn mức ngân hàng cấp cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác theo hợp đồng tín dụng. Bấm ô để sửa khi cần.', src: `${ADD_LINE} › Hạn mức bảo lãnh khác`, to: '{line.r1}; {line.r2}' },
+    from: { f: 'Ngày bắt đầu hiệu lực hợp đồng hạn mức. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hiệu lực từ` },
+    to: { f: 'Ngày hết hiệu lực, tự điền = Từ ngày + 12 tháng khi thêm hạn mức. Bấm vào dòng để sửa trong popup. Qua ngày này mà chưa cấp lại ⇒ cột 11, 12 = 0, không vay / bảo lãnh mới được.', src: `${ADD_LINE} › Hiệu lực đến` },
+    limitLoan: { f: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức Vay, BLTT, LC`, to: '{line.r1}; {line.r2}' },
+    limitBl: { f: 'Hạn mức ngân hàng cấp cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức bảo lãnh khác`, to: '{line.r1}; {line.r2}' },
     u1: { f: '= Σ {loan.rest} + Σ {guarantee.amount} của BLTT, LC chưa tất toán (cùng ngân hàng – đơn vị).', src: '{loan.rest}; {guarantee.amount}' },
     u2: { f: '= Σ {guarantee.amount} của bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán (quá hạn chưa tất toán vẫn tính).', src: '{guarantee.amount}' },
     r1: `Cột 11 = cột 7 − cột 9 − cột 10. ${LIMIT_RULE}`,
