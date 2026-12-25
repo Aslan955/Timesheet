@@ -86,6 +86,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const G3 = 'Đã sử dụng';
   const G4 = 'Còn theo hạn mức';
   const G5 = 'Hạn mức còn được vay theo TSBĐ';
+  const G6 = 'Còn được sử dụng';
   const liveOf = (rs: LineRow[]) => rs.filter((r) => r.cur && !r.expired);
   const curOf = (rs: LineRow[]) => rs.filter((r) => r.cur);
   const cols: GridCol<LineRow>[] = [
@@ -160,6 +161,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         key: k,
         label: k === 'r1' ? 'Vay, BLTT, LC' : 'BL khác',
         group: G4,
+        hiddenByDefault: true,
         groupCls: '!bg-[#e3f4ec]',
         thCls: '!bg-[#e3f4ec]',
         align: 'right',
@@ -183,6 +185,7 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         key: k,
         label: k === 'c1' ? 'Vay, BLTT, LC' : 'BL khác',
         group: G5,
+        hiddenByDefault: true,
         groupCls: '!bg-[#efe9fb]',
         thCls: '!bg-[#efe9fb]',
         align: 'right',
@@ -192,8 +195,33 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         footCls: '!bg-[#5b3d9b]',
       }),
     ),
+    // 1 con số cho CFO (anh Nam 25/12/2026, như cột "Còn được sử dụng" của file Excel Kế toán): số nhỏ hơn giữa còn theo hạn mức và còn theo TSBĐ.
+    // 4 cột chi tiết ở trên mặc định ẩn, bật lại ở nút Cột khi cần đối chiếu.
+    ...(['eff1', 'eff2'] as const).map(
+      (k): GridCol<LineRow> => ({
+        key: k,
+        label: k === 'eff1' ? 'Vay, BLTT, LC' : 'BL khác',
+        group: G6,
+        groupCls: '!bg-[#d9e8f8]',
+        thCls: '!bg-[#d9e8f8]',
+        align: 'right',
+        td: `${erp.num} bg-[#f0f6fd]`,
+        cell: (r) => {
+          if (!r.cur) return oldCell;
+          const [lim, coll] = k === 'eff1' ? [r.lim.r1, r.c1] : [r.lim.r2, r.c2];
+          return (
+            <>
+              <span className={`block text-[13.5px] font-bold ${r[k] > 0 ? 'text-[#1e3a5f]' : 'text-rose-700'}`}>{money(r[k])}</span>
+              <span className={`block text-[11px] ${r.expired ? 'text-rose-700' : 'text-slate-500'}`}>{r.expired ? 'hạn mức hết hạn' : coll !== null && coll < lim ? 'theo TSBĐ' : 'theo hạn mức'}</span>
+            </>
+          );
+        },
+        foot: (rs) => money(curOf(rs).reduce((s, r) => s + r[k], 0)),
+        footCls: '!bg-[#1f5fa8]',
+      }),
+    ),
   ];
-  const grid = useGrid('line', cols, rows);
+  const grid = useGrid('line', cols, rows, 'line.v2');
   const cur = curOf(grid.rows);
   /** Hạn mức được cấp: chỉ cộng hợp đồng chưa hết hạn. */
   const live = liveOf(grid.rows);
@@ -233,9 +261,10 @@ const LineTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Tình trạng hợp đồng', f: 'so Từ ngày / Đến ngày với hôm nay (Sắp hết hạn: còn ≤ 30 ngày)' },
               { col: 'Đã sử dụng › Vay, BLTT, LC', f: 'Σ Dư nợ khế ước + Σ Giá trị BLTT, LC chưa tất toán', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
               { col: 'Đã sử dụng › BL khác', f: 'Σ Giá trị bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán', src: 'tab Bảo lãnh / LC' },
-              { col: 'Còn theo hạn mức', f: 'Hạn mức được cấp của nhóm − Đã sử dụng của cả 2 nhóm (âm ⇒ 0); hợp đồng hết hạn chưa cấp lại = 0' },
+              { col: 'Còn theo hạn mức', f: 'Hạn mức được cấp của nhóm − Đã sử dụng của nhóm đó (âm ⇒ 0); hợp đồng hết hạn chưa cấp lại = 0' },
               { col: 'Còn được vay theo TSBĐ › Vay, BLTT, LC', f: '(TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay', src: 'tab Tài sản đảm bảo' },
               { col: 'Còn được vay theo TSBĐ › BL khác', f: '(TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất', src: 'tab Tài sản đảm bảo' },
+              { col: 'Còn được sử dụng', f: 'số nhỏ hơn giữa Còn theo hạn mức và Còn được vay theo TSBĐ của cùng nhóm (không yêu cầu TSBĐ ⇒ lấy theo hạn mức); dòng nhỏ bên dưới ghi lấy theo số nào' },
               { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành; tỷ lệ = 0 ⇒ "—" (không yêu cầu TSBĐ)' },
               { col: 'Dòng tổng', f: 'Hạn mức được cấp chỉ cộng hợp đồng chưa hết hạn; Đã sử dụng, Còn chỉ cộng hợp đồng đang áp dụng (hợp đồng cũ đã cấp lại hiện "—")' },
             ]}

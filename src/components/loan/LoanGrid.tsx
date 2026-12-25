@@ -43,10 +43,11 @@ export interface GridCol<T> {
   hint?: HintDef;
 }
 
-export function useGrid<T>(id: string, cols: GridCol<T>[], base: T[]) {
+/** storeId: khoá lưu cột ẩn / hiện — đổi khoá khi đổi bộ cột mặc định để người đã chọn cột trước đó cũng nhận mặc định mới. */
+export function useGrid<T>(id: string, cols: GridCol<T>[], base: T[], storeId = id) {
   const hideable = cols.filter((c) => !c.fixed);
   const { hidden, setHidden } = useHiddenColumns(
-    `imis.loan.cols.${id}`,
+    `imis.loan.cols.${storeId}`,
     hideable.map((c) => c.key),
     cols.filter((c) => c.hiddenByDefault).map((c) => c.key),
   );

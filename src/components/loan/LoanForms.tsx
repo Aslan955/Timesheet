@@ -313,28 +313,31 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
           <input type="date" value={d.to} onChange={(ev) => set('to', ev.target.value)} className={INP} data-testid="ln-line-to" />
         </Field>
       </div>
-      <SectionBar>Hạn mức Vay, BLTT, LC</SectionBar>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Hạn mức Vay, BLTT, LC" error={touched ? e.limit : undefined}>
-          <NumInput value={d.limitLoan} onChange={(v) => set('limitLoan', v)} testid="ln-line-l1" />
-        </Field>
-        {pct('ratioLoan', 'Tỷ lệ TSBĐ Vay (%)')}
-        {pct('ratioBltt', 'Tỷ lệ TSBĐ bảo lãnh thanh toán (%)')}
-        {pct('ratioLc', 'Tỷ lệ TSBĐ LC (%)')}
-      </div>
-      <SectionBar>Hạn mức bảo lãnh khác · Dùng chung</SectionBar>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Hạn mức bảo lãnh khác">
-          <NumInput value={d.limitBl} onChange={(v) => set('limitBl', v)} testid="ln-line-l2" />
-        </Field>
-        {pct('ratioBldt', 'Tỷ lệ TSBĐ bảo lãnh dự thầu (%)')}
-        {pct('ratioBltu', 'Tỷ lệ TSBĐ bảo lãnh hoàn tiền tạm ứng (%)')}
-        {pct('ratioBlthhd', 'Tỷ lệ TSBĐ bảo lãnh thực hiện HĐ (%)')}
-        {pct('ratioBlbh', 'Tỷ lệ TSBĐ bảo lãnh bảo hành (%)')}
-        {pct('ratioBlOther', 'Tỷ lệ TSBĐ bảo lãnh khác (%)')}
+      {/* 2 nhóm hạn mức đặt cạnh nhau, mỗi bên 1 trường / hàng (anh Nam 25/12/2026); màn hẹp thì xếp dọc. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+        <div className="grid gap-3 min-w-0" data-testid="ln-line-group-1">
+          <SectionBar>Hạn mức Vay, BLTT, LC</SectionBar>
+          <Field label="Hạn mức Vay, BLTT, LC" error={touched ? e.limit : undefined}>
+            <NumInput value={d.limitLoan} onChange={(v) => set('limitLoan', v)} testid="ln-line-l1" />
+          </Field>
+          {pct('ratioLoan', 'Tỷ lệ TSBĐ Vay (%)')}
+          {pct('ratioBltt', 'Tỷ lệ TSBĐ bảo lãnh thanh toán (%)')}
+          {pct('ratioLc', 'Tỷ lệ TSBĐ LC (%)')}
+        </div>
+        <div className="grid gap-3 min-w-0" data-testid="ln-line-group-2">
+          <SectionBar>Hạn mức bảo lãnh khác · Dùng chung</SectionBar>
+          <Field label="Hạn mức bảo lãnh khác" error={touched ? e.limit : undefined}>
+            <NumInput value={d.limitBl} onChange={(v) => set('limitBl', v)} testid="ln-line-l2" />
+          </Field>
+          {pct('ratioBldt', 'Tỷ lệ TSBĐ bảo lãnh dự thầu (%)')}
+          {pct('ratioBltu', 'Tỷ lệ TSBĐ bảo lãnh hoàn tiền tạm ứng (%)')}
+          {pct('ratioBlthhd', 'Tỷ lệ TSBĐ bảo lãnh thực hiện HĐ (%)')}
+          {pct('ratioBlbh', 'Tỷ lệ TSBĐ bảo lãnh bảo hành (%)')}
+          {pct('ratioBlOther', 'Tỷ lệ TSBĐ bảo lãnh khác (%)')}
+        </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        Mỗi loại có tỷ lệ TSBĐ riêng. Vay, bảo lãnh thanh toán (BLTT) và LC dùng hạn mức thứ nhất; các bảo lãnh còn lại dùng hạn mức bảo lãnh khác. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Còn được dùng của mỗi nhóm = hạn mức của nhóm − đã sử dụng của cả 2 nhóm.
+        Mỗi loại có tỷ lệ TSBĐ riêng. Vay, bảo lãnh thanh toán (BLTT) và LC dùng hạn mức thứ nhất; các bảo lãnh còn lại dùng hạn mức bảo lãnh khác. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Còn được dùng của mỗi nhóm = hạn mức của nhóm − đã sử dụng của nhóm đó.
       </p>
       <Field label="Ghi chú">
         <input value={d.note} onChange={(ev) => set('note', ev.target.value)} className={INP} />

@@ -184,6 +184,8 @@ export const COL_LABELS: Record<string, [string, string][]> = {
     ['r2', 'Còn theo hạn mức › BL khác'],
     ['c1', 'Hạn mức còn được vay theo TSBĐ › Vay, BLTT, LC'],
     ['c2', 'Hạn mức còn được vay theo TSBĐ › BL khác'],
+    ['eff1', 'Còn được sử dụng › Vay, BLTT, LC'],
+    ['eff2', 'Còn được sử dụng › BL khác'],
   ],
   asset: [
     ['bank', 'Ngân hàng'],
@@ -254,7 +256,7 @@ const HM = 'tab Hạn mức tín dụng';
 /** Hợp đồng hạn mức khai báo 1 lần ở popup này; bảng chỉ hiện lại, sửa trong popup khi bấm vào dòng (anh Nam 25/12/2026). */
 const ADD_LINE = 'popup Thêm hạn mức';
 const TSBD_NEED = 'TSBĐ cần có = Σ {loan.rest} × Tỷ lệ TSBĐ Vay + Σ {guarantee.amount} chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành';
-const LIMIT_RULE = 'Số đã sử dụng của cả 2 nhóm đều trừ vào mỗi hạn mức; âm thì hiện 0. Hợp đồng hết hạn chưa cấp lại = 0.';
+const LIMIT_RULE = 'Mỗi nhóm chỉ trừ số đã sử dụng của nhóm đó; âm thì hiện 0. Hợp đồng hết hạn chưa cấp lại = 0.';
 /** Chú thích từng cột theo bảng (id của useGrid) — khoá = key cột. */
 export const COL_HINTS: Record<string, Record<string, HintDef>> = {
   line: {
@@ -267,14 +269,24 @@ export const COL_HINTS: Record<string, Record<string, HintDef>> = {
     },
     from: { f: 'Ngày bắt đầu hiệu lực hợp đồng hạn mức. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hiệu lực từ` },
     to: { f: 'Ngày hết hiệu lực, tự điền = Từ ngày + 12 tháng khi thêm hạn mức. Bấm vào dòng để sửa trong popup. Qua ngày này mà chưa cấp lại ⇒ cột 11, 12 = 0, không vay / bảo lãnh mới được.', src: `${ADD_LINE} › Hiệu lực đến` },
-    limitLoan: { f: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức Vay, BLTT, LC`, to: '{line.r1}; {line.r2}' },
-    limitBl: { f: 'Hạn mức ngân hàng cấp cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức bảo lãnh khác`, to: '{line.r1}; {line.r2}' },
+    limitLoan: { f: 'Hạn mức ngân hàng cấp cho Vay, bảo lãnh thanh toán (BLTT) và LC theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức Vay, BLTT, LC`, to: '{line.r1}' },
+    limitBl: { f: 'Hạn mức ngân hàng cấp cho bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, bảo lãnh khác theo hợp đồng tín dụng. Bấm vào dòng để sửa trong popup.', src: `${ADD_LINE} › Hạn mức bảo lãnh khác`, to: '{line.r2}' },
     u1: { f: '= Σ {loan.rest} + Σ {guarantee.amount} của BLTT, LC chưa tất toán (cùng ngân hàng – đơn vị).', src: '{loan.rest}; {guarantee.amount}' },
     u2: { f: '= Σ {guarantee.amount} của bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện HĐ, bảo hành, khác chưa tất toán (quá hạn chưa tất toán vẫn tính).', src: '{guarantee.amount}' },
-    r1: `Cột 11 = cột 7 − cột 9 − cột 10. ${LIMIT_RULE}`,
-    r2: `Cột 12 = cột 8 − cột 9 − cột 10. ${LIMIT_RULE}`,
+    r1: `Cột 11 = cột 7 − cột 9. ${LIMIT_RULE}`,
+    r2: `Cột 12 = cột 8 − cột 10. ${LIMIT_RULE}`,
     c1: { f: `= (TSBĐ phân bổ Đang thế chấp + Dự kiến − TSBĐ cần có) ÷ Tỷ lệ TSBĐ Vay (BLTT, LC chia tỷ lệ riêng, xem ở popup Thêm bảo lãnh). ${TSBD_NEED}. "—" = không yêu cầu TSBĐ.`, src: '{asset.credit}' },
     c2: { f: `= (TSBĐ phân bổ Đang thế chấp − TSBĐ cần có) ÷ Tỷ lệ TSBĐ bảo lãnh cao nhất (từng loại chia tỷ lệ riêng, xem ở popup Thêm bảo lãnh). Tài sản Dự kiến không tính. ${TSBD_NEED}.`, src: '{asset.credit}' },
+    eff1: {
+      f: 'Số còn vay được ngay = số nhỏ hơn giữa {line.r1} và {line.c1}. Dòng nhỏ bên dưới ghi lấy theo số nào: "theo hạn mức" thì muốn thêm phải xin tăng hạn mức, "theo TSBĐ" thì phải thêm tài sản. Hợp đồng không yêu cầu TSBĐ ⇒ lấy theo hạn mức. BLTT, LC có tỷ lệ TSBĐ riêng, xem ở popup Thêm bảo lãnh.',
+      src: '{line.r1}; {line.c1}',
+      to: '{loan.amount}',
+    },
+    eff2: {
+      f: 'Số bảo lãnh còn phát hành được ngay = số nhỏ hơn giữa {line.r2} và {line.c2}. Vay và BL khác dùng chung tài sản nên không cộng 2 cột này với nhau.',
+      src: '{line.r2}; {line.c2}',
+      to: '{guarantee.amount}',
+    },
   },
   asset: {
     bank: { f: 'Ngân hàng nhận thế chấp — chọn khi thêm tài sản.', src: DM },

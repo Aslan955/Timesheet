@@ -1,9 +1,16 @@
-Quản trị dự án & Tài chính › Khế ước vay › Hạn mức tín dụng: bấm vào dòng mở popup thông tin hạn mức, bỏ nút Sửa và sửa tại ô
+Quản trị dự án & Tài chính › Khế ước vay: thêm cột Còn được sử dụng; còn theo hạn mức tính riêng từng nhóm; bấm vào dòng hạn mức mở popup, popup chia 2 cột, bỏ nút Sửa và sửa tại ô
+
+THÊM MỚI
+- Khế ước vay › tab Hạn mức tín dụng: thêm nhóm cột Còn được sử dụng (Vay, BLTT, LC và BL khác) = số nhỏ hơn giữa Còn theo hạn mức và Còn được vay theo TSBĐ, dưới số ghi rõ lấy theo hạn mức hay theo TSBĐ; có dòng tổng.
 
 THAY ĐỔI
+- Khế ước vay › tab Hạn mức tín dụng: 4 cột Còn theo hạn mức, Hạn mức còn được vay theo TSBĐ mặc định ẩn, bật lại ở nút Cột.
+- Khế ước vay › Còn theo hạn mức: mỗi nhóm chỉ trừ số đã sử dụng của nhóm đó (trước đây trừ cả 2 nhóm). Ví dụ hạn mức 100 / 30, đã vay 15 thì BL khác còn 30, không phải 15. Áp dụng mọi ngân hàng, cả khi chặn tạo khế ước, bảo lãnh / LC.
+- Khế ước vay › chú thích cột, ghi chú dưới bảng, popup hạn mức, trường hợp mẫu: đổi theo công thức mới. Import số liệu ban đầu: bỏ cảnh báo tổng 2 nhóm vượt hạn mức lớn nhất.
 - Khế ước vay › tab Hạn mức tín dụng: bấm vào dòng mở popup thông tin hạn mức, cùng mẫu với popup Thêm hạn mức, điền sẵn số liệu của dòng, xem và sửa được.
+- Khế ước vay › popup Thêm / Sửa hạn mức: chia 2 cột cạnh nhau, bên trái Hạn mức Vay, BLTT, LC, bên phải Hạn mức bảo lãnh khác, mỗi hàng 1 trường; màn hẹp thì xếp dọc.
 
 XOÁ / BỎ
 - Khế ước vay › tab Hạn mức tín dụng: bỏ nút Sửa trên dòng và bỏ sửa trực tiếp tại ô (Chi nhánh, Số hợp đồng, Từ ngày, Đến ngày, Hạn mức được cấp); mọi chỉnh sửa làm trong popup.
 
-File chính: src/components/loan/LoanPage.tsx, src/components/loan/FormulaNote.tsx
+File chính: src/business/loanStore.ts, src/business/loanCases.ts, src/business/loanImport.ts, src/components/loan/LoanPage.tsx, src/components/loan/LoanForms.tsx, src/components/loan/LoanGrid.tsx, src/components/loan/FormulaNote.tsx

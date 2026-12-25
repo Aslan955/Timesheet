@@ -5,7 +5,7 @@
  *  - Danh mục: Ngân hàng, Đơn vị vay (pháp nhân). Quan hệ nhiều – nhiều: 1 ngân hàng cấp cho nhiều đơn vị, 1 đơn vị vay nhiều ngân hàng.
  *  - Hợp đồng hạn mức (Ngân hàng × Đơn vị, chu kỳ 12 tháng): L1 = Vay, BLTT, LC · L2 = Bảo lãnh khác (BLTU, BLDT, BLTHHĐ, BLBH).
  *    Tỷ lệ TSBĐ riêng cho từng loại: Vay, BLTT, LC và từng loại bảo lãnh khác.
- *  - Hạn mức: còn của nhóm = hạn mức của nhóm − đã dùng của cả 2 nhóm (theo bảng tính Kế toán) — xem remainByLimit().
+ *  - Hạn mức: còn của nhóm = hạn mức của nhóm − đã dùng của chính nhóm đó, 2 nhóm không trừ vào nhau (anh Nam chốt 25/12/2026) — xem remainByLimit().
  *  - Khế ước nhận nợ (khoản vay): kỳ hạn tối đa 6 tháng, trả gốc nhiều lần, đến hạn phải trả hết 100%.
  *  - Bảo lãnh / LC (16/12/2026): Bảo lãnh dự thầu, hoàn tiền tạm ứng, thực hiện hợp đồng, bảo hành, thanh toán (BLTT), Phát hành LC, Bảo lãnh khác (nhập tên).
  *    Gắn mã dự án (hoặc không có mã — vd làm quân xanh). Tỷ lệ TSBĐ lấy từ hạn mức và CỐ ĐỊNH tại lúc phát hành.
@@ -425,16 +425,13 @@ export const usageOf = (st: LoanState, bankId: string, entityId: string, opts: {
 };
 
 /**
- * Còn được dùng theo hạn mức — theo bảng tính của Kế toán "To Nam. KUV.xlsx" (anh Nam chốt 24/12/2026, thay công thức 16/12):
- *   còn của nhóm = hạn mức của nhóm − đã dùng của CẢ 2 nhóm (âm ⇒ 0).
- *   Vd MB 40 / 60, đã dùng 5 / 11 ⇒ Vay, BLTT, LC còn 40 − 16 = 24 · BL khác còn 60 − 16 = 44.
- *   Vd VCB 100 / 100, đã dùng 30 / 40 ⇒ cả 2 nhóm còn 30.
+ * Còn được dùng theo hạn mức (anh Nam chốt 25/12/2026, áp dụng mọi ngân hàng):
+ *   còn của nhóm = hạn mức của nhóm − đã dùng của CHÍNH NHÓM ĐÓ (âm ⇒ 0). 2 nhóm không trừ vào nhau.
+ *   Vd 100 / 30, đã vay 15, chưa có bảo lãnh ⇒ Vay, BLTT, LC còn 85 · BL khác còn 30.
+ *   Khác bảng tính Kế toán "To Nam. KUV.xlsx" (bản 24/12): file đó trừ đã dùng của cả 2 nhóm vào mỗi hạn mức.
  */
-export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | 'u2'>) => {
-  if (!c) return { r1: 0, r2: 0 };
-  const used = u.u1 + u.u2;
-  return { r1: Math.max(0, r2(c.limitLoan - used)), r2: Math.max(0, r2(c.limitBl - used)) };
-};
+export const remainByLimit = (c: CreditLine | undefined, u: Pick<Usage, 'u1' | 'u2'>) =>
+  c ? { r1: Math.max(0, r2(c.limitLoan - u.u1)), r2: Math.max(0, r2(c.limitBl - u.u2)) } : { r1: 0, r2: 0 };
 /** Còn được dùng theo tài sản đảm bảo cho 1 loại: (TSBĐ đã phân bổ − TSBĐ cần có) ÷ tỷ lệ. Tỷ lệ 0 ⇒ không giới hạn (null). */
 export const remainByCollateral = (c: CreditLine | undefined, u: Usage, kind: GuaranteeKind | 'V'): number | null => {
   const ratio = ratioOf(c, kind);
@@ -751,7 +748,7 @@ const loadRaw = (): LoanState => {
  *  - "Bảo lãnh khác" tên "Bảo lãnh thanh toán" ⇒ đổi sang loại BLTT, chiếm nhóm Vay, BLTT, LC.
  *  - Bộ trường hợp mẫu còn trên màn ⇒ dựng lại theo công thức mới.
  */
-const RULE_VER = 3; // 3: thêm trường hợp mẫu MAU19
+const RULE_VER = 4; // 4: còn theo hạn mức tính riêng từng nhóm (25/12/2026) ⇒ dựng lại trường hợp mẫu
 const upgrade = (s: LoanState): LoanState => {
   if (s.ver === RULE_VER) return s;
   const n: LoanState = {

@@ -603,10 +603,8 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     const c = lineFor(data.lines, b, e);
     if (!c) return void notes.push({ warn: true, text: `${name}: có khoản vay / bảo lãnh nhưng file không có hạn mức.` });
     const u = usageOf(st, b, e);
-    const cap = Math.max(c.limitLoan, c.limitBl);
     if (u.u1 > c.limitLoan) notes.push({ warn: true, text: `${name}: đã dùng Vay, BLTT, LC ${m(u.u1)} vượt hạn mức ${m(c.limitLoan)}.` });
     if (u.u2 > c.limitBl) notes.push({ warn: true, text: `${name}: đã dùng BL khác ${m(u.u2)} vượt hạn mức ${m(c.limitBl)}.` });
-    if (u.u1 <= c.limitLoan && u.u2 <= c.limitBl && u.u1 + u.u2 > cap) notes.push({ warn: true, text: `${name}: tổng đã dùng ${m(r2(u.u1 + u.u2))} vượt hạn mức lớn nhất ${m(cap)}, cả 2 nhóm còn 0.` });
     if (u.required > r2(u.pledged + u.planned)) notes.push({ warn: true, text: `${name}: thiếu tài sản đảm bảo, cần ${m(u.required)}, đang có ${m(r2(u.pledged + u.planned))}.` });
   });
   // Danh mục chỉ thêm mã thật sự được dùng ở dòng hợp lệ
