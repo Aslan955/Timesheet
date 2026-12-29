@@ -137,7 +137,7 @@ import {
   isClosePending,
   type CloseReview,
 } from '../business/BusinessProjectContext';
-import { execDivisionOf, isCrossDivision, hodOfDivision, canSetExecDivision, fiscalYearOf, currentFiscalYear, fiscalSpan } from '../business/BusinessProjectContext';
+import { execDivisionOf, defaultDivisionOf, hodOfDivision, canSetExecDivision, PENDING_KD, PENDING_SX, fiscalYearOf, currentFiscalYear, fiscalSpan } from '../business/BusinessProjectContext';
 import { ProjectCloseModal, closeModeOf } from './ProjectCloseModal';
 import type { CloseExtraCost, CloseExtraKey } from '../business/BusinessProjectContext';
 type CloseExtraInput = Pick<CloseExtraCost, CloseExtraKey>;
@@ -1660,13 +1660,8 @@ const WarrantyCell: React.FC<{ project: BizProject; role: BizRole; actor: string
           <input type="checkbox" checked={issued || pending} disabled={!canTick} onChange={() => !issued && !pending && setAsking(true)} className="h-3.5 w-3.5 accent-[#1f5fa8]" />
           Tạo mã bảo hành
         </label>
-        {issued && (
-          <>
-            <span className="font-mono font-bold text-[#1f5fa8]">{w!.code}</span>
-            <RecordTag status={codeRecordStatus(p, w!.code)} code={w!.code} />
-            <JiraTag state={jiraOf(p, w!.code)} />
-          </>
-        )}
+        {/* Trạng thái mã + Jira hiện ở cột trạng thái (CodeGrid). */}
+        {issued && <span className="font-mono font-bold text-[#1f5fa8]">{w!.code}</span>}
         {pending && <Tag cls="bg-amber-50 text-amber-700 border-amber-300">Chờ HOD duyệt</Tag>}
       </span>
       {w?.state === 'Từ chối' && <span className="text-[11.5px] text-rose-600">Yêu cầu trước bị từ chối{w.rejectReason ? `: ${w.rejectReason}` : ''} — tích lại để gửi yêu cầu mới.</span>}
@@ -1694,23 +1689,89 @@ const JiraTag: React.FC<{ state: JiraState }> = ({ state }) => (
   <Tag cls={state === 'Đã tạo' ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-slate-100 text-slate-500 border-slate-300'}>Jira: {state}</Tag>
 );
 
+/** 1 dòng của khung "Mã dự án": Mã | Khối | trạng thái | thông tin bên phải (Tên dự án, PM). */
+type CodeCells = { code: React.ReactNode; div?: React.ReactNode; tags?: React.ReactNode };
+type CodeRow = CodeCells & { label: string; right?: InfoItem };
+/** Bảng khung "Mã dự án" — cùng kiểu InfoGrid, thêm cột Khối riêng cho từng mã. Màn hẹp: Khối thành 1 dòng ngay dưới mã. */
+const CodeGrid: React.FC<{ rows: CodeRow[]; divWidth: string }> = ({ rows, divWidth }) => {
+  const lab = 'bg-[#f3f6fa] border-b border-r border-slate-200 px-3 py-2 flex items-center text-[13px] font-medium text-slate-600 whitespace-nowrap';
+  const val = 'border-b border-slate-200 px-3 py-1.5 flex flex-col justify-center min-h-[44px] text-[13px] text-slate-800 min-w-0';
+  const show = (v: React.ReactNode) => (v === '' || v === null || v === undefined ? <span className="text-slate-400">—</span> : v);
+  const hasTags = rows.some((x) => x.tags);
+  return (
+    <div
+      className={`grid grid-cols-[136px_minmax(0,1fr)] ${hasTags ? 'xl:grid-cols-[136px_minmax(150px,1fr)_var(--dw)_auto_136px_minmax(0,1.2fr)]' : 'xl:grid-cols-[136px_minmax(150px,1fr)_var(--dw)_136px_minmax(0,1.2fr)]'} -mb-px`}
+      style={{ '--dw': divWidth } as React.CSSProperties}
+      data-testid="code-grid"
+    >
+      {rows.map((x, i) => (
+        <React.Fragment key={i}>
+          <div className={lab}>{x.label}</div>
+          <div className={val}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1 w-full">
+              <span className="min-w-0">{x.code}</span>
+              {x.tags && <span className="xl:hidden flex flex-wrap items-center gap-1.5">{x.tags}</span>}
+            </span>
+          </div>
+          {/* Màn rộng: không có ô chữ "Khối"; màn hẹp các ô xếp dọc nên giữ nhãn. */}
+          <div className={`${lab} xl:hidden`}>Khối</div>
+          <div className={`${val} xl:border-x`} data-testid="code-div" title="Khối">
+            {show(x.div)}
+          </div>
+          {hasTags && (
+            <div className={`${val} hidden xl:flex`}>
+              <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">{x.tags}</span>
+            </div>
+          )}
+          <div className={`${lab} ${hasTags ? 'xl:border-l' : ''} ${x.right ? '' : 'hidden xl:flex'}`}>{x.right && <span>{x.right.label}</span>}</div>
+          <div className={`${val} ${x.right ? '' : 'hidden xl:flex'}`}>{x.right && show(x.right.value)}</div>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+};
+
 const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; onFlash?: (msg: string) => void }> = ({ project: p, actor, role, onFlash }) => {
   const { projects, addOutsourceCode, removeOutsourceCode, setCodeDivision } = useBusinessProjects();
   const [creating, setCreating] = useState(false);
   const canSetDiv = canSetExecDivision(role);
-  /** Các mã có khối thực hiện: KD / SX / bảo hành / outsource chưa xoá (trừ bị từ chối). */
-  const execRows = [
-    { kind: 'Mã kinh doanh', code: p.businessCode },
-    { kind: 'Mã sản xuất', code: p.productionCode },
-    ...(p.warranty?.code ? [{ kind: 'Mã bảo hành', code: p.warranty.code }] : []),
-    ...liveOutsource(p).filter((o) => o.state !== 'Từ chối').map((o) => ({ kind: 'Mã outsource', code: o.code })),
-  ].filter((r) => r.code);
-  const divTag = (c: string) =>
-    c && isCrossDivision(p, c) ? (
-      <span className="cursor-help" title={`Khối thực hiện ${execDivisionOf(p, c)} — HOD ${hodOfDivision(execDivisionOf(p, c))} duyệt onsite / OT / timesheet của mã này`}>
-        <Tag cls="bg-violet-50 text-violet-700 border-violet-300">Khối {execDivisionOf(p, c)}</Tag>
+  /**
+   * Cột Khối (xem): khối thực hiện của mã, khác khối dự án thì tô tím. `key` = mã, hoặc ".1" / ".2" khi chưa cấp mã.
+   * AM / Quản trị chọn khối ngay tại đây, lưu luôn (mã Closed hoặc chưa cấp mã ⇒ chỉ xem).
+   */
+  const divText = (key: string) => {
+    const d = execDivisionOf(p, key);
+    const cross = d !== p.division;
+    const locked = !key.startsWith('.') && codeRecordStatus(p, key) === 'Closed';
+    const tip = `Khối thực hiện ${d} — HOD ${hodOfDivision(d)} duyệt onsite / OT / timesheet của mã này${cross ? `; HOD ${hodOfDivision(p.division)} (khối dự án ${p.division}) chỉ xem` : ''}${locked ? '. Mã đã Closed — không đổi khối' : canSetDiv ? '' : '. Người lập PAKD (AM) hoặc Quản trị được đổi'}`;
+    if (canSetDiv && !locked && !key.startsWith('.'))
+      return (
+        <select
+          value={d}
+          title={tip}
+          aria-label="Khối"
+          onChange={(e) => {
+            const to = e.target.value;
+            setCodeDivision(p.id, key, to, actor);
+            onFlash?.(`Đã đổi khối thực hiện mã ${key} sang ${to} — đơn chờ duyệt chuyển sang HOD ${hodOfDivision(to)}`);
+          }}
+          className={`${erp.inputFull} h-7 ${cross ? '!text-violet-700 font-semibold' : ''}`}
+          data-testid={`exec-div-${key}`}
+        >
+          {DIVISIONS.map((x) => (
+            <option key={x} value={x}>
+              {x}
+              {x === p.division ? ' (khối dự án)' : ''}
+            </option>
+          ))}
+        </select>
+      );
+    return (
+      <span className="cursor-help" title={tip}>
+        {cross ? <Tag cls="bg-violet-50 text-violet-700 border-violet-300">{d}</Tag> : <span className="font-semibold text-slate-700">{d || '—'}</span>}
       </span>
-    ) : null;
+    );
+  };
   const outs = liveOutsource(p);
   const pms = useMemo(
     () => peopleOf(projects, (x) => [x.businessPm, x.productionPm, x.salesDirector, x.warranty?.pm, ...(x.outsourceCodes || []).map((o) => o.pm)]),
@@ -1723,33 +1784,38 @@ const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; o
   const issued = p.status !== 'Chờ duyệt mã';
   const closed = mainCodesClosed(p);
   const auto = <span className="text-slate-400 italic text-[12.5px]">Tự sinh sau khi GĐK duyệt</span>;
-  const code = (c: string) =>
-    c ? (
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="font-mono font-bold text-[#1f5fa8]">{c}</span>
-        {divTag(c)}
-        {issued && <RecordTag status={codeRecordStatus(p, c)} code={c} />}
-        {issued && <JiraTag state={jiraOf(p, c)} />}
-      </span>
-    ) : (
-      auto
-    );
-  const outCode = (o: BizOutsource) => (
-    <span className="flex flex-wrap items-center gap-2">
-      <span className="font-mono font-bold text-[#1f5fa8] cursor-help" title={o.content}>
-        {o.code}
-      </span>
-      {divTag(o.code)}
-      {o.state === 'Chờ HOD duyệt' && <Tag cls="bg-amber-50 text-amber-700 border-amber-300">Chờ HOD duyệt</Tag>}
-      {o.state === 'Từ chối' && (
-        <span title={`Lý do: ${o.rejectReason || '—'} · ${o.decidedBy || ''} · ${dmy(o.decidedAt || '')}`} className="cursor-help">
-          <Tag cls="bg-rose-50 text-rose-700 border-rose-300">Từ chối</Tag>
-        </span>
-      )}
-      {o.state === 'Có hiệu lực' && <RecordTag status={codeRecordStatus(p, o.code)} code={o.code} />}
-      {o.state === 'Có hiệu lực' && <JiraTag state={jiraOf(p, o.code)} />}
+  const mono = (c: string, title?: string) => (
+    <span className={`font-mono font-bold text-[#1f5fa8] ${title ? 'cursor-help' : ''}`} title={title}>
+      {c}
     </span>
   );
+  const code = (c: string, pendingKey: string): CodeCells => ({
+    code: c ? mono(c) : auto,
+    div: divText(c || pendingKey),
+    tags:
+        c && issued ? (
+          <>
+            <RecordTag status={codeRecordStatus(p, c)} code={c} />
+            <JiraTag state={jiraOf(p, c)} />
+          </>
+        ) : undefined,
+  });
+  const outCode = (o: BizOutsource): CodeCells => ({
+    code: mono(o.code, o.content),
+    div: o.state === 'Từ chối' ? undefined : divText(o.code),
+    tags: (
+        <>
+          {o.state === 'Chờ HOD duyệt' && <Tag cls="bg-amber-50 text-amber-700 border-amber-300">Chờ HOD duyệt</Tag>}
+          {o.state === 'Từ chối' && (
+            <span title={`Lý do: ${o.rejectReason || '—'} · ${o.decidedBy || ''} · ${dmy(o.decidedAt || '')}`} className="cursor-help">
+              <Tag cls="bg-rose-50 text-rose-700 border-rose-300">Từ chối</Tag>
+            </span>
+          )}
+          {o.state === 'Có hiệu lực' && <RecordTag status={codeRecordStatus(p, o.code)} code={o.code} />}
+          {o.state === 'Có hiệu lực' && <JiraTag state={jiraOf(p, o.code)} />}
+        </>
+    ),
+  });
   const remove = (o: BizOutsource) => {
     if (!window.confirm(`Xoá mã outsource ${o.code}?`)) return;
     removeOutsourceCode(p.id, o.code, actor);
@@ -1774,118 +1840,74 @@ const CodeTable: React.FC<{ project: BizProject; actor: string; role: BizRole; o
         ) : undefined
       }
     >
-      <InfoGrid
-        left={[
-          { label: 'Mã dự án', value: p.masterCode ? <span className="font-mono font-bold text-[#1f5fa8] text-[15px]">{p.masterCode}</span> : <span className="text-slate-400 font-semibold">Chờ GĐK duyệt</span> },
-          { label: 'Mã kinh doanh', value: code(p.businessCode) },
-          { label: 'Mã sản xuất', value: code(p.productionCode) },
-          { label: 'Mã bảo hành', value: <WarrantyCell project={p} role={role} actor={actor} onFlash={onFlash} /> },
-          ...outs.map((o, i) => ({ label: `Mã outsource${outs.length > 1 ? ` ${i + 1}` : ''}`, value: outCode(o) })),
-          ...(!outs.length ? [{ label: 'Mã outsource', value: <span className="text-slate-400 italic text-[12.5px]">{closed ? 'Chưa có — dự án đã kết thúc' : issued && p.masterCode ? `Chưa có (tối đa ${MAX_OUTSOURCE} mã)` : 'Tạo sau khi được cấp mã'}</span> }] : []),
-        ]}
-        right={[
+      <CodeGrid
+        divWidth={canSetDiv ? '172px' : '84px'}
+        rows={[
           {
-            label: 'Tên dự án',
-            value: (
-              <span className="flex items-center gap-2 font-semibold">
-                {p.name} {p.isKey && <KeyBadge />}
+            label: 'Mã dự án',
+            code: p.masterCode ? <span className="font-mono font-bold text-[#1f5fa8] text-[15px]">{p.masterCode}</span> : <span className="text-slate-400 font-semibold">Chờ GĐK duyệt</span>,
+            div: (
+              <span className="font-semibold text-slate-700" title="Khối dự án">
+                {p.division || '—'}
               </span>
             ),
+            right: {
+              label: 'Tên dự án',
+              value: (
+                <span className="flex items-center gap-2 font-semibold">
+                  {p.name} {p.isKey && <KeyBadge />}
+                </span>
+              ),
+            },
           },
-          { label: 'PM kinh doanh', value: p.businessPm },
-          { label: 'PM sản xuất', value: p.productionPm },
+          { label: 'Mã kinh doanh', ...code(p.businessCode, PENDING_KD), right: { label: 'PM kinh doanh', value: p.businessPm } },
+          { label: 'Mã sản xuất', ...code(p.productionCode, PENDING_SX), right: { label: 'PM sản xuất', value: p.productionPm } },
           {
-            label: 'PM bảo hành',
-            // Đổi PM bảo hành ở chế độ Sửa (Update PM) — chỉ sau khi được cấp mã.
-            value: warrantyActive(w) ? (
-              <span className={w!.state === 'Chờ HOD duyệt' ? 'cursor-help' : undefined} title={w!.state === 'Chờ HOD duyệt' ? WAR_PM_LOCK_TIP : undefined}>
-                {w!.pm || <span className="text-slate-500">Mặc định GĐ khối ({p.salesDirector || '—'})</span>}
-              </span>
-            ) : (
-              ''
-            ),
+            label: 'Mã bảo hành',
+            ...(w?.code && w.state === 'Đã cấp mã' ? code(w.code, w.code) : {}),
+            code: <WarrantyCell project={p} role={role} actor={actor} onFlash={onFlash} />,
+            right: {
+              label: 'PM bảo hành',
+              // Đổi PM bảo hành ở chế độ Sửa (Update PM) — chỉ sau khi được cấp mã.
+              value: warrantyActive(w) ? (
+                <span className={w!.state === 'Chờ HOD duyệt' ? 'cursor-help' : undefined} title={w!.state === 'Chờ HOD duyệt' ? WAR_PM_LOCK_TIP : undefined}>
+                  {w!.pm || <span className="text-slate-500">Mặc định GĐ khối ({p.salesDirector || '—'})</span>}
+                </span>
+              ) : (
+                ''
+              ),
+            },
           },
-          ...(!outs.length ? [{ label: 'PM outsource', value: p.outsourcePm }] : []),
-          ...outs.map((o) => ({
-            label: 'PM outsource',
-            value: (
-              <span className="flex items-center gap-1.5 w-full">
-                {/* Đổi PM outsource ở chế độ Sửa (Update PM). */}
-                <span className={`flex-1 min-w-0 ${o.pm ? 'text-slate-800' : 'text-slate-400'}`}>{o.pm || '—'}</span>
-                {/* Như code thật: mã Từ chối không có nút xoá ⇒ giữ số vĩnh viễn (srs:OQ-9 — đã chốt). */}
-                {role === 'GĐK' && o.state !== 'Từ chối' && !closed && (
-                  <button type="button" onClick={() => remove(o)} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer" title="Xoá mã outsource">
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </span>
-            ),
+          ...outs.map((o, i) => ({
+            label: `Mã outsource${outs.length > 1 ? ` ${i + 1}` : ''}`,
+            ...outCode(o),
+            right: {
+              label: 'PM outsource',
+              value: (
+                <span className="flex items-center gap-1.5 w-full">
+                  {/* Đổi PM outsource ở chế độ Sửa (Update PM). */}
+                  <span className={`flex-1 min-w-0 ${o.pm ? 'text-slate-800' : 'text-slate-400'}`}>{o.pm || '—'}</span>
+                  {/* Như code thật: mã Từ chối không có nút xoá ⇒ giữ số vĩnh viễn (srs:OQ-9 — đã chốt). */}
+                  {role === 'GĐK' && o.state !== 'Từ chối' && !closed && (
+                    <button type="button" onClick={() => remove(o)} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer" title="Xoá mã outsource">
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </span>
+              ),
+            },
           })),
+          ...(!outs.length
+            ? [
+                {
+                  label: 'Mã outsource',
+                  code: <span className="text-slate-400 italic text-[12.5px]">{closed ? 'Chưa có — dự án đã kết thúc' : issued && p.masterCode ? `Chưa có (tối đa ${MAX_OUTSOURCE} mã)` : 'Tạo sau khi được cấp mã'}</span>,
+                  right: { label: 'PM outsource', value: p.outsourcePm },
+                },
+              ]
+            : []),
         ]}
       />
-      {execRows.length > 0 && (
-        <div className="border-t border-slate-200" data-testid="exec-division">
-          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[12px]">
-            <Building2 size={13} className="text-[#1f5fa8]" />
-            <b className="text-[#1e3a5f]">Khối thực hiện theo mã</b>
-            <span className="text-slate-500">
-              HOD khối thực hiện duyệt đơn onsite, OT và timesheet của mã; HOD khối dự án ({p.division}) chỉ xem. Báo cáo, chi phí, mục tiêu vẫn tính theo khối dự án.
-            </span>
-            {!canSetDiv && <span className="ml-auto text-slate-400">Người lập PAKD (AM) hoặc Quản trị được đổi</span>}
-          </div>
-          <table className={`${erp.table} w-full`}>
-            <thead>
-              <tr>
-                <th className={`${erp.th} text-left`}>Loại mã</th>
-                <th className={`${erp.th} text-left`}>Mã</th>
-                <th className={`${erp.th} text-left`}>Khối thực hiện</th>
-                <th className={`${erp.th} text-left`}>HOD duyệt onsite / OT / timesheet</th>
-                <th className={`${erp.th} text-left`}>HOD chỉ xem</th>
-              </tr>
-            </thead>
-            <tbody>
-              {execRows.map((r) => {
-                const d = execDivisionOf(p, r.code);
-                const cross = d !== p.division;
-                const locked = codeRecordStatus(p, r.code) === 'Closed';
-                return (
-                  <tr key={r.code} className={`${erp.tr} ${cross ? '!bg-violet-50/50' : ''}`}>
-                    <td className={erp.td}>{r.kind}</td>
-                    <td className={`${erp.td} ${erp.code} font-bold whitespace-nowrap`}>{r.code}</td>
-                    <td className={erp.td}>
-                      {canSetDiv && !locked ? (
-                        <select
-                          value={d}
-                          onChange={(e) => {
-                            setCodeDivision(p.id, r.code, e.target.value, actor);
-                            onFlash?.(`Đã đổi khối thực hiện mã ${r.code} sang ${e.target.value} — đơn chờ duyệt chuyển sang HOD ${hodOfDivision(e.target.value)}`);
-                          }}
-                          className={`${erp.input} h-7`}
-                          data-testid={`exec-div-${r.code}`}
-                        >
-                          {DIVISIONS.map((x) => (
-                            <option key={x} value={x}>
-                              {x}
-                              {x === p.division ? ' (khối dự án)' : ''}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="font-semibold" title={locked ? 'Mã đã Closed — không đổi khối' : undefined}>
-                          {d}
-                          {!cross && <span className="font-normal text-slate-400"> (khối dự án)</span>}
-                        </span>
-                      )}
-                    </td>
-                    <td className={`${erp.td} font-semibold`}>{hodOfDivision(d)}</td>
-                    <td className={`${erp.td} text-slate-600`}>{cross ? `${hodOfDivision(p.division)} (khối ${p.division})` : <span className="text-slate-300">—</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
       <AnimatePresence>
         {creating && nextCode && (
           <OutsourceCreateModal
@@ -2848,14 +2870,10 @@ const ProjectForm: React.FC<{
   const setOutPm = (code: string, pm: string) =>
     setF((prev) => ({ ...prev, outsourceCodes: (prev.outsourceCodes || []).map((o) => (!o.deletedAt && o.code === code ? { ...o, pm } : o)) }));
   const setWarPm = (pm: string) => setF((prev) => (prev.warranty ? { ...prev, warranty: { ...prev.warranty, pm } } : prev));
-  const subPmRows: InfoItem[] = !isEdit
-    ? []
-    : [
-        ...(warrantyActive(f.warranty)
-          ? [
-              {
-                label: 'PM bảo hành',
-                value: pmBox(
+  const warPmRow: InfoItem = {
+    label: 'PM bảo hành',
+    value: isEdit && warrantyActive(f.warranty)
+      ? pmBox(
                   'warranty',
                   f.warranty!.pm || `Mặc định GĐ khối (${f.salesDirector || '—'})`,
                   () => setWarPm(initial!.warranty?.pm || ''),
@@ -2863,14 +2881,13 @@ const ProjectForm: React.FC<{
                   // Chờ HOD duyệt ⇒ khoá đổi PM.
                   f.warranty!.state === 'Chờ HOD duyệt' || (!!f.warranty!.code && codeRecordStatus(initial!, f.warranty!.code) === 'Closed'),
                   f.warranty!.state === 'Chờ HOD duyệt' ? WAR_PM_LOCK_TIP : CLOSED_TIP,
-                ),
-              },
-            ]
-          : []),
-        ...liveOutsource(f).map((o) => ({
-          label: `PM ${o.code}`,
-          value:
-            o.state === 'Từ chối' ? (
+                )
+      : '',
+  };
+  const outPmRow = (o: BizOutsource): InfoItem => ({
+    label: `PM ${o.code}`,
+    value:
+      o.state === 'Từ chối' ? (
               <span className="text-slate-500" title="Mã đã bị từ chối — chỉ xem">
                 {o.pm || '—'} <span className="text-[11.5px] text-rose-600">(Từ chối)</span>
               </span>
@@ -2883,11 +2900,42 @@ const ProjectForm: React.FC<{
                 codesClosed,
               )
             ),
-        })),
-      ];
+  });
   const td = `${erp.td} bg-[#f3f6fa] text-slate-600 w-[30%] border-l-0`;
   const auto = <span className="text-slate-400 italic font-sans font-normal text-[12.5px]">Tự sinh sau khi GĐK duyệt</span>;
-
+  // ---- cột Khối của từng mã ----
+  /** Đã cấp mã ⇒ chỉ AM / Quản trị đổi khối thực hiện; chưa cấp mã ⇒ người đang nhập được chọn. */
+  const canPickDiv = canSetExecDivision(role) || !isEdit || initial!.status === 'Chờ duyệt mã';
+  const setDiv = (key: string, d: string) =>
+    setF((prev) => {
+      const next = { ...(prev.codeDivisions || {}) };
+      if (d === defaultDivisionOf({ ...prev, codeDivisions: next }, key)) delete next[key];
+      else next[key] = d;
+      return { ...prev, codeDivisions: next };
+    });
+  const divPick = (key: string) => {
+    const d = execDivisionOf(f, key);
+    const closed = isEdit && !key.startsWith('.') && codeRecordStatus(initial!, key) === 'Closed';
+    const tip = closed ? 'Mã đã Closed — không đổi khối' : !canPickDiv ? 'Người lập PAKD (AM) hoặc Quản trị được đổi' : d ? `HOD ${hodOfDivision(d)} duyệt onsite / OT / timesheet của mã này` : 'Chưa chọn thì theo khối dự án';
+    return (
+      <select value={d} disabled={closed || !canPickDiv} title={`Khối — ${tip}`} aria-label="Khối" onChange={(e) => setDiv(key, e.target.value)} className={`${erp.inputFull} h-7 disabled:bg-slate-100 disabled:text-slate-500 ${d && d !== f.division ? '!text-violet-700 font-semibold' : ''}`} data-testid={`form-div-${key}`}>
+        {!d && <option value="">Theo khối dự án</option>}
+        {DIVISIONS.map((x) => (
+          <option key={x} value={x}>
+            {x}
+            {x === f.division ? ' (khối dự án)' : ''}
+          </option>
+        ))}
+      </select>
+    );
+  };
+  const formCode = (c: string, pendingKey: string): CodeCells => ({
+    code: c ? <span className="font-mono font-bold text-[#1f5fa8]">{c}</span> : auto,
+    div: divPick(c || pendingKey),
+    tags: c && isEdit ? <RecordTag status={codeRecordStatus(initial!, c)} /> : undefined,
+  });
+  const formOuts = isEdit ? liveOutsource(initial!) : [];
+  const warCode = isEdit && initial!.warranty?.state === 'Đã cấp mã' ? initial!.warranty.code || '' : '';
 
   return (
     <>
@@ -2937,30 +2985,18 @@ const ProjectForm: React.FC<{
 
       {/* Mã dự án — cùng kiểu bảng với "Thông tin chi tiết dự án" */}
       <Panel title="Mã dự án" icon={Hash} noPad>
-        <InfoGrid
-          left={[
-            { label: 'Mã dự án', value: f.masterCode ? <span className="font-mono font-bold text-[#1f5fa8] text-[15px]">{f.masterCode}</span> : auto },
-            { label: 'Mã kinh doanh', value: f.businessCode ? <span className="flex items-center gap-2"><span className="font-mono font-bold text-[#1f5fa8]">{f.businessCode}</span>{isEdit && <RecordTag status={codeRecordStatus(initial!, f.businessCode)} />}</span> : auto },
-            { label: 'Mã sản xuất', value: f.productionCode ? <span className="flex items-center gap-2"><span className="font-mono font-bold text-[#1f5fa8]">{f.productionCode}</span>{isEdit && <RecordTag status={codeRecordStatus(initial!, f.productionCode)} />}</span> : auto },
+        <CodeGrid
+          divWidth="172px"
+          rows={[
             {
-              label: 'Mã bảo hành',
-              value: (
-                <span className="text-slate-400 italic text-[12.5px]">
-                  {isEdit ? `${warrantyText(initial!)} — tạo ở khối Mã dự án (chỉ khi dự án Đóng)` : 'Tạo sau khi dự án Đóng'}
+              label: 'Mã dự án',
+              code: f.masterCode ? <span className="font-mono font-bold text-[#1f5fa8] text-[15px]">{f.masterCode}</span> : auto,
+              div: (
+                <span className="px-1 font-semibold text-slate-700" title="Khối dự án — chọn ở Thông tin chi tiết dự án">
+                  {f.division || <span className="text-slate-400 font-normal">Chưa chọn</span>}
                 </span>
               ),
-            },
-            {
-              label: 'Mã outsource',
-              value: (
-                <span className="text-slate-400 italic text-[12.5px]">
-                  {isEdit ? `${liveOutsource(initial!).map((o) => o.code).join(', ') || 'Chưa có'} — tạo / sửa ở khối Mã dự án sau khi lưu` : `Tạo sau khi được cấp mã (tối đa ${MAX_OUTSOURCE} mã)`}
-                </span>
-              ),
-            },
-          ]}
-          right={[
-            {
+              right: {
               label: req('Tên dự án'),
               value: (
                 <>
@@ -2986,10 +3022,36 @@ const ProjectForm: React.FC<{
                   {errText('name')}
                 </>
               ),
+              },
             },
-            { label: 'PM kinh doanh', value: pmField('businessPm', personSelect('businessPm', bizPms, '— Chọn PM kinh doanh —')) },
-            { label: 'PM sản xuất', value: pmField('productionPm', personSelect('productionPm', prodPms, '— Chọn PM sản xuất —')) },
+            { label: 'Mã kinh doanh', ...formCode(f.businessCode, PENDING_KD), right: { label: 'PM kinh doanh', value: pmField('businessPm', personSelect('businessPm', bizPms, '— Chọn PM kinh doanh —')) } },
+            { label: 'Mã sản xuất', ...formCode(f.productionCode, PENDING_SX), right: { label: 'PM sản xuất', value: pmField('productionPm', personSelect('productionPm', prodPms, '— Chọn PM sản xuất —')) } },
             {
+              label: 'Mã bảo hành',
+              ...(warCode
+                ? formCode(warCode, warCode)
+                : {
+                    code: (
+                      <span className="text-slate-400 italic text-[12.5px]">
+                        {isEdit ? `${warrantyText(initial!)} — tạo ở khối Mã dự án (chỉ khi dự án Đóng)` : 'Tạo sau khi dự án Đóng'}
+                      </span>
+                    ),
+                  }),
+              right: warPmRow,
+            },
+            ...formOuts.map((o, i) => ({
+              label: `Mã outsource${formOuts.length > 1 ? ` ${i + 1}` : ''}`,
+              ...(o.state === 'Từ chối' ? { code: <span className="font-mono text-slate-500">{o.code}</span>, tags: <span className="text-[11.5px] text-rose-600">Từ chối</span> } : { ...formCode(o.code, o.code), ...(o.state === 'Chờ HOD duyệt' ? { tags: <Tag cls="bg-amber-50 text-amber-700 border-amber-300">Chờ HOD duyệt</Tag> } : {}) }),
+              right: outPmRow((f.outsourceCodes || []).find((x) => !x.deletedAt && x.code === o.code) || o),
+            })),
+            {
+              label: formOuts.length ? 'Mã outsource mới' : 'Mã outsource',
+              code: (
+                <span className="text-slate-400 italic text-[12.5px]">
+                  {isEdit ? formOuts.length >= MAX_OUTSOURCE ? `Đã đủ ${MAX_OUTSOURCE} mã outsource` : `${formOuts.length ? 'Tạo' : 'Chưa có — tạo'} / sửa ở khối Mã dự án sau khi lưu` : `Tạo sau khi được cấp mã (tối đa ${MAX_OUTSOURCE} mã)`}
+                </span>
+              ),
+              right: {
               label: 'PM outsource',
               value: pmField(
                 'outsourcePm',
@@ -3003,7 +3065,7 @@ const ProjectForm: React.FC<{
                 </select>,
               ),
             },
-            ...subPmRows,
+            },
           ]}
         />
       </Panel>

@@ -1,12 +1,14 @@
-Timesheet V3: sửa chú thích bảng log work theo ngày cho đúng logic
+Thêm màn Báo cáo lãi lỗ theo từng tháng, từng khối
 
-SỬA LỖI
-- Quá hạn submit: ghi rõ gồm cả ngày chưa log giờ; tuần cuối tháng hạn là 24h ngày làm việc thứ 2 của tháng sau; nghỉ phép cả ngày thì dời hạn.
-- Phép cần xử lý: ghi rõ so với giờ đơn đã duyệt / chờ duyệt.
-- Số đỏ ở dòng Tổng giờ log task: ghi rõ chỉ tính ngày làm việc đã qua, không tính hôm nay; log phép chỉ tính khi đơn đã duyệt / chờ duyệt.
-- Tổng giờ tính công: thêm công thức, ghi rõ giờ Chờ mở khoá vẫn được tính công (cả ở chú thích khi rê chuột).
-- Ô gộp nhiều trạng thái: ghi rõ thứ tự ưu tiên màu.
-- Câu "Bấm ô có giờ": ghi đúng dòng nào bấm được.
-- Chỉ sửa chữ, không đổi cách tính.
+THÊM MỚI
+- Menu Quản trị dự án & Tài chính > Báo cáo lãi lỗ (theo yêu cầu của Kế toán 29/12/2026).
+- Giao diện, bộ lọc, biểu đồ theo màn Mục tiêu kinh doanh. Bộ lọc: Toàn công ty / Chi tiết từng khối, Khối, Thời gian (popup Khoảng thời gian như màn Khế ước vay, chọn theo tháng: chọn nhanh, theo tháng, theo năm, từ tháng - đến tháng, xem tất cả), Đơn vị.
+- 4 ô số (Doanh thu, Tổng chi phí, LNTT quản trị, Biên LNTT); biểu đồ cột Doanh thu, Tổng chi phí, Lợi nhuận kèm đường % LNTT, nhóm theo khối / tháng / dự án; bảng chi tiết theo nhóm.
+- Toàn công ty: bảng P&L theo từng khối.
+- Chi tiết từng khối: P&L từng tháng kèm luỹ kế, P&L theo dự án trong kỳ đang xem.
+- Công thức: Lợi nhuận trước thuế = Doanh thu - CP sản xuất - CP kinh doanh - CP vận hành chung - CP tài chính - CP quản lý (phân bổ BO).
+- Nguồn số liệu dùng chung với các màn đã có, không nhập lại: Doanh thu lấy từ Công nợ phải thu theo tháng của Ngày hóa đơn (chưa thuế, không tính Dự thu); CP sản xuất, kinh doanh, vận hành chung do Kế toán import; CP tài chính hệ thống tính; CP quản lý = số MM x định mức tháng.
+- Bảng Số liệu đầu vào của tháng: 6 nguồn, đủ hay thiếu, nút đi tới chỗ nhập; báo hóa đơn / chi phí chưa khớp mã dự án.
+- Bấm vào số xem các dòng chi tiết, đổi đơn vị Triệu đồng / Đồng, xuất Excel.
 
-File chính: src/components/timesheetV3/TimesheetV3Page.tsx
+File chính: src/components/PnlPage.tsx, src/business/pnl.ts, src/components/erp/DateRangeFilter.tsx (thêm chế độ theo tháng), src/components/BizTargetPage.tsx (chỉ thêm export), src/App.tsx, src/constants.ts

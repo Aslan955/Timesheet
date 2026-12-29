@@ -143,10 +143,10 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
 
   const exportXlsx = () => {
     if (!rows.length) return flash(`Không có công phát sinh sau khoá của tháng ${fmtMonth(month)}.`, 'error');
-    const head = ['Mã NV', 'Họ tên', 'Division', 'Công tăng', 'Công giảm', 'Công đã chốt', 'Phép đã chốt', 'Onsite đã chốt', 'Phép chuyển tháng sau', 'Onsite chuyển tháng sau', 'Công chuyển tháng sau', 'Công sau điều chỉnh', 'Trạng thái'];
-    const body = rows.map((r) => [r.empId, r.fullName, r.division, r.congUp, r.congDown, r.congChot, r.phepChot, onsiteOf(r).days, r.phepNext, r.onsiteNext, r.cong, r.congChot + r.cong, `${STATUS_LABEL[r.status]} vào lương ${fmtMonth(payMonth(r))}`]);
-    const ws1 = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', sum(rows, (r) => r.congUp), sum(rows, (r) => r.congDown), '', sum(rows, (r) => r.phepChot), sum(rows, (r) => onsiteOf(r).days), sum(rows, (r) => r.phepNext), sum(rows, (r) => r.onsiteNext), sum(rows, (r) => r.cong), '', '']]);
-    ws1['!cols'] = [10, 24, 18, 10, 10, 12, 12, 14, 20, 22, 20, 16, 28].map((w) => ({ wch: w }));
+    const head = ['Mã NV', 'Họ tên', 'Division', 'Công tăng / giảm', 'Công đã chốt', 'Phép đã chốt', 'Onsite đã chốt', 'Phép chuyển tháng sau', 'Onsite chuyển tháng sau', 'Công chuyển tháng sau', 'Trạng thái'];
+    const body = rows.map((r) => [r.empId, r.fullName, r.division, r.congUp + r.congDown, r.congChot, r.phepChot, onsiteOf(r).days, r.phepNext, r.onsiteNext, r.cong, `${STATUS_LABEL[r.status]} vào lương ${fmtMonth(payMonth(r))}`]);
+    const ws1 = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', sum(rows, (r) => r.congUp + r.congDown), '', sum(rows, (r) => r.phepChot), sum(rows, (r) => onsiteOf(r).days), sum(rows, (r) => r.phepNext), sum(rows, (r) => r.onsiteNext), sum(rows, (r) => r.cong), '']]);
+    ws1['!cols'] = [10, 24, 18, 16, 12, 12, 14, 20, 22, 20, 28].map((w) => ({ wch: w }));
     const head2 = ['Mã NV', 'Họ tên', 'Tuần', 'Dự án', 'PM', 'Hành động', 'Người thao tác', 'Thời điểm', 'Ngày tính', 'Công trước', 'Công sau', 'Công chênh', 'Giờ quy đổi (trước → sau)', 'Ghi chú'];
     const body2 = rows.flatMap((r) =>
       r.changes.map((c) => [r.empId, r.fullName, weekLabel(c.weekFrom), c.project, c.pm, ACTION_LABEL[c.action], c.actor, fmtDateTime(c.at), c.days.map((d) => fmtDate(d.date).slice(0, 5)).join(', '), changeCongBefore(c), changeCongAfter(c), changeCong(c), hoursText(c), c.note ?? '']),
@@ -167,6 +167,15 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
   };
 
   const th = `${erp.th} border-t-0 align-middle`;
+  /** Ô gộp công tăng / công giảm: có bên nào hiện bên đó, có cả hai thì "+3 / -1". */
+  const upDown = (up: number, down: number) =>
+    !up && !down ? '—' : (
+      <span className="whitespace-nowrap">
+        {!!up && <span className={tone(up)}>{signed(up)}</span>}
+        {!!up && !!down && <span className="text-slate-400"> / </span>}
+        {!!down && <span className={tone(down)}>{signed(down)}</span>}
+      </span>
+    );
   const thF = (label: string, key: string, cls = '') => (
     <th className={`${th} ${cls}`}>
       <span className="inline-flex items-center gap-1">
@@ -256,15 +265,13 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
                 <th className={`${th} text-left`}>Mã NV</th>
                 <th className={`${th} text-left`}>Tên nhân viên</th>
                 {thF('Division', 'division', 'text-left')}
-                <th className={`${th} text-right`}>Công tăng</th>
-                <th className={`${th} text-right`}>Công giảm</th>
+                <th className={`${th} text-right`} title="Số dương: công duyệt thêm sau khoá. Số âm: công bị trừ sau khoá. Có cả hai thì hiện cả hai">Công tăng / giảm</th>
                 <th className={`${th} text-right`}>Công đã chốt</th>
                 <th className={`${th} text-right`} title="Số ngày phép có lương đã duyệt trước khi khoá công, đã nằm trong Công đã chốt">Phép đã chốt</th>
                 <th className={`${th} text-right`} title="Số ngày onsite đang chốt ở Báo cáo Onsite; bên đó chốt lại thì số này đổi theo; không cộng vào công">Onsite đã chốt</th>
                 <th className={`${th} text-right`} title="Số ngày phép có lương được duyệt sau khi khoá công, chuyển sang tính lương tháng sau. Đã nằm trong Công chuyển tháng sau">Phép chuyển<br />tháng sau</th>
                 <th className={`${th} text-right`} title="Số ngày onsite duyệt sau mốc Chốt kỳ ở Báo cáo Onsite, tính bổ sung vào kỳ sau. Không cộng vào công">Onsite chuyển<br />tháng sau</th>
                 <th className={`${th} text-right`} title="Công tăng + công giảm sau khi chặn công chuẩn, trả vào lương tháng sau">Công chuyển<br />tháng sau</th>
-                <th className={`${th} text-right`}>Công sau điều chỉnh</th>
                 {thF('Trạng thái', 'status', 'text-left')}
               </tr>
             </thead>
@@ -282,8 +289,7 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
                       <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.empId}</td>
                       <td className={`${erp.td} font-semibold whitespace-nowrap`}>{r.fullName}</td>
                       <td className={`${erp.td} whitespace-nowrap`}>{r.division}</td>
-                      <td className={`${erp.td} ${erp.num} ${tone(r.congUp)}`}>{r.congUp ? signed(r.congUp) : '—'}</td>
-                      <td className={`${erp.td} ${erp.num} ${tone(r.congDown)}`}>{r.congDown ? signed(r.congDown) : '—'}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{upDown(r.congUp, r.congDown)}</td>
                       <td className={`${erp.td} ${erp.num}`}>{num(r.congChot)}</td>
                       <td className={`${erp.td} ${erp.num}`}>{r.phepChot ? num(r.phepChot) : '—'}</td>
                       <td className={`${erp.td} ${erp.num}`}>{onsiteOf(r).days ? num(onsiteOf(r).days) : '—'}
@@ -301,14 +307,13 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
                           </span>
                         )}
                       </td>
-                      <td className={`${erp.td} ${erp.num} font-semibold`}>{num(r.congChot + r.cong)}</td>
                       <td className={erp.td}>
                         <Tag cls={PROC_CLS[r.status]}>{STATUS_LABEL[r.status]} vào lương {fmtMonth(payMonth(r))}</Tag>
                       </td>
                     </tr>
                     {isOpen && (
                       <tr>
-                        <td colSpan={14} className="border border-slate-200 border-x-0 bg-[#f4f7fb] px-4 py-2.5">
+                        <td colSpan={12} className="border border-slate-200 border-x-0 bg-[#f4f7fb] px-4 py-2.5">
                           {r.changes.length > 0 && <table className={`${erp.table} bg-white`}>
                             <thead>
                               <tr>
@@ -372,7 +377,7 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
               }} />
               {!rows.length && (
                 <tr>
-                  <td colSpan={14} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
+                  <td colSpan={12} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
                     {all.length ? 'Không có nhân sự nào phù hợp.' : `Không có công phát sinh sau khoá của tháng ${fmtMonth(month)}.`}
                   </td>
                 </tr>
@@ -384,15 +389,14 @@ export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: 
                   <td colSpan={4} className={`${erp.td} border-l-0`}>
                     TỔNG ({rows.length} nhân sự)
                   </td>
-                  <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.congUp))}</td>
-                  <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.congDown))}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{upDown(sum(rows, (r) => r.congUp), sum(rows, (r) => r.congDown))}</td>
                   <td className={erp.td} />
                   <td className={`${erp.td} ${erp.num}`}>{num(sum(rows, (r) => r.phepChot))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{num(sum(rows, (r) => onsiteOf(r).days))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.phepNext))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.onsiteNext))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.cong))}</td>
-                  <td colSpan={2} className={`${erp.td} border-r-0`} />
+                  <td className={`${erp.td} border-r-0`} />
                 </tr>
               </tfoot>
             )}

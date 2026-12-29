@@ -547,6 +547,21 @@ export const DIVISION_HOD: Record<string, string> = {
 export const hodOfDivision = (d: string) => DIVISION_HOD[d] || '—';
 /** Được chọn / đổi khối thực hiện của mã: người lập PAKD (AM) khi cấp mã, Quản trị (PMO / Admin) sau khi đã cấp. */
 export const canSetExecDivision = (role: BizRole) => role === 'AM' || role === 'QT';
+/** Khoá tạm của Mã KD / Mã SX trong `codeDivisions` khi dự án chưa được cấp mã (đuôi mã). */
+export const PENDING_KD = '.1';
+export const PENDING_SX = '.2';
+/** Cấp mã ⇒ đổi khoá tạm ".1" / ".2" thành mã thật; bỏ mã trùng khối mặc định. */
+export const cleanCodeDivisions = (p: Pick<BizProject, 'division' | 'codeDivisions' | 'productionCode'>, master = ''): Record<string, string> | undefined => {
+  const next: Record<string, string> = {};
+  Object.entries(p.codeDivisions || {}).forEach(([k, v]) => v && (next[master && k.startsWith('.') ? `${master}${k}` : k] = v));
+  // Mã SX xét trước: mã outsource mặc định theo khối của mã SX.
+  Object.keys(next)
+    .sort((a, b) => a.length - b.length)
+    .forEach((k) => {
+      if (next[k] === defaultDivisionOf({ ...p, codeDivisions: next }, k)) delete next[k];
+    });
+  return Object.keys(next).length ? next : undefined;
+};
 /** Mã có khối thực hiện khác khối dự án. */
 export const isCrossDivision = (p: Pick<BizProject, 'division' | 'codeDivisions' | 'productionCode'>, code: string) => !!code && execDivisionOf(p, code) !== p.division;
 /** Mã thuộc nhánh sản xuất của dự án: Mã SX (.2) hoặc mã con của nó (<Mã SX>.x, vd 022.061.2.2 — kể cả mã outsource). */
@@ -1127,13 +1142,27 @@ const SEED: BizProject[] = [
     seedWith(
       seedProject('BP-4', 'Nền tảng chuyển đổi số quốc gia', '022.061', 'G1', 'Bộ 022', '2026-01-01', '2027-12-31', [16_000_000_000, 9_000_000_000, 1_500_000_000, 42_000_000], { revenue: 1.02, cashIn: 1.06, cost: 0.92, workload: 1 }, ['Nguyễn Đằng Giang', 'Phạm Hữu Trường']),
       {
-        outsourceCodes: [{ code: '022.061.2.1', content: 'Thuê ngoài kiểm thử hiệu năng', pm: 'Phạm Hữu Trường', state: 'Có hiệu lực', createdAt: '2026-03-10T08:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-03-10T08:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' }],
+        // Demo: đủ 5 mã outsource — mỗi mã 1 khối / PM khác nhau
+        outsourceCodes: [
+          { code: '022.061.2.1', content: 'Thuê ngoài kiểm thử hiệu năng', pm: 'Phạm Hữu Trường', state: 'Có hiệu lực', createdAt: '2026-03-10T08:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-03-10T08:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' },
+          { code: '022.061.2.2', content: 'Thuê ngoài thiết kế giao diện UI/UX', pm: 'Vũ Thị Lan', state: 'Có hiệu lực', createdAt: '2026-03-24T09:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-03-24T09:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' },
+          { code: '022.061.2.3', content: 'Thuê ngoài phát triển ứng dụng di động', pm: 'Đặng Thu Trang', state: 'Có hiệu lực', createdAt: '2026-04-15T08:30:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-04-15T08:30:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' },
+          { code: '022.061.2.4', content: 'Thuê ngoài đánh giá an toàn thông tin', pm: 'Ngô Bá Khá', state: 'Có hiệu lực', createdAt: '2026-06-08T14:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-06-08T14:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' },
+          { code: '022.061.2.5', content: 'Thuê ngoài đào tạo, chuyển giao', pm: 'Nguyễn Đằng Giang', state: 'Có hiệu lực', createdAt: '2026-08-20T09:00:00.000Z', createdBy: 'Nguyễn Đằng Giang (GĐK)', decidedAt: '2026-08-20T09:00:00.000Z', decidedBy: 'Nguyễn Đằng Giang (GĐK)' },
+        ],
         jira: { '022.061.2.1': 'Đang gửi' },
-        codeDivisions: { '022.061.2': 'G3', '022.061.2.1': 'GPDV' },
+        // .2.2 không khai ⇒ theo khối của mã SX (G3)
+        codeDivisions: { '022.061.2': 'G3', '022.061.2.1': 'GPDV', '022.061.2.3': 'G2', '022.061.2.4': 'BFSI', '022.061.2.5': 'G1' },
       },
       [
         { at: '2026-03-10T08:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.1 · PM Phạm Hữu Trường · Nội dung: Thuê ngoài kiểm thử hiệu năng · Có hiệu lực' },
         { at: '2026-03-10T08:05:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Đổi khối thực hiện', note: '022.061.2: G1 ⇒ G3 · 022.061.2.1: G1 ⇒ GPDV' },
+        { at: '2026-03-24T09:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.2 · PM Vũ Thị Lan · Nội dung: Thuê ngoài thiết kế giao diện UI/UX · Có hiệu lực' },
+        { at: '2026-04-15T08:30:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.3 · PM Đặng Thu Trang · Nội dung: Thuê ngoài phát triển ứng dụng di động · Có hiệu lực' },
+        { at: '2026-06-08T14:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.4 · PM Ngô Bá Khá · Nội dung: Thuê ngoài đánh giá an toàn thông tin · Có hiệu lực' },
+        { at: '2026-06-08T14:05:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Đổi khối thực hiện', note: '022.061.2.3: G3 ⇒ G2 · 022.061.2.4: G3 ⇒ BFSI' },
+        { at: '2026-08-20T09:00:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Tạo mã outsource', note: '022.061.2.5 · PM Nguyễn Đằng Giang · Nội dung: Thuê ngoài đào tạo, chuyển giao · Có hiệu lực' },
+        { at: '2026-08-20T09:05:00.000Z', by: 'Nguyễn Đằng Giang (GĐK)', action: 'Đổi khối thực hiện', note: '022.061.2.5: G3 ⇒ G1' },
       ],
     ),
     seedProject('BP-5', 'ERP Tập đoàn 022', '022.070', 'G1', 'Tập đoàn 022', '2026-01-01', '2027-06-30', [5_000_000_000, 3_000_000_000, 500_000_000, 12_000_000], { revenue: 0.78, cashIn: 0.6, cost: 1.12, workload: 0.85 }, ['Lê Hoài Thanh', 'Nguyễn Thị Huyền']),
@@ -1652,6 +1681,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const at = now();
     const p: BizProject = {
       ...data,
+      codeDivisions: cleanCodeDivisions(data, data.masterCode),
       id: `BP-${Date.now()}`,
       version: 1,
       pakd: [],
@@ -1688,9 +1718,28 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
           extra.push({ at, by, action: 'Cập nhật PM bảo hành', note: `${warranty.code || warrantyCodeOf(p.masterCode)} · ${wPm || 'bỏ PM'}` });
           warranty = { ...warranty, pm: wPm };
         }
+        // Khối thực hiện theo mã: mã Closed giữ khối cũ; mỗi mã đổi khối ghi 1 dòng lịch sử + chuyển người duyệt.
+        const wanted = { ...(data.codeDivisions || {}) };
+        const allCodes = [p.businessCode || PENDING_KD, p.productionCode || PENDING_SX, p.warranty?.code || '', ...liveOutsource(p).map((o) => o.code)].filter(Boolean);
+        allCodes.forEach((c) => {
+          if (c.startsWith('.') || codeRecordStatus(p, c) !== 'Closed') return;
+          wanted[c] = execDivisionOf(p, c);
+        });
+        const after = { division: data.division, productionCode: p.productionCode, codeDivisions: wanted };
+        const codeDivisions = cleanCodeDivisions(after);
+        allCodes.forEach((c) => {
+          const from = execDivisionOf(p, c);
+          const to = execDivisionOf({ ...after, codeDivisions }, c);
+          if (from === to || c.startsWith('.')) return;
+          extra.push(
+            { at, by, action: 'Đổi khối thực hiện', note: `${c}: ${from} ⇒ ${to}${to === data.division ? ' (theo khối dự án)' : ''}` },
+            { at, by: 'Hệ thống', action: 'Chuyển người duyệt', note: `Đơn onsite / OT / timesheet chờ duyệt của mã ${c} chuyển sang HOD khối ${to}; đơn đã duyệt giữ nguyên` },
+          );
+        });
         return {
           ...p,
           ...data,
+          codeDivisions,
           // Mã Closed: giữ nguyên PM KD / SX / outsource.
           ...(closed ? { businessPm: p.businessPm, productionPm: p.productionPm, outsourcePm: p.outsourcePm } : {}),
           outsourceCodes,
@@ -1730,7 +1779,7 @@ export const BusinessProjectProvider: React.FC<{ children: React.ReactNode }> = 
     const code = p0?.masterCode || nextMasterCode(projects, p0?.customerCode || '');
     patch(
       id,
-      () => ({ status: 'Chưa có PAKD', codeIssuedAt: today(), pakdDeadline, ...codesFrom(code) }),
+      (p) => ({ status: 'Chưa có PAKD', codeIssuedAt: today(), pakdDeadline, ...codesFrom(code), codeDivisions: cleanCodeDivisions({ ...p, ...codesFrom(code) }, code) }),
       by,
       'Duyệt mã dự án',
       `Cấp mã ${code} · Hạn lập PAKD: ${dmyOf(pakdDeadline)}`,

@@ -70,6 +70,7 @@ export const PM_VISIBLE_SCREENS = [
   'Mục tiêu kinh doanh',
   'Dự án kinh doanh', // hiển thị: "Danh sách dự án"
   'Báo cáo hiệu quả dự án',
+  'Báo cáo lãi lỗ',
   'CP tài chính',
   'Công nợ phải thu',
   'Công nợ phải trả',
@@ -163,6 +164,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Projects', icon: Briefcase },
       { title: 'Dự án kinh doanh', label: 'Danh sách dự án', icon: Briefcase },
       { title: 'Báo cáo hiệu quả dự án', icon: BarChart3 },
+      { title: 'Báo cáo lãi lỗ', icon: BarChart3 },
       { title: 'CP tài chính', icon: Wallet },
       { title: 'Kế hoạch thu chi', icon: ClipboardList },
       { title: 'Thông tin tài chính dự án', icon: Wallet },

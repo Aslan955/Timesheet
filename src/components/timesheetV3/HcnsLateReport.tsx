@@ -1,14 +1,15 @@
 /**
  * Timesheet V3 › tab "Báo cáo tuân thủ" (tên cũ: Report muộn) — theo quy chế 01/2027 (người dùng chốt 25/12/2026).
- *  Mỗi người 1 dòng × tháng: số lần submit muộn, số lần duyệt muộn, tiền phạt, đã nộp chưa, hạn nộp; bấm ▸ xem từng lần, cột Chi tiết mở popup số ngày muộn (anh Nam yêu cầu 28/12/2026).
+ *  Mỗi người 1 dòng × tháng: số lần submit muộn, số lần duyệt muộn, tiền phạt, đã nộp chưa, hạn nộp; bấm ▸ xem từng lần, cột Chi tiết mở popup số ngày muộn (anh Nam yêu cầu 28/12/2026) và popup Lịch sử bấm ô Đã nộp phạt (29/12/2026).
  *  Phạm vi: trưởng khối khối mình, HCNS toàn công ty; nhân viên, PM không có tab này (27/12/2026). Chỉ HCNS đánh dấu đã nộp phạt (từng lần, hoặc cả dòng của một người) và xoá / khôi phục lần muộn.
  *  Luật tính: lateItems (tsV3Data.ts). Tiền phạt, lịch sử xoá: business/lateFineStore.ts.
  */
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { ChevronDown, ChevronRight, Download, Eye, Filter, RotateCcw, Search, TimerOff, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Eye, Filter, History, RotateCcw, Search, TimerOff, Trash2 } from 'lucide-react';
 import { Btn, KpiBox, Panel, Tag, erp } from '../erp/Erp';
 import { TablePager, usePaging } from '../erp/Paging';
+import { ColumnFilterBar, useColumnFilters } from '../erp/ColumnFilter';
 import { AttModal, Flash, MonthField } from '../AttendanceLateReport';
 import { CURRENT_HR, fmtMonth } from '../../business/attendanceClosingStore';
 import { addFineLog, isRemoved, paidAt, setPaid, useFines } from '../../business/lateFineStore';
@@ -21,6 +22,8 @@ const KIND: Record<LateKind, { label: string; cls: string; none: string }> = {
   submit: { label: 'Submit muộn', cls: 'bg-amber-50 text-amber-800 border-amber-300', none: 'Chưa submit' },
   approve: { label: 'Duyệt muộn', cls: 'bg-violet-50 text-violet-700 border-violet-300', none: 'Chưa xử lý' },
 };
+/** Cột có phễu lọc. */
+const COL: Record<string, string> = { who: 'Nhân sự', division: 'Khối', submit: 'Số lần submit muộn', approve: 'Số lần duyệt muộn', money: 'Tiền phạt', due: 'Hạn nộp', paid: 'Đã nộp phạt' };
 /** Phạm vi xem: 1 người, 1 khối, hoặc toàn công ty (trống). */
 export interface Scope { user?: string; division?: string }
 interface Row { who: string; list: LateItem[]; live: LateItem[]; paidN: number; submit: number; approve: number; money: number }
@@ -36,6 +39,8 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
   const [reason, setReason] = useState('');
   /** Người đang xem popup Chi tiết. */
   const [viewWho, setViewWho] = useState<string | null>(null);
+  /** Người đang xem popup Lịch sử nộp phạt. */
+  const [histWho, setHistWho] = useState<string | null>(null);
 
   const now = nowLocal();
   const { start, end } = monthRange(`${month}-01`);
@@ -57,21 +62,38 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
   const paidText = (r: Row) => (isPaid(r) ? 'Đã nộp' : r.paidN ? `Đã nộp ${r.paidN}/${r.live.length} lần` : 'Chưa nộp');
   const needle = q.trim().toLowerCase();
   const base = all.filter((r) => (!division || personOf(r.who).division === division) && (!needle || personOf(r.who).name.toLowerCase().includes(needle)));
-  const rows = base
+  const shown = base
     .filter((r) => (!kind || r[kind] > 0) && (!payF || (r.money > 0 && isPaid(r) === (payF === 'yes'))))
     .sort((a, b) => b.money - a.money || personOf(a.who).name.localeCompare(personOf(b.who).name, 'vi'));
+  const getters = useMemo(
+    () => ({
+      who: (r: Row) => personOf(r.who).name,
+      division: (r: Row) => personOf(r.who).division,
+      submit: (r: Row) => r.submit,
+      approve: (r: Row) => r.approve,
+      money: (r: Row) => r.money.toLocaleString('en-US'),
+      due: () => `24h ${dmy(pay)}`,
+      paid: (r: Row) => (!r.money ? '' : r.paidN === r.live.length ? 'Đã nộp' : r.paidN ? 'Nộp một phần' : 'Chưa nộp'),
+    }),
+    [pay],
+  );
+  const colF = useColumnFilters<Row>(shown, getters);
+  const rows = colF.rows;
   const pg = usePaging(rows);
   const sum = (f: (r: Row) => number, rs = base) => rs.reduce((a, r) => a + f(r), 0);
   const unpaid = base.filter((r) => r.money > 0 && !isPaid(r));
 
+  /** Đánh dấu / bỏ đánh dấu nộp phạt + ghi lịch sử. */
+  const markPaid = (who: string, list: LateItem[], done: boolean) =>
+    setPaid(list, done ? nowLocal() : '', `${who}|${month}`, { act: done ? 'nộp' : 'bỏ', by: CURRENT_HR, at: nowLocal(), items: list.map(({ id, kind: k, user, from, to }) => ({ id, kind: k, user, from, to })) });
   const togglePaid = (r: Row) => {
     const done = !isPaid(r);
-    setPaid(done ? r.live.filter((x) => !paidAt(st, x)) : r.live, done ? nowLocal() : '');
+    markPaid(r.who, done ? r.live.filter((x) => !paidAt(st, x)) : r.live, done);
     flash(`${personOf(r.who).name}: ${done ? 'đã nộp hết phạt' : 'bỏ đánh dấu nộp phạt'} tháng ${fmtMonth(month)}`);
   };
   const toggleOne = (x: LateItem) => {
     const done = !paidAt(st, x);
-    setPaid([x], done ? nowLocal() : '');
+    markPaid(x.who, [x], done);
     flash(`${personOf(x.who).name}: ${done ? 'đã nộp phạt' : 'bỏ đánh dấu nộp phạt'} ${period(x)}`);
   };
   const removed = ask ? isRemoved(st, ask.id) : false;
@@ -86,7 +108,9 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
   /** Số ngày muộn = ngày làm xong − ngày hạn (ngày lịch); chưa làm thì tính đến hôm nay. */
   const daysLate = (x: LateItem) => Math.max(0, daysBetween(x.deadline, (x.doneAt || now).slice(0, 10)).length - 1);
   const viewRow = viewWho ? all.find((x) => x.who === viewWho) : undefined;
-  const period = (x: LateItem) => (x.from === x.to ? dmy(x.from) : `${dm(x.from)} – ${dmy(x.to)}`);
+  const histRow = histWho ? all.find((x) => x.who === histWho) : undefined;
+  const payLogs = histRow ? [...(st.payLog?.[`${histRow.who}|${month}`] || [])].reverse() : [];
+  const period = (x: Pick<LateItem, 'from' | 'to'>) => (x.from === x.to ? dmy(x.from) : `${dm(x.from)} – ${dmy(x.to)}`);
 
   const exportXlsx = () => {
     const wb = XLSX.utils.book_new();
@@ -109,6 +133,14 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
 
   const th = `${erp.th} border-t-0`;
   const many = !scope.user;
+  const thF = (key: string, align: 'left' | 'right' | 'center') => (
+    <th className={`${th} ${align === 'left' ? 'text-left' : align === 'right' ? 'text-right' : 'text-center'}`}>
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {COL[key]}
+        {colF.funnel(key, COL[key])}
+      </span>
+    </th>
+  );
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]" data-testid="od-filter">
@@ -171,19 +203,20 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
         actions={<Btn icon={Download} className="!h-7 !px-2.5" onClick={exportXlsx} disabled={!rows.length} data-testid="od-export">Xuất Excel</Btn>}
         footer="Hạn submit: 24h ngày làm việc kế tiếp. Hạn PM duyệt: 24h thứ 3 tuần sau. Tuần cuối tháng: cả hai hạn là 24h ngày làm việc thứ 2 của tháng sau. Nghỉ phép cả ngày thì hạn dời về ngày đầu tiên đi làm lại; tạo đơn phép bù thì ngày đó không tính muộn nữa. Nhân viên: 1 ngày muộn = 1 lần. PM: 1 nhân viên × 1 tuần = 1 lần; giờ nhân viên submit muộn không tính cho PM. Bấm ▸ để xem từng lần."
       >
+        <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => COL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} />
         <div className="overflow-x-auto">
           <table className={erp.table} data-testid="od-table">
             <thead>
               <tr>
                 <th className={`${th} w-7`} />
                 <th className={`${th} text-center`}>STT</th>
-                <th className={`${th} text-left`}>Nhân sự</th>
-                <th className={`${th} text-left`}>Khối</th>
-                <th className={`${th} text-right`}>Số lần submit muộn</th>
-                <th className={`${th} text-right`}>Số lần duyệt muộn</th>
-                <th className={`${th} text-right`}>Tiền phạt</th>
-                <th className={`${th} text-left`}>Hạn nộp</th>
-                <th className={`${th} text-center`}>Đã nộp phạt</th>
+                {thF('who', 'left')}
+                {thF('division', 'left')}
+                {thF('submit', 'right')}
+                {thF('approve', 'right')}
+                {thF('money', 'right')}
+                {thF('due', 'left')}
+                {thF('paid', 'center')}
                 <th className={`${th} text-center`}>Chi tiết</th>
               </tr>
             </thead>
@@ -221,8 +254,9 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
                         )}
                         {canEdit && !paid && r.paidN > 0 && <span className="block text-[10.5px] text-slate-500">{r.paidN}/{r.live.length} lần</span>}
                       </td>
-                      <td className={`${erp.td} text-center`}>
+                      <td className={`${erp.td} text-center whitespace-nowrap`}>
                         <Btn icon={Eye} className="!h-6 !px-2 text-[11.5px]" onClick={() => setViewWho(r.who)} data-testid={`od-view-${r.who}`}>Xem chi tiết</Btn>
+                        <Btn icon={History} className="!h-6 !px-2 ml-1.5 text-[11.5px]" onClick={() => setHistWho(r.who)} title="Lịch sử đánh dấu Đã nộp phạt" data-testid={`od-hist-${r.who}`}>Lịch sử</Btn>
                       </td>
                     </tr>
                     {isOpen && (
@@ -341,6 +375,61 @@ export const HcnsLateReport: React.FC<{ logs: TsWorklog[]; leaves: TsLeave[]; mo
               );
             })}
             <p className="text-[11px] text-slate-500">Số ngày muộn tính từ sau hạn đến ngày submit / PM xử lý, gồm cả T7, CN. Tiền phạt tính theo số lần, không theo số ngày muộn.</p>
+          </div>
+        </AttModal>
+      )}
+
+      {histRow && (
+        <AttModal title={`Lịch sử nộp phạt · ${personOf(histRow.who).name} · ${fmtMonth(month)}`} icon={History} width="max-w-3xl" onClose={() => setHistWho(null)} footer={<Btn onClick={() => setHistWho(null)}>Đóng</Btn>}>
+          <div className="max-h-[65vh] overflow-y-auto space-y-2.5" data-testid="od-hist">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-600">Hiện tại:</span>
+              {histRow.live.length ? (
+                <>
+                  <Tag cls={isPaid(histRow) ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-rose-50 text-rose-700 border-rose-300'}>{paidText(histRow)}</Tag>
+                  <span className="text-slate-600">{money(histRow.paidN * FINE)} / {money(histRow.money)}</span>
+                </>
+              ) : (
+                <span className="text-slate-600">không còn lần muộn nào phải nộp</span>
+              )}
+            </p>
+            <div className="overflow-x-auto">
+              <table className={erp.table}>
+                <thead>
+                  <tr>
+                    {['Thời điểm', 'Người thao tác', 'Thao tác', 'Áp dụng cho'].map((h) => (
+                      <th key={h} className={`${erp.th} text-left`}>{h}</th>
+                    ))}
+                    <th className={`${erp.th} text-right`}>Số tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payLogs.map((h, i) => (
+                    <tr key={payLogs.length - i}>
+                      <td className={`${erp.td} whitespace-nowrap`}>{dt(h.at)}</td>
+                      <td className={`${erp.td} whitespace-nowrap`}>{h.by}</td>
+                      <td className={`${erp.td} whitespace-nowrap`}>
+                        <Tag cls={h.act === 'nộp' ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-rose-50 text-rose-700 border-rose-300'}>{h.act === 'nộp' ? 'Đánh dấu đã nộp' : 'Bỏ đánh dấu'}</Tag>
+                      </td>
+                      <td className={erp.td}>
+                        <b>{h.items.length} lần</b>
+                        {h.items.map((x) => (
+                          <span key={x.id} className="block text-[11.5px] text-slate-600">{KIND[x.kind].label} {period(x)}{x.kind === 'approve' && ` · ${personOf(x.user).name}`}</span>
+                        ))}
+                      </td>
+                      <td className={`${erp.td} ${erp.num} whitespace-nowrap`}>{money(h.items.length * FINE)}</td>
+                    </tr>
+                  ))}
+                  {!payLogs.length && (
+                    <tr>
+                      <td colSpan={5} className={`${erp.td} py-6 text-center text-slate-500`}>
+                        {histRow.paidN ? `Đã đánh dấu nộp lúc ${dt(histRow.live.map((x) => paidAt(st, x)).filter(Boolean).sort().pop()!)}, trước khi có lịch sử nên không rõ người thao tác.` : 'Chưa có lần bấm Đã nộp phạt nào.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </AttModal>
       )}
