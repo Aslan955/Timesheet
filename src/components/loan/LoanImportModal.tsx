@@ -250,7 +250,7 @@ export const LoanImportModal: React.FC<{ onClose: () => void; flash: Flash }> = 
           }
         >
           <p className="text-slate-700">
-            Số liệu đang có trên màn sẽ bị xoá: <b>{now.map(([n, l]) => `${n} ${l}`).join(', ')}</b>. Danh mục ngân hàng, đơn vị được giữ lại. Không khôi phục được.
+            Số liệu đang có trên màn sẽ bị xoá: <b>{now.map(([n, l]) => `${n} ${l}`).join(', ')}</b>. Danh mục ngân hàng được giữ lại. Không khôi phục được.
           </p>
           <p className="text-slate-700">
             Thay bằng {total} dòng từ file {file?.name}

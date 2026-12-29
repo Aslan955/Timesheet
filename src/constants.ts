@@ -50,6 +50,7 @@ import {
   SquareKanban,
   Landmark,
   LayoutDashboard,
+  Palette as PaletteIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -286,8 +287,6 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Timesheet V3', icon: Calendar },
       { title: 'Bảng công dự án', icon: Briefcase },
       { title: 'Duyệt Timesheet', icon: UserCheck },
-      { title: 'Chấm công', icon: Clock },
-      { title: 'Tổng hợp công', icon: FileText },
       { title: 'Overtime', icon: Clock },
       { title: 'OT Staffing', icon: Clock },
       { title: 'Leaves', icon: Plane },
@@ -316,6 +315,7 @@ export const NAVIGATION: NavItem[] = [
       { title: 'Holidays', icon: Calendar },
       { title: 'Roles', icon: Settings },
       { title: 'System Configuration', icon: Settings },
+      { title: 'Bảng màu & Design system', icon: PaletteIcon },
       { title: 'Users', icon: UserPlus },
     ]
   },

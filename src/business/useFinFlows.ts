@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { BizProject, useBusinessProjects } from './BusinessProjectContext';
 import { FinSources, FinState, FlowRow, costCutoffOf, currentMonth, importedMgmtOf, isAllocatable, projectFlow, useFinCost } from './finCostStore';
 
-/** CP quản lý phân bổ dùng cho CP tài chính / Báo cáo / Đóng dự án = số MM Kế toán import × định mức tháng CFO nhập (D-37); thiếu số MM hoặc định mức ⇒ null. */
+/** CP quản lý phân bổ dùng cho CP tài chính / Báo cáo / Đóng dự án = số MM Kế toán import × định mức tháng CFO nhập theo Loại Nội bộ / Staffing của dòng import (D-37, D-46, D-48); thiếu số MM hoặc định mức ⇒ null. */
 export const groupMgmtCostOf = (fin: FinState, p: BizProject, m: string): number | null => importedMgmtOf(fin, p.masterCode, m);
 /** Các tháng có số MM import. */
 export const groupMgmtMonths = (fin: FinState) => [...new Set(fin.mgmtImports.map((x) => x.month))].sort();

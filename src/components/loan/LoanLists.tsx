@@ -12,11 +12,13 @@ import { DATE_PRESETS, presetRange } from '../erp/DateRangeFilter';
 import {
   Allocation,
   Asset,
+  CreditLine,
   GUARANTEE_KINDS,
   Guarantee,
   GuaranteeState,
   Loan,
   LoanState2,
+  Repayment,
   allocAmount,
   allocPct,
   assetCredit,
@@ -26,13 +28,13 @@ import {
   dmy,
   entityCode,
   entityName,
+  carrierLine,
   guaranteeActive,
   guaranteeName,
   guaranteeStateOf,
   interestSchedule,
   interestSummary,
   rateAt,
-  kindInfo,
   lineFor,
   lineStateOf,
   isCurrentLine,
@@ -40,8 +42,11 @@ import {
   loanStateOf,
   money,
   outstanding,
+  outstandingAll,
   principalPaid,
+  ratioLineFor,
   ratioOf,
+  r2,
   todayIso,
   ty,
   useLoans,
@@ -101,7 +106,12 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
   const st = useLoans();
   const l = st.loans.find((x) => x.id === loan.id) || loan;
   const [del, setDel] = useState(false);
-  const line = lineFor(st.lines, l.bankId, l.entityId, l.disburseDate);
+  const [delRep, setDelRep] = useState<Repayment | null>(null);
+  // Hợp đồng đang áp dụng HÔM NAY (Q-121, ASM-114); không có ⇒ hợp đồng hết hạn gần nhất, chưa từng có ⇒ tỷ lệ 0
+  const line = carrierLine(st.lines, l.bankId, l.entityId);
+  const lineState = line ? lineStateOf(line) : undefined;
+  const ratio = ratioOf(ratioLineFor(st.lines, l.bankId, l.entityId), 'V');
+  const today = todayIso();
   const rest = outstanding(l);
   let cum = 0;
   return (
@@ -118,7 +128,7 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
           <Btn icon={Pencil} onClick={onEdit}>
             Sửa
           </Btn>
-          {rest > 0 && (
+          {outstandingAll(l) > 0 && (
             <Btn variant="success" icon={HandCoins} onClick={onRepay} data-testid="ln-detail-repay">
               Trả gốc
             </Btn>
@@ -137,10 +147,19 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
           <span className="text-slate-500">Mục đích:</span> <b>{l.purpose}</b>
         </p>
         <p>
-          <span className="text-slate-500">Hạn mức:</span> <b>{line?.number || '(chưa nhập số HĐ)'}</b> · tỷ lệ TSBĐ {ratioOf(line, 'V')}%
+          <span className="text-slate-500">Hạn mức:</span>{' '}
+          {line ? (
+            <>
+              <b>{line.number || '(chưa nhập số HĐ)'}</b>
+              {lineState !== 'Còn hiệu lực' && <span className={lineState === 'Sắp hết hạn' ? 'text-amber-700' : 'text-rose-700'}> · {lineState}</span>}
+            </>
+          ) : (
+            <b className="text-rose-700">Chưa có hợp đồng hạn mức</b>
+          )}{' '}
+          · tỷ lệ TSBĐ {ratio}%
         </p>
         <p>
-          <span className="text-slate-500">TSBĐ cần có (theo dư nợ):</span> <b className="tabular-nums">{money((rest * ratioOf(line, 'V')) / 100)}</b>
+          <span className="text-slate-500">TSBĐ cần có (theo dư nợ):</span> <b className="tabular-nums">{money((rest * ratio) / 100)}</b>
         </p>
         {l.note && (
           <p className="sm:col-span-2">
@@ -168,7 +187,14 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
               return (
                 <tr key={p.id} className={erp.tr}>
                   <td className={`${erp.td} text-center`}>{i + 1}</td>
-                  <td className={`${erp.td} text-center`}>{dmy(p.date)}</td>
+                  <td className={`${erp.td} text-center`}>
+                    {dmy(p.date)}
+                    {p.date > today && (
+                      <span className="block text-[11px] text-amber-700" title="Chưa trừ vào dư nợ cho tới ngày trả">
+                        chưa tới ngày
+                      </span>
+                    )}
+                  </td>
                   <td className={`${erp.td} ${erp.num} text-emerald-700 font-semibold`}>{money(p.amount)}</td>
                   <td className={`${erp.td} ${erp.num}`}>{money(cum)}</td>
                   <td className={`${erp.td} ${erp.num}`}>{money(Math.max(0, l.amount - cum))}</td>
@@ -178,10 +204,8 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
                       type="button"
                       className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                       title="Xoá lần trả"
-                      onClick={() => {
-                        loanActions.removeRepayment(l.id, p.id, ACTOR);
-                        flash('Đã xoá lần trả gốc');
-                      }}
+                      onClick={() => setDelRep(p)}
+                      data-testid={`ln-repay-del-${p.id}`}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -244,16 +268,31 @@ const LoanDetail: React.FC<{ loan: Loan; onClose: () => void; flash: Flash; onEd
           ))}
         </ul>
       </div>
+      {delRep && (
+        <DeleteModal
+          title="Xoá lần trả gốc"
+          text={
+            <>
+              Xoá lần trả gốc <b>{money(delRep.amount)}</b> VNĐ ngày {dmy(delRep.date)} của khế ước {l.number || '(chưa có số)'}. Dư nợ tăng lại, lãi các kỳ từ ngày này được tính lại.
+            </>
+          }
+          onClose={() => setDelRep(null)}
+          onOk={(reason) => {
+            if (loanActions.removeRepayment(l.id, delRep.id, reason, ACTOR)) flash('Đã xoá lần trả gốc');
+            setDelRep(null);
+          }}
+        />
+      )}
       {del && (
         <DeleteModal
           title="Xoá khế ước"
           text={<>Xoá khế ước {l.number || '(chưa có số)'} · {money(l.amount)} VNĐ. Khế ước bị ẩn, không còn tính vào hạn mức; lịch sử vẫn lưu.</>}
           onClose={() => setDel(false)}
           onOk={(reason) => {
-            loanActions.removeLoan(l.id, reason, ACTOR);
+            const ok = loanActions.removeLoan(l.id, reason, ACTOR);
             setDel(false);
             onClose();
-            flash('Đã xoá khế ước');
+            if (ok) flash('Đã xoá khế ước');
           }}
         />
       )}
@@ -282,10 +321,7 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     })
     .filter((l) => !needle || [l.number, l.purpose, bankCode(l.bankId), entityCode(l.entityId)].some((v) => v.toLowerCase().includes(needle)))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const open = live.filter((l) => outstanding(l) > 0);
-  const soon = open.filter((l) => loanStateOf(l) === 'Sắp đến hạn');
-  const over = open.filter((l) => loanStateOf(l) === 'Quá hạn');
-  const settledYear = live.filter((l) => outstanding(l) <= 0 && (l.repayments[l.repayments.length - 1]?.date || '').startsWith(today.slice(0, 4)));
+
   const sumO = (ls: Loan[]) => ls.reduce((s, l) => s + outstanding(l), 0);
   const cols: GridCol<Loan>[] = [
     { key: 'number', label: 'Số khế ước', td: `${erp.code} whitespace-nowrap`, cell: (l) => l.number || <span className="font-sans text-slate-400">Chưa có số</span>, filter: (l) => l.number || 'Chưa có số' },
@@ -305,7 +341,7 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       ),
       date: (l) => l.dueDate,
     },
-    { key: 'rate', label: 'Lãi suất', align: 'right', td: erp.num, cell: (l) => `${l.rate}%`, filter: (l) => `${l.rate}%` },
+    { key: 'rate', label: 'Lãi suất', align: 'right', td: erp.num, cell: (l) => `${rateAt(l, today)}%`, filter: (l) => `${rateAt(l, today)}%` },
     { key: 'amount', label: 'Giá trị vay', align: 'right', td: erp.num, cell: (l) => money(l.amount), foot: (rs) => money(rs.reduce((s, l) => s + l.amount, 0)) },
     { key: 'paid', label: 'Đã trả gốc', align: 'right', td: `${erp.num} text-emerald-700`, cell: (l) => money(principalPaid(l)), foot: (rs) => money(rs.reduce((s, l) => s + principalPaid(l), 0)) },
     { key: 'rest', label: 'Dư nợ', align: 'right', td: (l) => `${erp.num} font-semibold ${outstanding(l) ? 'text-rose-700' : 'text-slate-400'}`, cell: (l) => money(outstanding(l)), foot: (rs) => money(sumO(rs)) },
@@ -335,7 +371,7 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       tdProps: () => ({ onClick: (e) => e.stopPropagation() }),
       cell: (l) => (
         <span className="flex gap-1">
-          {outstanding(l) > 0 && (
+          {outstandingAll(l) > 0 && (
             <Btn variant="success" icon={HandCoins} className="!h-6 !px-2 text-[11.5px]" onClick={() => setRepay(l)} data-testid={`ln-repay-${l.id}`}>
               Trả gốc
             </Btn>
@@ -365,9 +401,9 @@ export const LoanTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             items={[
               { col: 'Số khế ước, Ngân hàng, Đơn vị, Mục đích, Ngày giải ngân, Lãi suất, Giá trị vay', f: 'nhập trong popup Thêm khế ước' },
               { col: 'Ngày đến hạn', f: 'nhập, mặc định Ngày giải ngân + 6 tháng (tối đa 6 tháng); dòng dưới = số ngày còn lại' },
-              { col: 'Giá trị vay', f: 'không vượt Được dùng tối đa = min(Còn theo hạn mức; Còn được vay theo TSBĐ) phần Vay, BLTT, LC', src: 'tab Hạn mức tín dụng' },
-              { col: 'Lãi suất', f: 'lãi suất lúc giải ngân (đổi giữa kỳ ở bảng Đổi lãi suất)', src: 'tab Lãi vay' },
-              { col: 'Đã trả gốc', f: 'Σ các lần Trả gốc của khế ước' },
+              { col: 'Giá trị vay', f: 'không vượt Được dùng tối đa = min(Còn theo hạn mức; Còn được vay theo TSBĐ) phần Vay, BLTT, LC, tính tại Ngày giải ngân', src: 'tab Hạn mức tín dụng' },
+              { col: 'Lãi suất', f: 'lãi suất đang áp dụng hôm nay (chưa đổi thì là lãi suất ban đầu)', src: 'tab Lãi vay › bảng Đổi lãi suất' },
+              { col: 'Đã trả gốc', f: 'Σ các lần Trả gốc của khế ước có ngày trả tới hôm nay' },
               { col: 'Dư nợ', f: 'Giá trị vay − Đã trả gốc; cộng vào Đã sử dụng › Vay, BLTT, LC ở tab Hạn mức tín dụng' },
               { col: 'Lãi kỳ này', f: 'Lãi kỳ của kỳ đang chạy (hoặc kỳ kế tiếp) · "trả dd/mm" = Ngày trả lãi', src: 'tab Lãi vay' },
               { col: 'Trạng thái', f: 'Đã tất toán (Dư nợ = 0) · Quá hạn (qua Ngày đến hạn) · Sắp đến hạn (còn ≤ 7 ngày) · Đang vay' },
@@ -446,6 +482,7 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [edit, setEdit] = useState<Guarantee | 'new' | null>(null);
   const [settle, setSettle] = useState<Guarantee[] | null>(null);
   const [del, setDel] = useState<Guarantee | null>(null);
+  const [unsettle, setUnsettle] = useState<Guarantee | null>(null);
   const [sel, setSel] = useState<string[]>([]);
   const live = st.guarantees.filter((g) => !g.deletedAt);
   const needle = q.trim().toLowerCase();
@@ -458,11 +495,7 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     .filter((g) => !fState || (fState === 'active' ? guaranteeActive(g, today) : guaranteeStateOf(g, today) === fState))
     .filter((g) => !needle || [g.number, g.purpose, guaranteeName(g), g.projectCode, g.projectName].some((v) => (v || '').toLowerCase().includes(needle)))
     .sort((a, b) => a.to.localeCompare(b.to));
-  const act = live.filter((g) => guaranteeActive(g, today));
-  const g1 = act.filter((g) => kindInfo(g.kind).group === 1);
-  const g2 = act.filter((g) => kindInfo(g.kind).group === 2);
-  const due = act.filter((g) => guaranteeStateOf(g, today) === 'Đến hạn – chờ tất toán');
-  const soon = act.filter((g) => guaranteeStateOf(g, today) === 'Sắp hết hạn');
+
   const sum = (gs: Guarantee[]) => gs.reduce((s, g) => s + g.amount, 0);
   const cols: GridCol<Guarantee>[] = [
     {
@@ -540,10 +573,7 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               <Btn
                 icon={Undo2}
                 className="!h-6 !px-2 text-[11.5px]"
-                onClick={() => {
-                  loanActions.undoSettle(g.id, ACTOR);
-                  flash('Đã huỷ tất toán — bảo lãnh chiếm lại hạn mức');
-                }}
+                onClick={() => setUnsettle(g)}
                 data-testid={`ln-unsettle-${g.id}`}
               >
                 Huỷ tất toán
@@ -586,7 +616,7 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             items={[
               { col: 'Loại bảo lãnh, Số thư, Ngân hàng, Đơn vị, Ngày phát hành, Ngày hết hạn, Giá trị', f: 'nhập trong popup Thêm bảo lãnh' },
               { col: 'Dự án', f: 'chọn mã dự án (hoặc "Không có mã dự án", vd làm quân xanh)', src: 'Danh sách dự án' },
-              { col: 'Giá trị', f: 'không vượt Được dùng tối đa của nhóm (BLTT, LC: Vay, BLTT, LC · loại khác: BL khác)', src: 'tab Hạn mức tín dụng' },
+              { col: 'Giá trị', f: 'không vượt Được dùng tối đa của nhóm (BLTT, LC: Vay, BLTT, LC · loại khác: BL khác), tính tại Ngày phát hành, phần TSBĐ chia cho tỷ lệ của chính loại đó', src: 'tab Hạn mức tín dụng' },
               { col: 'Tỷ lệ TSBĐ (lưu cùng bảo lãnh)', f: 'Tỷ lệ của loại đó trên hợp đồng hạn mức lúc phát hành — cố định, đổi hạn mức sau không ảnh hưởng', src: 'tab Hạn mức tín dụng' },
               { col: 'Ngày hết hạn (dòng dưới)', f: 'còn n ngày · Quá hạn n ngày (chưa tất toán) · Tất toán dd/mm' },
               { col: 'Đi đâu', f: 'Giá trị chưa tất toán cộng vào Đã sử dụng (BLTT, LC ⇒ Vay, BLTT, LC; loại khác ⇒ BL khác) và Giá trị × Tỷ lệ TSBĐ cộng vào TSBĐ cần có', src: 'tab Hạn mức tín dụng' },
@@ -644,9 +674,26 @@ export const GuaranteeTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           text={<>Xoá {guaranteeName(del)} {del.number || ''} · {money(del.amount)} VNĐ (nhập sai). Bảo lãnh đến hạn / ngân hàng trả thư thì dùng Tất toán, không xoá.</>}
           onClose={() => setDel(null)}
           onOk={(reason) => {
-            loanActions.removeGuarantee(del.id, reason, ACTOR);
+            if (loanActions.removeGuarantee(del.id, reason, ACTOR)) flash('Đã xoá bảo lãnh');
             setDel(null);
-            flash('Đã xoá bảo lãnh');
+          }}
+        />
+      )}
+      {unsettle && (
+        <DeleteModal
+          title="Huỷ tất toán"
+          ok="Huỷ tất toán"
+          close="Đóng"
+          reasonLabel="Lý do huỷ tất toán"
+          text={
+            <>
+              {guaranteeName(unsettle)} {unsettle.number || '(chưa có số)'} · <b>{money(unsettle.amount)}</b> VNĐ, đã ghi tất toán ngày {dmy(unsettle.settledAt)}. Huỷ ⇒ bảo lãnh chiếm lại hạn mức và tính lại TSBĐ cần có.
+            </>
+          }
+          onClose={() => setUnsettle(null)}
+          onOk={(reason) => {
+            if (loanActions.undoSettle(unsettle.id, reason, ACTOR)) flash('Đã huỷ tất toán — bảo lãnh chiếm lại hạn mức');
+            setUnsettle(null);
           }}
         />
       )}
@@ -668,8 +715,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [del, setDel] = useState<Asset | null>(null);
   const live = st.assets.filter((a) => !a.deletedAt);
   const rows = live.filter((a) => (!fBank || a.bankId === fBank) && (!fType || a.type === fType) && (!fState || a.status === fState));
-  const pledged = live.filter((a) => a.status === 'Đang thế chấp');
-  const maturing = pledged.filter((a) => a.maturityDate && daysBetween(today, a.maturityDate) <= 30);
+
   const ASSET_CLS = (s: string) => (s === 'Đang thế chấp' ? 'bg-sky-50 text-sky-800 border-sky-300' : s === 'Dự kiến' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-300');
   // 1 tài sản thế chấp cho nhiều đơn vị ⇒ mỗi đơn vị 1 dòng; Ngân hàng, Chi nhánh, Tài sản, Thao tác gộp dọc (anh Nam 16/12/2026).
   // Giá trị định giá, Giá trị TSBĐ ở từng dòng = phần phân bổ cho đơn vị đó (dòng TỔNG không đếm trùng).
@@ -766,10 +812,11 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     const keys = new Map<string, { bankId: string; entityId: string }>();
     st.assets.filter((a) => !a.deletedAt && a.status === 'Đang thế chấp').forEach((a) => a.allocations.forEach((x) => keys.set(`${a.bankId}|${x.entityId}`, { bankId: a.bankId, entityId: x.entityId })));
     st.lines.filter((c) => isCurrentLine(st.lines, c) && (c.ratioLoan || c.ratioBltt || c.ratioLc || c.ratioBltu || c.ratioBldt || c.ratioBlthhd || c.ratioBlbh || c.ratioBlOther)).forEach((c) => keys.set(`${c.bankId}|${c.entityId}`, { bankId: c.bankId, entityId: c.entityId }));
-    return [...keys.values()].map((k) => {
-      const line = lineFor(st.lines, k.bankId, k.entityId);
-      return { ...k, line, u: usageOf(st, k.bankId, k.entityId) };
-    });
+    // Cặp còn dư nợ / bảo lãnh chưa tất toán mà không có hợp đồng đang áp dụng (hết hạn, chưa hiệu lực, thiếu ngày, chưa có) vẫn giữ dòng (Q-974, Q-979)
+    [...st.loans.filter((l) => !l.deletedAt && outstanding(l) > 0), ...st.guarantees.filter((g) => !g.deletedAt && guaranteeActive(g))]
+      .filter((x) => !lineFor(st.lines, x.bankId, x.entityId))
+      .forEach((x) => keys.set(`${x.bankId}|${x.entityId}`, { bankId: x.bankId, entityId: x.entityId }));
+    return [...keys.values()].map((k) => ({ ...k, line: carrierLine(st.lines, k.bankId, k.entityId), u: usageOf(st, k.bankId, k.entityId) }));
   }, [st]);
   return (
     <>
@@ -793,7 +840,7 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Tỷ lệ', f: 'Tỷ lệ ngân hàng nhận thế chấp (nhập)' },
               { col: 'Giá trị TSBĐ', f: 'Giá trị định giá × Tỷ lệ (phần của đơn vị)' },
               { col: 'Phân bổ', f: '% phân bổ · số tiền; theo % ⇒ số tiền = Giá trị TSBĐ tài sản × %; theo giá trị ⇒ % = số tiền ÷ Giá trị TSBĐ tài sản; tổng phân bổ ≤ Giá trị TSBĐ' },
-              { col: 'Đi đâu', f: 'Đang thế chấp ⇒ cả 2 cột Còn được vay theo TSBĐ · Dự kiến ⇒ chỉ cột Vay, BLTT, LC · Đã giải chấp ⇒ không tính', src: 'tab Hạn mức tín dụng' },
+              { col: 'Đi đâu', f: 'Đang thế chấp, Dự kiến ⇒ cả 2 cột Còn được vay theo TSBĐ · Đã giải chấp ⇒ không tính', src: 'tab Hạn mức tín dụng' },
             ]}
             note="Ngày đến hạn (sổ tiết kiệm) chưa giải chấp hiện ở tab Biểu đồ."
           />
@@ -823,10 +870,11 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           <FormulaNote
             testid="ln-asset-pairs-formula"
             items={[
-              { col: 'Hạn mức', f: 'hợp đồng hạn mức đang áp dụng của cặp Ngân hàng × Đơn vị', src: 'tab Hạn mức tín dụng' },
+              { col: 'Hạn mức', f: 'hợp đồng hạn mức đang áp dụng của cặp Ngân hàng × Đơn vị; không có thì hợp đồng hết hạn gần nhất. Cặp còn dư nợ / bảo lãnh vẫn giữ dòng dù chưa có hạn mức', src: 'tab Hạn mức tín dụng' },
               { col: 'Tỷ lệ TSBĐ Vay / BL khác', f: 'Tỷ lệ Vay / tỷ lệ cao nhất trong các loại bảo lãnh', src: 'tab Hạn mức tín dụng' },
               { col: 'TSBĐ đã phân bổ', f: 'Σ Giá trị TSBĐ của tài sản Đang thế chấp phân bổ cho đơn vị tại ngân hàng' },
-              { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
+              { col: 'TSBĐ dự kiến', f: 'Σ Giá trị TSBĐ của tài sản Dự kiến phân bổ cho đơn vị tại ngân hàng — chỉ để xem, không cộng vào Còn lại' },
+              { col: 'TSBĐ cần có', f: 'Σ Dư nợ × Tỷ lệ TSBĐ Vay + Σ Giá trị bảo lãnh / LC chưa tất toán × Tỷ lệ TSBĐ chốt lúc phát hành', src: 'tab Khế ước vay, tab Bảo lãnh / LC' },
               { col: 'Còn lại', f: 'TSBĐ đã phân bổ − TSBĐ cần có' },
               { col: 'Đánh giá', f: 'Còn lại < 0 ⇒ Thiếu tài sản (cần bổ sung), ngược lại Đủ' },
             ]}
@@ -836,8 +884,8 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           <table className={erp.table} data-testid="ln-asset-pairs">
             <thead>
               <tr>
-                {['Ngân hàng', 'Đơn vị', 'Hạn mức', 'Tỷ lệ TSBĐ Vay / BL khác', 'TSBĐ đã phân bổ', 'TSBĐ cần có', 'Còn lại', 'Đánh giá'].map((h, i) => (
-                  <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 7 ? 'border-r-0' : ''} ${i <= 1 ? 'text-center' : i >= 4 && i <= 6 ? 'text-right' : 'text-left'}`}>
+                {['Ngân hàng', 'Đơn vị', 'Hạn mức', 'Tỷ lệ TSBĐ Vay / BL khác', 'TSBĐ đã phân bổ', 'TSBĐ dự kiến', 'TSBĐ cần có', 'Còn lại', 'Đánh giá'].map((h, i) => (
+                  <th key={h} className={`${erp.th} border-t-0 ${i === 0 ? 'border-l-0' : ''} ${i === 8 ? 'border-r-0' : ''} ${i <= 1 ? 'text-center' : i >= 4 && i <= 7 ? 'text-right' : 'text-left'}`}>
                     {h}
                   </th>
                 ))}
@@ -845,13 +893,14 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
             </thead>
             <tbody>
               {pairs.map((p) => {
-                const rest = p.u.pledged - p.u.required;
+                const rest = r2(p.u.pledged - p.u.required);
                 return (
                   <tr key={`${p.bankId}|${p.entityId}`} className={erp.tr}>
                     <BankEntTds bankId={p.bankId} entityId={p.entityId} first />
                     <td className={`${erp.td} whitespace-nowrap`}>{p.line ? `${p.line.number || 'Chưa nhập số HĐ'} · ${lineStateOf(p.line)}` : <span className="text-rose-600">Chưa có hạn mức</span>}</td>
-                    <td className={`${erp.td} whitespace-nowrap`}>{p.line ? `${p.line.ratioLoan}% / ${Math.max(p.line.ratioBltu, p.line.ratioBldt, p.line.ratioBlthhd, p.line.ratioBlbh, p.line.ratioBlOther || 0)}%` : '—'}</td>
+                    <td className={`${erp.td} whitespace-nowrap`}>{p.line && !['Chưa hiệu lực', 'Thiếu ngày hiệu lực'].includes(lineStateOf(p.line)) ? `${p.line.ratioLoan}% / ${Math.max(p.line.ratioBltu, p.line.ratioBldt, p.line.ratioBlthhd, p.line.ratioBlbh, p.line.ratioBlOther || 0)}%` : '—'}</td>
                     <td className={`${erp.td} ${erp.num}`}>{money(p.u.pledged)}</td>
+                    <td className={`${erp.td} ${erp.num} text-slate-500`}>{p.u.planned ? money(p.u.planned) : <span className="text-slate-300">—</span>}</td>
                     <td className={`${erp.td} ${erp.num}`}>{money(p.u.required)}</td>
                     <td className={`${erp.td} ${erp.num} font-semibold ${rest < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{money(rest)}</td>
                     <td className={`${erp.td} border-r-0`}>{rest < 0 ? <Tag cls="bg-rose-50 text-rose-700 border-rose-300">Thiếu tài sản</Tag> : <Tag cls="bg-emerald-50 text-emerald-700 border-emerald-300">Đủ</Tag>}</td>
@@ -877,10 +926,9 @@ export const AssetTab: React.FC<{ flash: Flash }> = ({ flash }) => {
           title="Xoá tài sản"
           text={<>Xoá tài sản "{del.name}". Tài sản không còn tính vào hạn mức theo TSBĐ. Tài sản đã trả lại thì nên đổi trạng thái thành Đã giải chấp.</>}
           onClose={() => setDel(null)}
-          onOk={() => {
-            loanActions.removeAsset(del.id, ACTOR);
+          onOk={(reason) => {
+            if (loanActions.removeAsset(del.id, reason, ACTOR)) flash('Đã xoá tài sản');
             setDel(null);
-            flash('Đã xoá tài sản');
           }}
         />
       )}
@@ -926,8 +974,9 @@ export const ScheduleTab: React.FC = () => {
     : range === 'all'
       ? '9999-12-31'
       : (() => {
-          const d = new Date(`${today}T00:00:00`);
-          d.setDate(d.getDate() + Number(range));
+          // Cộng ngày theo UTC cả 2 đầu, không lệch ngày do múi giờ
+          const d = new Date(`${today}T00:00:00Z`);
+          d.setUTCDate(d.getUTCDate() + Number(range));
           return d.toISOString().slice(0, 10);
         })();
   const events = useMemo(() => {
@@ -939,7 +988,7 @@ export const ScheduleTab: React.FC = () => {
       .filter((l) => !l.deletedAt)
       .forEach((l) =>
         interestSchedule(l, today)
-          .filter((p) => !p.paid)
+          .filter((p) => !p.pays.length)
           .forEach((p) =>
             out.push({
               id: `int-${l.id}-${p.no}`,
@@ -953,11 +1002,18 @@ export const ScheduleTab: React.FC = () => {
           ),
       );
     st.guarantees.filter((g) => !g.deletedAt && guaranteeActive(g, today)).forEach((g) => out.push({ date: g.to, kind: 'Bảo lãnh đến hạn', bankId: g.bankId, entityId: g.entityId, title: `${guaranteeName(g)} ${g.number || ''} — ${g.projectCode ? `${g.projectCode} ${g.projectName}` : `Không có mã dự án${g.projectName ? ` · ${g.projectName}` : ''}`} — chờ tất toán`, amount: g.amount }));
-    st.lines.filter((c) => c.to && isCurrentLine(st.lines, c)).forEach((c) => out.push({ date: c.to, kind: 'Hạn mức hết hạn', bankId: c.bankId, entityId: c.entityId, title: `Hạn mức ${c.number || '(chưa nhập số HĐ)'} — cần xin cấp lại, hết hạn sẽ không vay / bảo lãnh mới được`, amount: Math.max(c.limitLoan, c.limitBl) }));
+    // Hợp đồng đang áp dụng, và hợp đồng hết hạn gần nhất của cặp còn dư nợ / bảo lãnh mà chưa cấp lại (Q-974)
+    const due = (c: CreditLine) => {
+      if (isCurrentLine(st.lines, c)) return true;
+      if (lineStateOf(c) !== 'Đã hết hạn' || carrierLine(st.lines, c.bankId, c.entityId)?.id !== c.id) return false;
+      const u = usageOf(st, c.bankId, c.entityId);
+      return u.u1 + u.u2 > 0;
+    };
+    st.lines.filter((c) => c.to && due(c)).forEach((c) => out.push({ date: c.to, kind: 'Hạn mức hết hạn', bankId: c.bankId, entityId: c.entityId, title: `Hạn mức ${c.number || '(chưa nhập số HĐ)'} — cần xin cấp lại, hết hạn sẽ không vay / bảo lãnh mới được`, amount: Math.max(c.limitLoan, c.limitBl) }));
     st.assets.filter((a) => !a.deletedAt && a.status === 'Đang thế chấp' && a.maturityDate).forEach((a) => out.push({ date: a.maturityDate, kind: 'Tài sản đến hạn', bankId: a.bankId, entityId: a.allocations[0]?.entityId || '', title: `${a.name} (${a.owner})`, amount: assetCredit(a) }));
     return out.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
   }, [st, today]);
-  const overdue = events.filter((e) => e.date < today && (e.kind === 'Khế ước đến hạn' || e.kind === 'Bảo lãnh đến hạn' || e.kind === 'Trả lãi') && (!fKind || e.kind === fKind) && (!fEnt || e.entityId === fEnt));
+  const overdue = events.filter((e) => e.date < today && e.kind !== 'Tài sản đến hạn' && (!fKind || e.kind === fKind) && (!fEnt || e.entityId === fEnt));
   const rows = events.filter((e) => e.date >= start && e.date <= end && (!fKind || e.kind === fKind) && (!fEnt || e.entityId === fEnt));
   const evKey = (e: Ev) => e.id || `${e.date}|${e.kind}|${e.bankId}|${e.entityId}|${e.title}`;
   const cols: GridCol<Ev>[] = [
@@ -1001,7 +1057,7 @@ export const ScheduleTab: React.FC = () => {
   const kinds = Object.keys(EV_CLS) as EvKind[];
   return (
     <>
-      <Panel title="Lịch đến hạn" icon={CalendarClock} noPad footer="Gồm: khế ước đến hạn (trả hết dư nợ), trả lãi theo từng khế ước (kỳ 25 → 25 hoặc ngày tất toán; lãi kỳ chưa kết thúc là dự kiến; kỳ đã qua chưa ghi trả lãi hiện đỏ ở đầu bảng), bảo lãnh đến hạn (chờ tất toán ở tab Bảo lãnh / LC; quá hạn chưa tất toán hiện đỏ ở đầu bảng), hợp đồng hạn mức hết hạn, tài sản thế chấp đến hạn (sổ tiết kiệm đáo hạn…). Dashboard làm sau khi bảng chuẩn hoá. ĐVT: VNĐ.">
+      <Panel title="Lịch đến hạn" icon={CalendarClock} noPad footer="Gồm: khế ước đến hạn (trả hết dư nợ), trả lãi theo từng khế ước (kỳ 25 → 25 hoặc ngày tất toán; lãi kỳ chưa kết thúc là dự kiến; kỳ đã qua chưa ghi trả lãi hiện đỏ ở đầu bảng), bảo lãnh đến hạn (chờ tất toán ở tab Bảo lãnh / LC; quá hạn chưa tất toán hiện đỏ ở đầu bảng), hợp đồng hạn mức hết hạn (cặp còn dư nợ / bảo lãnh mà chưa cấp lại hiện đỏ ở đầu bảng), tài sản thế chấp đến hạn (sổ tiết kiệm đáo hạn…). Dashboard làm sau khi bảng chuẩn hoá. ĐVT: VNĐ.">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <Segmented
             options={[

@@ -1,21 +1,26 @@
 /**
- * Tab "Công phát sinh sau chốt" của màn Tổng hợp công (brainstorm chot-cong-thang, 11/12/2026) — khung Erp như Công nợ phải thu.
- *  Kỳ nhận T = khoản của tháng phát sinh T − 1 được duyệt / từ chối / duyệt lại sau mốc chốt công tháng đó.
- *  Tầng 1: nhân sự × tháng phát sinh (giờ ±, công ±, trạng thái xử lý). Tầng 2: từng timesheet.
- *  HCNS nhập tay vào lương (truy lĩnh / truy thu) rồi tích "Đã xử lý".
+ * Tab "Công phát sinh sau khoá" của màn Timesheet V3 — khung Erp như Công nợ phải thu.
+ *  Khoản của tháng công đang xem được duyệt / từ chối / huỷ sau khi người đó đã bị khoá công (mốc theo từng người), đến hết hạn khoá log task (24h ngày cuối tháng sau).
+ *  Công chênh tự trả vào lương tháng sau, không cần HCNS đánh dấu (người dùng chốt 25/12/2026). Màn chỉ xem.
+ *  Phạm vi: trưởng khối khối mình, HCNS toàn công ty; nhân viên, PM không có tab này (27/12/2026).
+ *  Phép duyệt sau khoá: cột "Phép chuyển tháng sau" (đã nằm trong cột "Công chuyển tháng sau" = công chênh, đổi tên theo anh Nam 28/12/2026).
+ *  Onsite chuyển tháng sau: lấy đúng luật Báo cáo Onsite (đơn duyệt sau mốc Chốt kỳ ⇒ kỳ đầu tiên chưa chốt, gồm truy thu); người chỉ có onsite chuyển cũng có dòng (người dùng chốt 25/12/2026).
  */
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronRight, Download, FileClock, FlaskConical, RotateCcw, Search, Undo2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FileClock, FlaskConical, RotateCcw, Search, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Btn, FormRow, KpiBox, Panel, Tag, erp } from './erp/Erp';
 import { SearchSelect } from './erp/SearchSelect';
 import { PagedRows } from './erp/Paging';
 import { MonthPickerButton } from './erp/MonthPicker';
+import { useOnsite } from '../onsite/OnsiteContext';
+import { CarriedDay, EMPLOYEES, carriedOut, closingIdOf, evalClosing } from '../onsite/onsiteData';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
+import { dmy, monthRange, todayIso } from './timesheetV3/tsV3Data';
 import {
   ACTION_LABEL, ChangeAction, CURRENT_HR, LATE_EMPLOYEES, LateSummary, ProcStatus, STATUS_LABEL,
-  addLateChange, addMonths, buildReport, changeCong, changeCongAfter, changeCongBefore, fmtDate, fmtDateTime, fmtMonth,
-  markProcessed, resetClosingDemo, standardDays, useClosing, weekLabel,
+  addLateChange, buildReport, changeCong, changeCongAfter, changeCongBefore, fmtDate, fmtDateTime, fmtMonth,
+  addMonths, resetClosingDemo, standardDays, useClosing, weekLabel,
 } from '../business/attendanceClosingStore';
 
 export type Flash = (msg: string, kind?: 'ok' | 'error') => void;
@@ -26,9 +31,8 @@ const tone = (x: number) => (x > 0 ? 'text-emerald-700' : x < 0 ? 'text-rose-700
 /** Giờ của timesheet trước → sau thao tác (chỉ để đối chiếu, số chính là ngày công). */
 const hoursText = (c: { days: { before: number; after: number }[] }) => `${num(c.days.reduce((s, d) => s + d.before, 0))} → ${num(c.days.reduce((s, d) => s + d.after, 0))} giờ`;
 export const PROC_CLS: Record<ProcStatus, string> = {
-  todo: 'bg-rose-50 text-rose-700 border-rose-300',
-  done: 'bg-emerald-50 text-emerald-700 border-emerald-300',
-  changed: 'bg-amber-50 text-amber-800 border-amber-300',
+  wait: 'bg-amber-50 text-amber-800 border-amber-300',
+  paid: 'bg-emerald-50 text-emerald-700 border-emerald-300',
 };
 
 /** Popup dùng chung — cùng kiểu popup màn Công nợ phải thu. */
@@ -57,17 +61,57 @@ export const MonthField: React.FC<{ value: string; onChange: (m: string) => void
   </span>
 );
 
-export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m: string) => void; flash: Flash }> = ({ period, onPeriodChange, flash }) => {
+type OnsiteData = Pick<ReturnType<typeof useOnsite>, 'records' | 'closings'>;
+const carriedOf = (o: OnsiteData, month: string): CarriedDay[] => carriedOut(o.records, o.closings, Number(month.slice(0, 4)), Number(month.slice(5, 7)));
+/** Các dòng của tab: khoản công phát sinh + onsite chuyển kỳ sau (người chỉ có onsite chuyển cũng có dòng). */
+export const lateRows = (st: ReturnType<typeof useClosing>, o: OnsiteData, month: string): LateSummary[] => {
+  const carried = carriedOf(o, month);
+  const rows = buildReport(st, month).map((r) => {
+    const e = EMPLOYEES.find((x) => x.code === r.empId);
+    return e ? { ...r, onsiteNext: carried.filter((d) => d.employeeId === e.id).reduce((a, d) => a + d.unit, 0) } : r;
+  });
+  const extra = EMPLOYEES.filter((e) => !rows.some((r) => r.empId === e.code)).flatMap((e): LateSummary[] => {
+    const ds = carried.filter((d) => d.employeeId === e.id);
+    if (!ds.length) return [];
+    return [{
+      empId: e.code, fullName: e.name.toUpperCase(), division: e.dept, month, changes: [], hoursUp: 0, hoursDown: 0, hours: 0, congUp: 0, congDown: 0,
+      congChot: st.congChot[`${e.code}|${month}`] ?? standardDays(month), phepChot: 0, phepNext: 0, onsiteNext: ds.reduce((a, d) => a + d.unit, 0), onsiteChot: 0,
+      congRaw: 0, cong: 0, capped: false, status: ds.every((d) => d.done) ? 'paid' : 'wait',
+    }];
+  });
+  return [...rows, ...extra];
+};
+
+export const AttendanceLateReport: React.FC<{ month: string; onMonthChange: (m: string) => void; flash: Flash; scope: { code?: string; division?: string } }> = ({ month, onMonthChange, flash, scope }) => {
   const st = useClosing();
-  const month = addMonths(period, -1);
+  const onsite = useOnsite();
   const closing = st.closings[month];
-  const all = useMemo(() => buildReport(st, period), [st, period]);
+  const all = useMemo(() => lateRows(st, onsite, month).filter((r) => (!scope.code || r.empId === scope.code) && (!scope.division || r.division === scope.division)), [st, onsite.records, onsite.closings, month, scope.code, scope.division]);
+  const next = addMonths(month, 1);
+  const logEnd = monthRange(`${next}-01`).end; // khoá log task tháng M: 24h ngày cuối tháng M+1
+  const canSim = !scope.code && !scope.division;
+
+  // Onsite: lấy số ĐANG chốt ở Báo cáo Onsite ⇒ bên đó mở ra chốt lại thì số ở đây đổi theo
+  const onsiteOf = (r: LateSummary): { days: number; open: boolean } => {
+    const e = EMPLOYEES.find((x) => x.code === r.empId);
+    if (!e) return { days: r.onsiteChot, open: false };
+    const [y, m] = month.split('-').map(Number);
+    const id = closingIdOf(y, m);
+    const line = onsite.closings.find((c) => c.id === id)?.saved?.find((l) => l.employeeId === e.id);
+    return {
+      days: line ? line.unitsLT30 + line.unitsGE30 : 0,
+      open: onsite.records.some((x) => x.employeeId === e.id && !x.closingId && (x.heldClosingId === id || evalClosing(x, onsite.closings, y, m).ok)),
+    };
+  };
+
+  const carried = useMemo(() => carriedOf(onsite, month), [onsite.records, onsite.closings, month]);
+  const carriedBy = (r: LateSummary) => carried.filter((d) => EMPLOYEES.find((e) => e.code === r.empId)?.id === d.employeeId);
+  const onsiteTarget = (r: LateSummary) => carriedBy(r).map((d) => d.target).sort().slice(-1)[0];
 
   const [q, setQ] = useState('');
   const [fDiv, setFDiv] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [open, setOpen] = useState<string[]>([]);
-  const [sel, setSel] = useState<string[]>([]);
   const [sim, setSim] = useState(false);
 
   const needle = q.trim().toLowerCase();
@@ -83,46 +127,42 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
   const getters = useMemo(
     () => ({
       division: (r: LateSummary) => r.division,
-      month: (r: LateSummary) => fmtMonth(r.month),
-      action: (r: LateSummary) => r.changes.map((c) => ACTION_LABEL[c.action]),
       status: (r: LateSummary) => STATUS_LABEL[r.status],
     }),
     [],
   );
-  const LABEL: Record<string, string> = { division: 'Division', month: 'Tháng phát sinh', action: 'Hành động', status: 'Trạng thái' };
+  const LABEL: Record<string, string> = { division: 'Division', status: 'Trạng thái' };
   const colF = useColumnFilters<LateSummary>(base, getters);
   const rows = colF.rows;
 
   const sum = (xs: LateSummary[], f: (r: LateSummary) => number) => xs.reduce((s, r) => s + f(r), 0);
-  const todo = all.filter((r) => r.status !== 'done');
-  const changed = all.filter((r) => r.status === 'changed').length;
+  const waiting = all.filter((r) => r.status === 'wait');
+  const payMonth = (r: LateSummary) => (r.changes.length ? next : onsiteTarget(r) || next);
   const congAll = sum(all, (r) => r.cong);
   const divOpts = [...new Set(all.map((r) => r.division))].sort();
 
-  const toggleProcessed = (done: boolean) => {
-    const pick = rows.filter((r) => sel.includes(r.empId));
-    if (!pick.length) return flash('Vui lòng chọn ít nhất một nhân sự.', 'error');
-    markProcessed(pick.map((r) => ({ empId: r.empId, month, hours: r.hours, cong: r.cong })), done);
-    setSel([]);
-    flash(done ? `Đã đánh dấu đã xử lý ${pick.length} nhân sự` : `Đã bỏ đánh dấu ${pick.length} nhân sự`);
-  };
-
   const exportXlsx = () => {
-    if (!rows.length) return flash(`Không có công phát sinh sau chốt cho kỳ ${fmtMonth(period)}.`, 'error');
-    const head = ['Mã NV', 'Họ tên', 'Division', 'Tháng phát sinh', 'Số timesheet', 'Công tăng', 'Công giảm', 'Công đã chốt', 'Công chênh', 'Công sau điều chỉnh', 'Trạng thái', 'Người xử lý', 'Ngày xử lý'];
-    const body = rows.map((r) => [r.empId, r.fullName, r.division, fmtMonth(r.month), r.changes.length, r.congUp, r.congDown, r.congChot, r.cong, r.congChot + r.cong, STATUS_LABEL[r.status], r.processed?.by ?? '', r.processed ? fmtDateTime(r.processed.at) : '']);
-    const ws1 = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', '', sum(rows, (r) => r.changes.length), sum(rows, (r) => r.congUp), sum(rows, (r) => r.congDown), '', sum(rows, (r) => r.cong), '', '', '', '']]);
-    ws1['!cols'] = [10, 24, 18, 12, 10, 10, 10, 12, 10, 16, 22, 24, 18].map((w) => ({ wch: w }));
+    if (!rows.length) return flash(`Không có công phát sinh sau khoá của tháng ${fmtMonth(month)}.`, 'error');
+    const head = ['Mã NV', 'Họ tên', 'Division', 'Công tăng', 'Công giảm', 'Công đã chốt', 'Phép đã chốt', 'Onsite đã chốt', 'Phép chuyển tháng sau', 'Onsite chuyển tháng sau', 'Công chuyển tháng sau', 'Công sau điều chỉnh', 'Trạng thái'];
+    const body = rows.map((r) => [r.empId, r.fullName, r.division, r.congUp, r.congDown, r.congChot, r.phepChot, onsiteOf(r).days, r.phepNext, r.onsiteNext, r.cong, r.congChot + r.cong, `${STATUS_LABEL[r.status]} vào lương ${fmtMonth(payMonth(r))}`]);
+    const ws1 = XLSX.utils.aoa_to_sheet([head, ...body, ['TỔNG', '', '', sum(rows, (r) => r.congUp), sum(rows, (r) => r.congDown), '', sum(rows, (r) => r.phepChot), sum(rows, (r) => onsiteOf(r).days), sum(rows, (r) => r.phepNext), sum(rows, (r) => r.onsiteNext), sum(rows, (r) => r.cong), '', '']]);
+    ws1['!cols'] = [10, 24, 18, 10, 10, 12, 12, 14, 20, 22, 20, 16, 28].map((w) => ({ wch: w }));
     const head2 = ['Mã NV', 'Họ tên', 'Tuần', 'Dự án', 'PM', 'Hành động', 'Người thao tác', 'Thời điểm', 'Ngày tính', 'Công trước', 'Công sau', 'Công chênh', 'Giờ quy đổi (trước → sau)', 'Ghi chú'];
     const body2 = rows.flatMap((r) =>
       r.changes.map((c) => [r.empId, r.fullName, weekLabel(c.weekFrom), c.project, c.pm, ACTION_LABEL[c.action], c.actor, fmtDateTime(c.at), c.days.map((d) => fmtDate(d.date).slice(0, 5)).join(', '), changeCongBefore(c), changeCongAfter(c), changeCong(c), hoursText(c), c.note ?? '']),
     );
     const ws2 = XLSX.utils.aoa_to_sheet([head2, ...body2]);
     ws2['!cols'] = [10, 24, 14, 14, 18, 22, 24, 18, 30, 10, 10, 10, 22, 50].map((w) => ({ wch: w }));
+    const ws3 = XLSX.utils.aoa_to_sheet([
+      ['Mã NV', 'Họ tên', 'Ngày onsite', 'Đơn onsite', 'Loại', 'Duyệt lúc', 'Ngày công', 'Chuyển vào kỳ', 'Trạng thái'],
+      ...rows.flatMap((r) => carriedBy(r).map((d) => [r.empId, r.fullName, fmtDate(d.date), d.codes, d.claw ? 'Truy thu' : 'Bổ sung', fmtDateTime(d.approvedAt), d.unit, fmtMonth(d.target), d.done ? 'Đã chốt' : 'Chưa chốt'])),
+    ]);
+    ws3['!cols'] = [10, 24, 12, 24, 10, 18, 10, 14, 12].map((w) => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws1, 'Tổng hợp');
     XLSX.utils.book_append_sheet(wb, ws2, 'Chi tiết');
-    XLSX.writeFile(wb, `Cong-phat-sinh-sau-chot_ky-${period}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws3, 'Onsite chuyển tháng sau');
+    XLSX.writeFile(wb, `Cong-phat-sinh-sau-khoa_thang-${month}.xlsx`);
     flash(`Đã xuất ${rows.length} nhân sự ra Excel`);
   };
 
@@ -135,58 +175,55 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
       </span>
     </th>
   );
-  const allSel = rows.length > 0 && rows.every((r) => sel.includes(r.empId));
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]" data-testid="late-period">
-        <span className="text-slate-600">Kỳ nhận (tính lương)</span>
-        <MonthField value={period} onChange={onPeriodChange} />
+        <span className="text-slate-600">Tháng công</span>
+        <MonthField value={month} onChange={onMonthChange} />
         <span className="text-slate-500">
-          Công <b className="text-slate-700">tháng {fmtMonth(month)}</b>{' '}
           {closing ? (
             <>
-              đã chốt lúc <b className="text-slate-700">{fmtDateTime(closing.closedAt)}</b> bởi {closing.closedBy} — timesheet duyệt / từ chối sau mốc này được đưa vào kỳ {fmtMonth(period)}.
+              {closing.total && closing.locked! < closing.total ? `Đã khoá công ${closing.locked}/${closing.total} nhân viên, gần nhất lúc` : 'Đã khoá công, gần nhất lúc'} <b className="text-slate-700">{fmtDateTime(closing.closedAt)}</b> bởi {closing.closedBy} · Khoá log task: 24h {dmy(logEnd)}{todayIso() > logEnd ? ', tháng này đã đóng hẳn' : ''}
             </>
           ) : (
-            <span className="text-amber-700">chưa chốt công — chưa có khoản phát sinh sau chốt.</span>
+            <span className="text-amber-700">Chưa khoá công của ai — chưa có khoản phát sinh sau khoá.</span>
           )}
         </span>
         <span className="ml-auto text-slate-500">Công chuẩn tháng {fmtMonth(month)}: {standardDays(month)} công</span>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5" data-testid="late-kpis">
-        <KpiBox label="Nhân sự có phát sinh" value={all.length} valueText={`${all.length}`} badge={`${sum(all, (r) => r.changes.length)} timesheet`} sub={`Công tháng ${fmtMonth(month)} · nhận kỳ ${fmtMonth(period)}`} />
+        <KpiBox label="Nhân sự có phát sinh" value={all.length} valueText={`${all.length}`} badge={`${sum(all, (r) => r.changes.length)} khoản`} sub={`Công tháng ${fmtMonth(month)}`} />
         <KpiBox label="Công duyệt thêm" value={<span className="text-emerald-700">{signed(sum(all, (r) => r.congUp))}</span>} tone="good" badge="ngày công" sub="Duyệt mới / mở khoá rồi duyệt / duyệt cưỡng chế" />
         <KpiBox label="Công bị trừ" value={<span className={sum(all, (r) => r.congDown) ? 'text-rose-700' : ''}>{signed(sum(all, (r) => r.congDown))}</span>} tone={sum(all, (r) => r.congDown) ? 'bad' : 'good'} badge="ngày công" sub="Từ chối dòng đã duyệt / duyệt lại ít giờ hơn" />
-        <KpiBox label="Công chênh đưa vào lương" value={<span className={tone(congAll)}>{signed(congAll)}</span>} badge="ngày công" sub={sum(all, (r) => r.congUp + r.congDown) !== congAll ? 'Đã chặn ở công chuẩn tháng' : 'Cộng / trừ vào lương kỳ nhận'} />
+        <KpiBox label="Tổng công chênh" value={<span className={tone(congAll)}>{signed(congAll)}</span>} badge="ngày công" sub={sum(all, (r) => r.congUp + r.congDown) !== congAll ? 'Đã chặn ở công chuẩn tháng' : `Vào lương ${fmtMonth(next)}`} />
         <KpiBox
-          label="Chưa xử lý"
-          value={<span className={todo.length ? 'text-rose-700' : ''}>{todo.length}</span>}
-          valueText={`${todo.length}`}
-          tone={todo.length ? 'bad' : 'good'}
-          badge={`${all.length - todo.length} đã xử lý`}
-          sub={todo.length ? (changed ? `${changed} nhân sự có thay đổi sau khi xử lý` : 'Nhập vào lương rồi tích Đã xử lý') : 'Đã xử lý hết'}
-          onClick={() => setFStatus((v) => (v === 'todo' ? '' : 'todo'))}
-          active={fStatus === 'todo'}
+          label={`Chờ trả vào lương ${fmtMonth(next)}`}
+          value={waiting.length}
+          valueText={`${waiting.length}`}
+          badge="nhân sự"
+          sub={`${all.length - waiting.length} nhân sự đã trả · bấm để lọc`}
+          onClick={() => setFStatus((v) => (v === 'wait' ? '' : 'wait'))}
+          active={fStatus === 'wait'}
         />
       </div>
 
       <Panel
-        title={`Công phát sinh sau chốt — kỳ nhận ${fmtMonth(period)}`}
+        title={`Công phát sinh sau khoá — tháng ${fmtMonth(month)}`}
         icon={FileClock}
         noPad
         actions={
           <>
-            <Btn icon={FlaskConical} className="h-7 !text-violet-700" title="Chỉ có trong prototype" onClick={() => setSim(true)} data-testid="late-sim">
-              Giả lập duyệt sau chốt
-            </Btn>
+            {canSim && <Btn icon={FlaskConical} className="h-7 !text-violet-700" title="Chỉ có trong prototype" onClick={() => setSim(true)} data-testid="late-sim">
+              Giả lập duyệt sau khoá
+            </Btn>}
             <Btn icon={Download} className="h-7" onClick={exportXlsx} data-testid="late-export">
               Xuất Excel
             </Btn>
           </>
         }
-        footer={`Đơn vị: ngày công · Quy đổi theo công thức bảng công: công = giờ / 8, mỗi ngày tối đa 8 giờ (gồm giờ dự án khác, nghỉ phép, lễ đã tính trong ngày), tổng công tháng không vượt công chuẩn · Chỉ tính ngày thuộc tháng đã chốt (ngày thuộc tháng chưa chốt vào thẳng bảng công tháng đó) · Công chênh = công tăng + công giảm sau khi chặn công chuẩn · HCNS nhập công chênh vào lương kỳ ${fmtMonth(period)} (truy lĩnh / truy thu) rồi tích Đã xử lý. Bấm ▸ để xem từng timesheet.`}
+        footer={`Đơn vị: ngày công · Quy đổi theo công thức bảng công: công = giờ / 8, mỗi ngày tối đa 8 giờ (gồm giờ dự án khác, nghỉ phép, lễ đã tính trong ngày), làm T7, CN không tính công, tổng công tháng không vượt công chuẩn · Chỉ tính ngày thuộc tháng đã khoá công (ngày thuộc tháng chưa khoá vào thẳng bảng công tháng đó) · Công chuyển tháng sau (công chênh) = công tăng + công giảm sau khi chặn công chuẩn, tự trả vào lương tháng sau khi công tháng sau được khoá; âm thì trừ · Phép đã chốt: ngày phép duyệt trước khi khoá công, đã nằm trong Công đã chốt · Onsite đã chốt: tự chốt khi khoá công; Báo cáo Onsite mở ra chốt lại thì số đổi theo · Phép chuyển tháng sau: phép duyệt sau khi khoá công (đơn bị huỷ thì trừ), đã nằm trong Công chuyển tháng sau · Onsite chuyển tháng sau: đơn duyệt sau mốc Chốt kỳ ở Báo cáo Onsite, tính bổ sung vào kỳ đầu tiên chưa chốt; phép duyệt muộn làm giảm ngày onsite đã chốt thì trừ · Hai số onsite không cộng vào công · Sau hạn khoá log task thì không log, không duyệt, không trả bù nữa. Bấm ▸ để xem từng timesheet.`}
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 text-[12px]">
           <span className="relative">
@@ -206,17 +243,7 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
               Bỏ lọc
             </button>
           )}
-          <span className="ml-auto flex items-center gap-1.5">
-            <Btn variant="success" icon={CheckCircle2} className="h-7 !px-2.5 text-[11.5px]" onClick={() => toggleProcessed(true)} data-testid="late-done">
-              Đánh dấu đã xử lý
-            </Btn>
-            <Btn icon={Undo2} className="h-7 !px-2.5 text-[11.5px]" onClick={() => toggleProcessed(false)}>
-              Bỏ đánh dấu
-            </Btn>
-            <span className="text-slate-500 ml-1.5">
-              {rows.length} nhân sự{sel.length > 0 && <> · đã chọn <b className="text-slate-700">{sel.length}</b></>}
-            </span>
-          </span>
+          <span className="ml-auto text-slate-500">{rows.length} nhân sự</span>
         </div>
         {colF.active.length > 0 && (
           <ColumnFilterBar active={colF.active} filters={colF.filters} labelOf={(k) => LABEL[k] || k} onRemove={(k) => colF.set(k, [])} onClear={colF.clear} className="border-b border-slate-200" />
@@ -225,22 +252,20 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
           <table className={erp.table} data-testid="late-table">
             <thead className="sticky top-0 z-10">
               <tr>
-                <th className={`${th} border-l-0 w-8 text-center`}>
-                  <input type="checkbox" checked={allSel} onChange={(e) => setSel(e.target.checked ? rows.map((r) => r.empId) : [])} className="accent-[#1f5fa8]" />
-                </th>
                 <th className={`${th} w-7`} />
                 <th className={`${th} text-left`}>Mã NV</th>
                 <th className={`${th} text-left`}>Tên nhân viên</th>
                 {thF('Division', 'division', 'text-left')}
-                {thF('Tháng phát sinh', 'month', 'text-center')}
-                {thF('Số timesheet', 'action', 'text-center')}
                 <th className={`${th} text-right`}>Công tăng</th>
                 <th className={`${th} text-right`}>Công giảm</th>
                 <th className={`${th} text-right`}>Công đã chốt</th>
-                <th className={`${th} text-right`}>Công chênh</th>
+                <th className={`${th} text-right`} title="Số ngày phép có lương đã duyệt trước khi khoá công, đã nằm trong Công đã chốt">Phép đã chốt</th>
+                <th className={`${th} text-right`} title="Số ngày onsite đang chốt ở Báo cáo Onsite; bên đó chốt lại thì số này đổi theo; không cộng vào công">Onsite đã chốt</th>
+                <th className={`${th} text-right`} title="Số ngày phép có lương được duyệt sau khi khoá công, chuyển sang tính lương tháng sau. Đã nằm trong Công chuyển tháng sau">Phép chuyển<br />tháng sau</th>
+                <th className={`${th} text-right`} title="Số ngày onsite duyệt sau mốc Chốt kỳ ở Báo cáo Onsite, tính bổ sung vào kỳ sau. Không cộng vào công">Onsite chuyển<br />tháng sau</th>
+                <th className={`${th} text-right`} title="Công tăng + công giảm sau khi chặn công chuẩn, trả vào lương tháng sau">Công chuyển<br />tháng sau</th>
                 <th className={`${th} text-right`}>Công sau điều chỉnh</th>
                 {thF('Trạng thái', 'status', 'text-left')}
-                <th className={`${th} border-r-0 text-left`}>Người / ngày xử lý</th>
               </tr>
             </thead>
             <tbody>
@@ -248,50 +273,43 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
                 const isOpen = open.includes(r.empId);
                 return (
                   <React.Fragment key={r.empId}>
-                    <tr className={`${erp.tr} ${sel.includes(r.empId) ? '!bg-[#eaf2fc]' : ''}`} data-testid={`late-row-${r.empId}`}>
-                      <td className={`${erp.td} border-l-0 text-center`}>
-                        <input type="checkbox" checked={sel.includes(r.empId)} className="accent-[#1f5fa8]" onChange={(e) => setSel(e.target.checked ? [...sel, r.empId] : sel.filter((x) => x !== r.empId))} />
-                      </td>
+                    <tr className={`${erp.tr}`} data-testid={`late-row-${r.empId}`}>
                       <td className={`${erp.td} text-center`}>
-                        <button type="button" onClick={() => setOpen(isOpen ? open.filter((x) => x !== r.empId) : [...open, r.empId])} className="text-[#1f5fa8] hover:text-[#184c88]" title="Xem từng timesheet" data-testid={`late-expand-${r.empId}`}>
+                        <button type="button" onClick={() => setOpen(isOpen ? open.filter((x) => x !== r.empId) : [...open, r.empId])} className="text-[#1f5fa8] hover:text-[#184c88]" title="Xem từng khoản" data-testid={`late-expand-${r.empId}`}>
                           {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </button>
                       </td>
                       <td className={`${erp.td} ${erp.code} whitespace-nowrap`}>{r.empId}</td>
                       <td className={`${erp.td} font-semibold whitespace-nowrap`}>{r.fullName}</td>
                       <td className={`${erp.td} whitespace-nowrap`}>{r.division}</td>
-                      <td className={`${erp.td} text-center`}>{fmtMonth(r.month)}</td>
-                      <td className={`${erp.td} text-center`}>{r.changes.length}</td>
                       <td className={`${erp.td} ${erp.num} ${tone(r.congUp)}`}>{r.congUp ? signed(r.congUp) : '—'}</td>
                       <td className={`${erp.td} ${erp.num} ${tone(r.congDown)}`}>{r.congDown ? signed(r.congDown) : '—'}</td>
                       <td className={`${erp.td} ${erp.num}`}>{num(r.congChot)}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{r.phepChot ? num(r.phepChot) : '—'}</td>
+                      <td className={`${erp.td} ${erp.num}`}>{onsiteOf(r).days ? num(onsiteOf(r).days) : '—'}
+                        {onsiteOf(r).open && <span className="block text-[10.5px] text-amber-700" title="Có đơn onsite đã duyệt chưa chốt. HCNS vào Báo cáo Onsite để chốt lại">còn đơn chưa chốt</span>}
+                      </td>
+                      <td className={`${erp.td} ${erp.num} ${tone(r.phepNext)}`}>{r.phepNext ? signed(r.phepNext) : '—'}</td>
+                      <td className={`${erp.td} ${erp.num} ${tone(r.onsiteNext)}`}>{r.onsiteNext ? signed(r.onsiteNext) : '—'}
+                        {!!onsiteTarget(r) && onsiteTarget(r) !== payMonth(r) && <span className="block text-[10.5px] text-slate-500">kỳ {fmtMonth(onsiteTarget(r))}</span>}
+                      </td>
                       <td className={`${erp.td} ${erp.num} font-bold ${tone(r.cong)}`}>
-                        {signed(r.cong)}
+                        {r.cong ? signed(r.cong) : '—'}
                         {r.capped && (
-                          <span className="block text-[10.5px] font-normal text-amber-700" title={`Các timesheet cộng ${signed(r.congRaw)} công nhưng tổng công tháng không vượt công chuẩn ${standardDays(r.month)}`}>
+                          <span className="block text-[10.5px] font-normal text-amber-700" title={`Các khoản cộng ${signed(r.congRaw)} công nhưng tổng công tháng không vượt công chuẩn ${standardDays(r.month)}`}>
                             đã chặn ở công chuẩn
                           </span>
                         )}
                       </td>
                       <td className={`${erp.td} ${erp.num} font-semibold`}>{num(r.congChot + r.cong)}</td>
                       <td className={erp.td}>
-                        <Tag cls={PROC_CLS[r.status]}>{STATUS_LABEL[r.status]}</Tag>
-                      </td>
-                      <td className={`${erp.td} border-r-0 whitespace-nowrap text-[11.5px] text-slate-600`}>
-                        {r.processed ? (
-                          <>
-                            {r.processed.by}
-                            <span className="block text-slate-400">{fmtDateTime(r.processed.at)}</span>
-                          </>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
+                        <Tag cls={PROC_CLS[r.status]}>{STATUS_LABEL[r.status]} vào lương {fmtMonth(payMonth(r))}</Tag>
                       </td>
                     </tr>
                     {isOpen && (
                       <tr>
                         <td colSpan={14} className="border border-slate-200 border-x-0 bg-[#f4f7fb] px-4 py-2.5">
-                          <table className={`${erp.table} bg-white`}>
+                          {r.changes.length > 0 && <table className={`${erp.table} bg-white`}>
                             <thead>
                               <tr>
                                 {['Tuần', 'Dự án', 'PM', 'Hành động', 'Người thao tác', 'Thời điểm', 'Ngày tính'].map((h) => (
@@ -321,7 +339,31 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </table>}
+                          {carriedBy(r).length > 0 && (
+                            <table className={`${erp.table} bg-white ${r.changes.length ? 'mt-2' : ''}`} data-testid={`late-onsite-${r.empId}`}>
+                              <thead>
+                                <tr>
+                                  {['Ngày onsite', 'Đơn onsite', 'Loại', 'Duyệt lúc', 'Ngày công', 'Chuyển vào kỳ', 'Trạng thái'].map((h) => (
+                                    <th key={h} className={`${erp.th} !bg-[#f3f6fa] !text-slate-600 ${h === 'Ngày công' ? 'text-right' : 'text-left'}`}>{h}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {carriedBy(r).map((d) => (
+                                  <tr key={`${d.date}|${d.claw}|${d.target}`} className="hover:bg-[#eaf2fc]">
+                                    <td className={erp.td}>{fmtDate(d.date)}</td>
+                                    <td className={`${erp.td} ${erp.code}`}>{d.codes}</td>
+                                    <td className={erp.td}>{d.claw ? 'Truy thu do phép duyệt muộn' : 'Bổ sung'}</td>
+                                    <td className={erp.td}>{fmtDateTime(d.approvedAt)}</td>
+                                    <td className={`${erp.td} ${erp.num} ${tone(d.unit)}`}>{signed(d.unit)}</td>
+                                    <td className={erp.td}>{fmtMonth(d.target)}</td>
+                                    <td className={erp.td}>{d.done ? 'Đã chốt ở Báo cáo Onsite' : 'Chưa chốt ở Báo cáo Onsite'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
                         </td>
                       </tr>
                     )}
@@ -331,7 +373,7 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
               {!rows.length && (
                 <tr>
                   <td colSpan={14} className={`${erp.td} border-x-0 py-8 text-center text-slate-400`}>
-                    {all.length ? 'Không có nhân sự nào phù hợp.' : `Không có công phát sinh sau chốt cho kỳ ${fmtMonth(period)}.`}
+                    {all.length ? 'Không có nhân sự nào phù hợp.' : `Không có công phát sinh sau khoá của tháng ${fmtMonth(month)}.`}
                   </td>
                 </tr>
               )}
@@ -339,15 +381,18 @@ export const AttendanceLateReport: React.FC<{ period: string; onPeriodChange: (m
             {rows.length > 0 && (
               <tfoot className="sticky bottom-0">
                 <tr className={erp.totalRow}>
-                  <td colSpan={6} className={`${erp.td} border-l-0`}>
+                  <td colSpan={4} className={`${erp.td} border-l-0`}>
                     TỔNG ({rows.length} nhân sự)
                   </td>
-                  <td className={`${erp.td} text-center`}>{sum(rows, (r) => r.changes.length)}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.congUp))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.congDown))}</td>
                   <td className={erp.td} />
+                  <td className={`${erp.td} ${erp.num}`}>{num(sum(rows, (r) => r.phepChot))}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{num(sum(rows, (r) => onsiteOf(r).days))}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.phepNext))}</td>
+                  <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.onsiteNext))}</td>
                   <td className={`${erp.td} ${erp.num}`}>{signed(sum(rows, (r) => r.cong))}</td>
-                  <td colSpan={3} className={`${erp.td} border-r-0`} />
+                  <td colSpan={2} className={`${erp.td} border-r-0`} />
                 </tr>
               </tfoot>
             )}
@@ -372,20 +417,20 @@ const SimulateModal: React.FC<{ month: string; closed: boolean; onClose: () => v
   const h = (s: string) => Math.max(0, Math.min(24, Number(s.replace(',', '.')) || 0));
 
   const submit = () => {
-    if (!closed) return flash(`Tháng ${fmtMonth(month)} chưa chốt công — thay đổi đi thẳng vào bảng công, không vào báo cáo.`, 'error');
+    if (!closed) return flash(`Tháng ${fmtMonth(month)} chưa khoá công của ai — thay đổi đi thẳng vào bảng công, không vào báo cáo.`, 'error');
     if (!date.startsWith(month)) return flash(`Ngày làm việc phải thuộc tháng ${fmtMonth(month)}.`, 'error');
     if (h(before) === h(after)) return flash('Giờ trước và giờ sau bằng nhau — không có chênh lệch.', 'error');
     const d = new Date(date);
     const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
     const weekFrom = `${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
-    const byHr = action === 'FORCE_APPROVE' || action === 'UNLOCK_APPROVE';
-    addLateChange({ empId, weekFrom, project, pm: 'PHẠM TIẾN ĐẠT', actor: byHr ? CURRENT_HR : 'PHẠM TIẾN ĐẠT', action, days: [{ date, before: h(before), after: h(after), other: h(other) }] });
-    flash('Đã ghi nhận thay đổi sau chốt vào báo cáo');
+    const byHr = action === 'FORCE_APPROVE' || action === 'UNLOCK_APPROVE' || action === 'STAFF_LOG';
+    addLateChange({ empId, weekFrom, project: action === 'LEAVE_APPROVE' ? 'Nghỉ phép' : project, pm: action === 'STAFF_LOG' ? '—' : 'PHẠM TIẾN ĐẠT', actor: byHr ? CURRENT_HR : 'PHẠM TIẾN ĐẠT', action, days: [{ date, before: h(before), after: h(after), other: h(other) }] });
+    flash('Đã ghi nhận thay đổi sau khoá vào báo cáo');
     onClose();
   };
   return (
     <AttModal
-      title="Giả lập PM / HCNS thao tác sau chốt"
+      title="Giả lập PM / HCNS thao tác sau khoá"
       icon={FlaskConical}
       onClose={onClose}
       width="max-w-xl"
@@ -402,7 +447,7 @@ const SimulateModal: React.FC<{ month: string; closed: boolean; onClose: () => v
       }
     >
       <div className="px-3 py-2 rounded-[3px] border border-violet-200 bg-violet-50 text-[11.5px] text-violet-900">
-        Chỉ có trong prototype — mô phỏng một lần PM / HCNS thao tác timesheet sau khi tháng {fmtMonth(month)} đã chốt công.
+        Chỉ có trong prototype — mô phỏng một lần PM / HCNS thao tác timesheet sau khi tháng {fmtMonth(month)} đã khoá công.
       </div>
       <div className="space-y-2">
         <FormRow label="Nhân viên" required>

@@ -18,6 +18,7 @@ import {
   GuaranteeDraft,
   GuaranteeKind,
   LineDraft,
+  LEN,
   Loan,
   LoanDraft,
   addMonths,
@@ -25,19 +26,25 @@ import {
   allocPct,
   allowedFor,
   assetCredit,
+  bankCode,
   daysBetween,
   dmy,
+  entityCode,
   getLoans,
+  guaranteeActive,
   isCurrentLine,
   interestSchedule,
+  lastExpiredLine,
   guaranteeName,
   kindInfo,
   lineFor,
   lineStateOf,
   loanActions,
   money,
-  outstanding,
+  outstandingAll,
+  principalPaidAll,
   r2,
+  r4,
   ratioOf,
   todayIso,
   useLoans,
@@ -99,6 +106,33 @@ export const parseNum = (t: string) => {
   const v = Number(t.replace(/,/g, '').replace(/[^\d.]/g, ''));
   return Number.isFinite(v) ? r2(v) : 0;
 };
+/** Tỷ lệ, lãi suất (%): dấu phẩy hoặc dấu chấm đều là dấu thập phân (8,5 = 8.5). */
+export const parsePct = (t: string) => parseNum(t.replace(',', '.'));
+/** Chữ trong ô lãi suất: chỉ số và 1 dấu thập phân, tối đa 4 chữ số sau dấu (Q-964). */
+export const rateText = (raw: string) => {
+  const m = raw.replace(/[^\d.,]/g, '').match(/^(\d*)(?:([.,])(\d{0,4}))?/);
+  return m ? `${m[1]}${m[2] || ''}${m[3] || ''}` : '';
+};
+const RateInput: React.FC<{ value: number; onChange: (v: number) => void; bad?: boolean; testid?: string }> = ({ value, onChange, bad, testid }) => {
+  const [text, setText] = useState(value ? String(value) : '');
+  return (
+    <input
+      inputMode="decimal"
+      value={text}
+      onChange={(ev) => {
+        const t = rateText(ev.target.value);
+        setText(t);
+        onChange(r4(Number(t.replace(',', '.')) || 0));
+      }}
+      className={`${INP} text-right ${badCls(bad)}`}
+      data-testid={testid}
+    />
+  );
+};
+/** File đính kèm của khế ước vay (Q-972). */
+const FILE_LIMIT = { exts: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.jpg', '.jpeg', '.png'], maxMb: 10, text: 'PDF, Word, Excel, ảnh (JPG, PNG); tối đa 10 MB mỗi file' };
+/** Lỗi lãi suất (Q-981): > 0 và < 100 %/năm. */
+export const RATE_RANGE = 'Lãi suất phải lớn hơn 0 và nhỏ hơn 100 %/năm';
 /** Định dạng chuỗi đang gõ: thêm dấu phẩy hàng nghìn ngay khi nhập, giữ tối đa 2 chữ số thập phân (vd "6999999" ⇒ "6,999,999"). */
 export const liveFormat = (raw: string) => {
   const t = raw.replace(/[^\d.]/g, '');
@@ -148,7 +182,7 @@ export const NumInput: React.FC<{ value: number; onChange: (v: number) => void; 
     </div>
   );
 };
-/** Chọn ngân hàng / đơn vị từ danh mục; mục cuối "+ Thêm mới" tạo ngay tại popup. */
+/** Chọn ngân hàng / đơn vị từ danh mục. Ngân hàng có mục cuối "+ Thêm ngân hàng mới…"; đơn vị vay chỉ chọn trong danh mục Công ty (Q-1000). */
 const CatalogSelect: React.FC<{ kind: 'bank' | 'entity'; value: string; onChange: (id: string) => void; bad?: boolean; testid?: string }> = ({ kind, value, onChange, bad, testid }) => {
   const st = useLoans();
   const list = kind === 'bank' ? st.banks : st.entities;
@@ -160,14 +194,14 @@ const CatalogSelect: React.FC<{ kind: 'bank' | 'entity'; value: string; onChange
     return (
       <div>
         <div className="flex gap-1">
-          <input autoFocus value={code} onChange={(e) => (setCode(e.target.value), setErr(''))} placeholder="Mã" className={`${erp.input} h-9 w-20`} data-testid={testid ? `${testid}-code` : undefined} />
-          <input value={name} onChange={(e) => (setName(e.target.value), setErr(''))} placeholder={kind === 'bank' ? 'Tên ngân hàng' : 'Tên đơn vị'} className={`${erp.input} h-9 flex-1 min-w-0`} data-testid={testid ? `${testid}-name` : undefined} />
+          <input autoFocus value={code} maxLength={LEN.code} onChange={(e) => (setCode(e.target.value), setErr(''))} placeholder="Mã" className={`${erp.input} h-9 w-20`} data-testid={testid ? `${testid}-code` : undefined} />
+          <input value={name} maxLength={LEN.name} onChange={(e) => (setName(e.target.value), setErr(''))} placeholder="Tên ngân hàng" className={`${erp.input} h-9 flex-1 min-w-0`} data-testid={testid ? `${testid}-name` : undefined} />
           <Btn
             variant="primary"
             icon={Check}
             className="!h-9 !px-2"
             onClick={() => {
-              const r = kind === 'bank' ? loanActions.addBank(code, name) : loanActions.addEntity(code, name);
+              const r = loanActions.addBank(code, name);
               if (typeof r !== 'string') return setErr(r.error);
               onChange(r);
               setAdding(false);
@@ -189,7 +223,7 @@ const CatalogSelect: React.FC<{ kind: 'bank' | 'entity'; value: string; onChange
           {x.code} — {x.name}
         </option>
       ))}
-      <option value="__new">+ Thêm {kind === 'bank' ? 'ngân hàng' : 'đơn vị'} mới…</option>
+      {kind === 'bank' && <option value="__new">+ Thêm ngân hàng mới…</option>}
     </select>
   );
 };
@@ -202,12 +236,27 @@ const ErrBox: React.FC<{ errors: Record<string, string>; show: boolean }> = ({ e
   ) : null;
 
 /** Khung "Còn được dùng" khi tạo khoản vay / bảo lãnh: còn theo hạn mức, còn theo TSBĐ, được dùng = nhỏ hơn. */
-const AllowBox: React.FC<{ bankId: string; entityId: string; kind: GuaranteeKind | 'V'; date: string; except?: { exceptLoan?: string; exceptGuarantee?: string } }> = ({ bankId, entityId, kind, date, except }) => {
+type Except = { exceptLoan?: string; exceptGuarantee?: string };
+/** Vì sao cặp không có hợp đồng hạn mức đang áp dụng tại ngày giao dịch (Q-115): chưa có hợp đồng / đã hết hạn / chưa tới ngày hiệu lực / thiếu ngày. */
+const noLineReason = (lines: CreditLine[], bankId: string, entityId: string, date: string): { kind: 'none' | 'expired' | 'notyet'; text: string; line?: CreditLine } => {
+  const ls = lines.filter((c) => c.bankId === bankId && c.entityId === entityId);
+  if (!ls.length) return { kind: 'none', text: 'Chưa có hợp đồng hạn mức của ngân hàng – đơn vị này' };
+  const exp = lastExpiredLine(lines, bankId, entityId, date);
+  if (exp) return { kind: 'expired', text: `Hạn mức đã hết hạn ngày ${dmy(exp.to)}`, line: exp };
+  const next = ls.filter((c) => c.from && c.to && c.from > date).sort((x, y) => x.from.localeCompare(y.from))[0];
+  const base = `Chưa có hợp đồng hạn mức hiệu lực tại ngày ${dmy(date)}`;
+  return { kind: 'notyet', line: next || ls[0], text: next ? `${base} — hợp đồng gần nhất hiệu lực từ ${dmy(next.from)}` : `${base} — hợp đồng thiếu ngày hiệu lực, bổ sung đủ 2 ngày trước` };
+};
+/** Khung "Còn được dùng" tính tại ngày giao dịch (giải ngân / phát hành — Q-127). `ratio`: tỷ lệ của chính bảo lãnh (Q-967). */
+const AllowBox: React.FC<{ bankId: string; entityId: string; kind: GuaranteeKind | 'V'; date: string; except?: Except; ratio?: number }> = ({ bankId, entityId, kind, date, except, ratio }) => {
   const st = useLoans();
   if (!bankId || !entityId) return <p className="text-[11.5px] text-slate-500">Chọn ngân hàng và đơn vị để xem hạn mức còn được dùng.</p>;
-  const a = allowedFor(st, bankId, entityId, kind, except);
-  if (!a.line) return <p className="text-[11.5px] text-rose-600 font-semibold">Chưa có hợp đồng hạn mức của cặp ngân hàng – đơn vị này. Thêm hạn mức trước.</p>;
-  const ls = lineStateOf(a.line);
+  const at = date || todayIso();
+  const a = allowedFor(st, bankId, entityId, kind, { ...except, date: at, ratio });
+  const why = a.line ? undefined : noLineReason(st.lines, bankId, entityId, at);
+  if (why?.kind === 'none') return <p className="text-[11.5px] text-rose-600 font-semibold">Chưa có hợp đồng hạn mức của cặp ngân hàng – đơn vị này. Thêm hạn mức trước.</p>;
+  const shown = (a.line || why?.line)!;
+  const ls = lineStateOf(shown, at);
   return (
     <div className="grid grid-cols-3 gap-2 text-[11.5px] bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2" data-testid="ln-allow">
       <div>
@@ -216,34 +265,60 @@ const AllowBox: React.FC<{ bankId: string; entityId: string; kind: GuaranteeKind
       </div>
       <div>
         <div className="text-slate-500">Còn theo TSBĐ</div>
-        <b className="tabular-nums">{a.byColl === null ? 'Không yêu cầu TSBĐ' : money(a.byColl)}</b>
+        <b className="tabular-nums">{!a.line ? '—' : a.byColl === null ? 'Không yêu cầu TSBĐ' : money(a.byColl)}</b>
       </div>
       <div>
         <div className="text-slate-500">Được dùng tối đa</div>
         <b className="tabular-nums text-[#1f5fa8]">{money(a.allowed)}</b>
       </div>
       <div className="col-span-3 text-slate-500">
-        Hạn mức {a.line.number || '(chưa nhập số HĐ)'} · {dmy(a.line.from) || '—'} – {dmy(a.line.to) || '—'} · <b className={ls === 'Đã hết hạn' ? 'text-rose-600' : ls === 'Thiếu ngày hiệu lực' ? 'text-amber-700' : 'text-emerald-700'}>{ls}</b>
-        {date && a.line.to && date > a.line.to && <span className="text-rose-600"> · ngày {dmy(date)} sau ngày hết hạn hạn mức</span>}
+        Hạn mức {shown.number || '(chưa nhập số HĐ)'} · {dmy(shown.from) || '—'} – {dmy(shown.to) || '—'} · <b className={ls === 'Đã hết hạn' ? 'text-rose-600' : a.line ? 'text-emerald-700' : 'text-amber-700'}>{ls}</b>
+        {why?.kind === 'expired' && <span className="text-rose-600"> · ngày {dmy(at)} sau ngày hết hạn hạn mức</span>}
+        {why?.kind === 'notyet' && <span className="text-amber-700"> · chưa áp dụng được cho ngày {dmy(at)}</span>}
+        {at !== todayIso() && a.line && <span> · số tính tại ngày {dmy(at)}</span>}
       </div>
     </div>
   );
 };
-/** Kiểm tra hạn mức khi tạo / sửa khoản: có hạn mức, chưa hết hạn, không vượt số được dùng. */
-const limitErrors = (bankId: string, entityId: string, kind: GuaranteeKind | 'V', amount: number, date: string, except: { exceptLoan?: string; exceptGuarantee?: string }, keep = 0) => {
-  const e: Record<string, string> = {};
-  if (!bankId || !entityId || !amount) return e;
+/** 1 khoản cần kiểm hạn mức: `amount` = phần chiếm hạn mức (khế ước: còn nợ; bảo lãnh: giá trị). */
+interface LimitItem {
+  bankId: string;
+  entityId: string;
+  kind: GuaranteeKind | 'V';
+  amount: number;
+  date: string;
+  /** Tỷ lệ TSBĐ cố định của bảo lãnh. */
+  ratio?: number;
+}
+/**
+ * Kiểm hạn mức khi tạo / sửa khoản, mọi số tính tại ngày giao dịch (Q-127).
+ *  - Thêm mới: phải có hợp đồng áp dụng tại ngày đó và không vượt Được dùng tối đa.
+ *  - Sửa (`prev` = bản đang lưu): chỉ gọi khi đổi trường ảnh hưởng (Q-128). Cùng hợp đồng mà không tăng số tiền, hoặc mức vượt không tăng
+ *    (kể cả cặp đã mất hợp đồng — Q-968, Q-986) ⇒ cho lưu, trả `warn` để báo còn vượt sau khi lưu.
+ */
+const checkLimit = (x: LimitItem, except: Except, what: 'khế ước' | 'bảo lãnh', prev?: LimitItem): { error?: string; warn?: string } => {
+  if (!x.bankId || !x.entityId || !x.date || !(x.amount > 0)) return {};
   const st = getLoans();
-  const a = allowedFor(st, bankId, entityId, kind, except);
-  if (!a.line) {
-    e.limit = 'Chưa có hợp đồng hạn mức của ngân hàng – đơn vị này';
-    return e;
+  const at = (y: LimitItem) => {
+    const a = allowedFor(st, y.bankId, y.entityId, y.kind, { ...except, date: y.date, ratio: y.ratio });
+    return { a, over: Math.max(0, r2(y.amount - a.allowed)) };
+  };
+  const n = at(x);
+  if (!n.over) return {};
+  const samePair = !!prev && prev.bankId === x.bankId && prev.entityId === x.entityId;
+  if (prev && samePair) {
+    const o = at(prev);
+    const sameLine = prev.kind === x.kind && !!n.a.line && n.a.line.id === o.a.line?.id && x.amount <= prev.amount;
+    if (sameLine || n.over <= o.over)
+      return {
+        warn: `${what === 'khế ước' ? 'Khế ước' : 'Bảo lãnh'} vẫn vượt số được dùng tối đa ${money(n.over)} VNĐ của cặp ${bankCode(x.bankId)} – ${entityCode(x.entityId)}${n.a.line ? '' : ` (không có hợp đồng hạn mức áp dụng tại ngày ${dmy(x.date)})`} — ${what === 'khế ước' ? 'trả gốc' : 'tất toán bớt'}, bổ sung tài sản hoặc cấp lại hạn mức.`,
+      };
   }
-  const line = lineFor(st.lines, bankId, entityId, date || todayIso())!;
-  if (line.to && (date || todayIso()) > line.to) e.limit = `Hạn mức đã hết hạn ngày ${dmy(line.to)} — cần cấp lại hạn mức trước khi tạo mới`;
-  // keep = số đang chiếm của khoản đang sửa: sửa thông tin khác mà không tăng số tiền thì không chặn
-  else if (amount > Math.max(a.allowed, keep) + 0.001) e.limit = `Vượt số được dùng ${money(a.allowed)} VNĐ (còn theo hạn mức ${money(a.byLimit)}${a.byColl === null ? '' : `, còn theo TSBĐ ${money(a.byColl)}`})`;
-  return e;
+  if (!n.a.line) {
+    const why = noLineReason(st.lines, x.bankId, x.entityId, x.date);
+    return { error: why.kind === 'expired' ? `${why.text} — cần cấp lại hạn mức trước khi ${prev ? `sửa ${what}` : 'tạo mới'}` : why.text };
+  }
+  return { error: `Vượt số được dùng ${money(n.a.allowed)} VNĐ (còn theo hạn mức ${money(n.a.byLimit)}${n.a.byColl === null ? '' : `, còn theo TSBĐ ${money(n.a.byColl)}`})` };
 };
 
 // ==========================================================================
@@ -266,7 +341,7 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
   const pct = (k: 'ratioLoan' | 'ratioBltt' | 'ratioLc' | 'ratioBltu' | 'ratioBldt' | 'ratioBlthhd' | 'ratioBlbh' | 'ratioBlOther', label: string) => (
     <Field label={label} error={touched ? e[k] : undefined}>
       <div className="relative">
-        <input inputMode="decimal" defaultValue={d[k] || ''} onChange={(ev) => set(k, parseNum(ev.target.value))} placeholder="0 = không yêu cầu TSBĐ" className={`${INP} pr-7 text-right`} data-testid={`ln-${k}`} />
+        <input inputMode="decimal" defaultValue={d[k] || ''} onChange={(ev) => set(k, parsePct(ev.target.value))} placeholder="0 = không yêu cầu TSBĐ" className={`${INP} pr-7 text-right`} data-testid={`ln-${k}`} />
         <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">%</span>
       </div>
     </Field>
@@ -298,13 +373,13 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
           <CatalogSelect kind="bank" value={d.bankId} onChange={(v) => set('bankId', v)} bad={touched && !!e.bank} testid="ln-line-bank" />
         </Field>
         <Field label="Chi nhánh ngân hàng">
-          <input value={d.branch} onChange={(ev) => set('branch', ev.target.value)} className={INP} />
+          <input value={d.branch} maxLength={LEN.name} onChange={(ev) => set('branch', ev.target.value)} className={INP} />
         </Field>
         <Field label="Pháp nhân" required error={touched ? e.entity : undefined}>
           <CatalogSelect kind="entity" value={d.entityId} onChange={(v) => set('entityId', v)} bad={touched && !!e.entity} testid="ln-line-entity" />
         </Field>
         <Field label="Số hợp đồng">
-          <input value={d.number} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-line-number" />
+          <input value={d.number} maxLength={LEN.code} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-line-number" />
         </Field>
         <Field label="Hiệu lực từ" hint="Chu kỳ hạn mức 12 tháng">
           <input type="date" value={d.from} onChange={(ev) => setD((p) => ({ ...p, from: ev.target.value, to: p.to || (ev.target.value ? addMonths(ev.target.value, 12) : '') }))} className={INP} data-testid="ln-line-from" />
@@ -337,13 +412,13 @@ export const LineModal: React.FC<{ line?: CreditLine; onClose: () => void; onSav
         </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        Mỗi loại có tỷ lệ TSBĐ riêng. Vay, bảo lãnh thanh toán (BLTT) và LC dùng hạn mức thứ nhất; các bảo lãnh còn lại dùng hạn mức bảo lãnh khác. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Còn được dùng của mỗi nhóm = hạn mức của nhóm − đã sử dụng của nhóm đó.
+        Mỗi loại có tỷ lệ TSBĐ riêng. Vay, bảo lãnh thanh toán (BLTT) và LC dùng hạn mức thứ nhất; các bảo lãnh còn lại dùng hạn mức bảo lãnh khác. Tỷ lệ ở đây được lấy cố định vào bảo lãnh lúc phát hành. Còn được dùng của mỗi nhóm = hạn mức của nhóm − đã sử dụng của cả 2 nhóm.
       </p>
       <Field label="Ghi chú">
-        <input value={d.note} onChange={(ev) => set('note', ev.target.value)} className={INP} />
+        <input value={d.note} maxLength={LEN.text} onChange={(ev) => set('note', ev.target.value)} className={INP} />
       </Field>
       <Field label="File hợp đồng">
-        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact />
+        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact limit={FILE_LIMIT} />
       </Field>
     </Modal>
   );
@@ -360,7 +435,11 @@ export const LoanModal: React.FC<{ loan?: Loan; onClose: () => void; onSaved: (m
   const set = <K extends keyof LoanDraft>(k: K, v: LoanDraft[K]) => setD((p) => ({ ...p, [k]: v }));
   const line = d.bankId && d.entityId ? lineFor(st.lines, d.bankId, d.entityId, d.disburseDate || todayIso()) : undefined;
   const ratio = ratioOf(line, 'V');
-  const paid = loan ? loan.amount - outstanding(loan) : 0;
+  /** Bản mới nhất của khế ước đang sửa (người khác có thể vừa trả gốc). */
+  const cur = loan ? st.loans.find((x) => x.id === loan.id) || loan : undefined;
+  const paid = cur ? principalPaidAll(cur) : 0;
+  const firstRepay = cur?.repayments.map((x) => x.date).sort()[0];
+  const firstRate = (cur?.rateChanges || []).map((x) => x.date).sort()[0];
   const e: Record<string, string> = {};
   if (!d.bankId) e.bank = 'Chọn ngân hàng';
   if (!d.entityId) e.entity = 'Chọn đơn vị';
@@ -368,15 +447,35 @@ export const LoanModal: React.FC<{ loan?: Loan; onClose: () => void; onSaved: (m
   if (!d.amount) e.amount = 'Nhập giá trị vay';
   else if (loan && d.amount < paid) e.amount = `Giá trị vay không nhỏ hơn số đã trả gốc ${money(paid)}`;
   if (!(d.rate > 0)) e.rate = 'Nhập lãi suất';
+  else if (d.rate >= 100) e.rate = RATE_RANGE;
   if (!d.disburseDate) e.disb = 'Chọn ngày giải ngân';
+  else {
+    // Không để ngày giải ngân lệch bản ghi con đã có (Q-149)
+    const bad = [
+      firstRepay && d.disburseDate > firstRepay ? `không sau lần trả gốc sớm nhất ${dmy(firstRepay)}` : '',
+      firstRate && d.disburseDate >= firstRate ? `phải trước lần đổi lãi suất sớm nhất ${dmy(firstRate)}` : '',
+    ].filter(Boolean);
+    if (bad.length) e.disb = `Ngày giải ngân ${bad.join(', ')}`;
+  }
   if (!d.dueDate) e.due = 'Chọn ngày đến hạn';
   else if (d.disburseDate && d.dueDate <= d.disburseDate) e.due = 'Ngày đến hạn phải sau ngày giải ngân';
-  Object.assign(e, limitErrors(d.bankId, d.entityId, 'V', d.amount - (loan ? paid : 0), d.disburseDate, { exceptLoan: loan?.id }, loan && loan.bankId === d.bankId && loan.entityId === d.entityId ? outstanding(loan) : 0));
+  // Sửa: chỉ kiểm hạn mức khi đổi giá trị, ngân hàng, đơn vị, ngày giải ngân (Q-128)
+  const limitTouched = !cur || cur.amount !== d.amount || cur.bankId !== d.bankId || cur.entityId !== d.entityId || cur.disburseDate !== d.disburseDate;
+  const lim: { error?: string; warn?: string } = limitTouched
+    ? checkLimit(
+        { bankId: d.bankId, entityId: d.entityId, kind: 'V', amount: r2(d.amount - paid), date: d.disburseDate },
+        { exceptLoan: cur?.id },
+        'khế ước',
+        cur && { bankId: cur.bankId, entityId: cur.entityId, kind: 'V', amount: outstandingAll(cur), date: cur.disburseDate },
+      )
+    : {};
+  if (lim.error) e.limit = lim.error;
   const over6 = d.disburseDate && d.dueDate && d.dueDate > addMonths(d.disburseDate, 6);
   const save = () => {
     setTouched(true);
     if (Object.keys(e).length) return;
-    loanActions.saveLoan(loan?.id || null, { ...d, purpose: d.purpose.trim(), number: d.number.trim() }, ACTOR);
+    // Từ chối (khế ước vừa bị xoá) ⇒ đóng popup, thông báo hiện ở màn
+    if (!loanActions.saveLoan(loan?.id || null, { ...d, purpose: d.purpose.trim(), number: d.number.trim() }, ACTOR, lim.warn ? [lim.warn] : [])) return onClose();
     onSaved(loan ? 'Đã lưu khế ước' : `Đã thêm khế ước ${money(d.amount)} VNĐ`);
   };
   return (
@@ -403,13 +502,13 @@ export const LoanModal: React.FC<{ loan?: Loan; onClose: () => void; onSaved: (m
           <CatalogSelect kind="entity" value={d.entityId} onChange={(v) => set('entityId', v)} bad={touched && !!e.entity} testid="ln-loan-entity" />
         </Field>
         <Field label="Mục đích" required error={touched ? e.purpose : undefined} className="sm:col-span-2">
-          <input value={d.purpose} onChange={(ev) => set('purpose', ev.target.value)} placeholder="VD: Giải ngân thanh toán lương, nhà cung cấp…" className={`${INP} ${badCls(touched && !!e.purpose)}`} data-testid="ln-loan-purpose" />
+          <input value={d.purpose} maxLength={LEN.text} onChange={(ev) => set('purpose', ev.target.value)} placeholder="VD: Giải ngân thanh toán lương, nhà cung cấp…" className={`${INP} ${badCls(touched && !!e.purpose)}`} data-testid="ln-loan-purpose" />
         </Field>
         <Field label="Giá trị vay" required error={touched ? e.amount : undefined}>
           <NumInput value={d.amount} onChange={(v) => set('amount', v)} bad={touched && !!e.amount} testid="ln-loan-amount" />
         </Field>
         <Field label="Lãi suất (%/năm)" required error={touched ? e.rate : undefined}>
-          <input inputMode="decimal" defaultValue={d.rate || ''} onChange={(ev) => set('rate', parseNum(ev.target.value))} className={`${INP} text-right ${badCls(touched && !!e.rate)}`} data-testid="ln-loan-rate" />
+          <RateInput value={d.rate} onChange={(v) => set('rate', v)} bad={touched && !!e.rate} testid="ln-loan-rate" />
         </Field>
         <Field label="Giá trị TSBĐ cần có" hint={`Công thức = Giá trị vay × Tỷ lệ TSBĐ theo hạn mức${line ? ` (${ratio}%)` : ''}`} className="sm:col-span-2">
           <input readOnly value={d.amount && line ? (ratio ? money(r2((d.amount * ratio) / 100)) : 'Không yêu cầu TSBĐ (tỷ lệ 0%)') : 'Tự tính'} className={`${INP} bg-[#eef4fb] text-slate-700`} data-testid="ln-loan-tsbd" />
@@ -426,24 +525,27 @@ export const LoanModal: React.FC<{ loan?: Loan; onClose: () => void; onSaved: (m
           <input type="date" value={d.dueDate} min={d.disburseDate} onChange={(ev) => set('dueDate', ev.target.value)} className={`${INP} ${badCls(touched && !!e.due)}`} data-testid="ln-loan-due" />
         </Field>
         <Field label="Số khế ước vay">
-          <input value={d.number} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-loan-number" />
+          <input value={d.number} maxLength={LEN.code} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-loan-number" />
         </Field>
       </div>
       <AllowBox bankId={d.bankId} entityId={d.entityId} kind="V" date={d.disburseDate} except={{ exceptLoan: loan?.id }} />
       {touched && e.limit && <p className="text-[12px] text-rose-600 font-semibold">{e.limit}</p>}
       <Field label="File đính kèm">
-        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact />
+        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact limit={FILE_LIMIT} />
       </Field>
       <Field label="Ghi chú">
-        <input value={d.note} onChange={(ev) => set('note', ev.target.value)} className={INP} />
+        <input value={d.note} maxLength={LEN.text} onChange={(ev) => set('note', ev.target.value)} className={INP} />
       </Field>
     </Modal>
   );
 };
 
 /** Trả gốc: ngày, số tiền (≤ dư nợ). Đến hạn bắt buộc trả hết 100%. */
-export const RepayModal: React.FC<{ loan: Loan; onClose: () => void; onSaved: (msg: string) => void }> = ({ loan, onClose, onSaved }) => {
-  const rest = outstanding(loan);
+export const RepayModal: React.FC<{ loan: Loan; onClose: () => void; onSaved: (msg: string) => void }> = ({ loan: loan0, onClose, onSaved }) => {
+  const st = useLoans();
+  const loan = st.loans.find((x) => x.id === loan0.id) || loan0;
+  // Dư nợ sau MỌI lần trả đã ghi, kể cả lần ghi ngày tương lai (Q-956) — không cho trả quá
+  const rest = outstandingAll(loan);
   const [date, setDate] = useState(todayIso());
   const [amount, setAmount] = useState(rest);
   const [note, setNote] = useState('');
@@ -456,7 +558,7 @@ export const RepayModal: React.FC<{ loan: Loan; onClose: () => void; onSaved: (m
   const save = () => {
     setTouched(true);
     if (Object.keys(e).length) return;
-    loanActions.addRepayment(loan.id, date, amount, note.trim(), ACTOR);
+    if (!loanActions.addRepayment(loan.id, date, amount, note.trim(), ACTOR)) return onClose();
     onSaved(amount >= rest ? 'Đã tất toán khế ước' : `Đã ghi trả gốc ${money(amount)} VNĐ`);
   };
   return (
@@ -491,7 +593,7 @@ export const RepayModal: React.FC<{ loan: Loan; onClose: () => void; onSaved: (m
         <NumInput value={amount} onChange={setAmount} bad={touched && !!e.amount} testid="ln-repay-amount" />
       </Field>
       <Field label="Ghi chú / chứng từ">
-        <input value={note} onChange={(ev) => setNote(ev.target.value)} className={INP} />
+        <input value={note} maxLength={LEN.text} onChange={(ev) => setNote(ev.target.value)} className={INP} />
       </Field>
       {(() => {
         // Xem trước lãi của kỳ chứa ngày trả sau khi ghi lần trả này (trả hết ⇒ kỳ cuối chốt tại ngày trả)
@@ -536,9 +638,15 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
   const [touched, setTouched] = useState(false);
   const set = <K extends keyof GuaranteeDraft>(k: K, v: GuaranteeDraft[K]) => setD((p) => ({ ...p, [k]: v }));
   const line = d.bankId && d.entityId ? lineFor(st.lines, d.bankId, d.entityId, d.from || todayIso()) : undefined;
-  // Sửa bảo lãnh cũ mà không đổi ngân hàng / đơn vị / loại ⇒ giữ tỷ lệ đã cố định lúc phát hành.
-  const keepRatio = !!guarantee && guarantee.bankId === d.bankId && guarantee.entityId === d.entityId && guarantee.kind === d.kind;
-  const ratio = keepRatio ? guarantee!.ratio : ratioOf(line, d.kind);
+  /** Bản mới nhất của bảo lãnh đang sửa. */
+  const cur = guarantee ? st.guarantees.find((x) => x.id === guarantee.id) || guarantee : undefined;
+  const settled = !!cur && !guaranteeActive(cur);
+  // Giữ tỷ lệ đã cố định lúc phát hành khi không đổi ngân hàng / đơn vị / loại và ngày phát hành vẫn thuộc cùng hợp đồng hạn mức (Q-951).
+  // Bảo lãnh đã tất toán chuyển sang chỗ không có hợp đồng áp dụng ⇒ giữ tỷ lệ cũ (Q-977).
+  const oldLine = cur ? lineFor(st.lines, cur.bankId, cur.entityId, cur.from) : undefined;
+  const same = !!cur && cur.bankId === d.bankId && cur.entityId === d.entityId && cur.kind === d.kind;
+  const keepRatio = !!cur && ((same && (cur.from === d.from || !line || line.id === oldLine?.id)) || (settled && !line));
+  const ratio = keepRatio ? cur!.ratio : ratioOf(line, d.kind);
   const codes = projects
     .filter((p) => p.masterCode)
     .map((p) => ({ code: p.masterCode, name: p.name }))
@@ -552,9 +660,20 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
   if (noCode && !d.projectName.trim()) e.projectName = 'Nhập tên dự án';
   if (!d.amount) e.amount = 'Nhập giá trị bảo lãnh';
   if (!d.from) e.from = 'Chọn ngày phát hành';
+  else if (cur?.settledAt && d.from > cur.settledAt) e.from = `Ngày phát hành không sau ngày tất toán đã ghi ${dmy(cur.settledAt)}`;
   if (!d.to) e.to = 'Chọn ngày hết hạn bảo lãnh';
   else if (d.from && d.to < d.from) e.to = 'Ngày hết hạn phải sau ngày phát hành';
-  Object.assign(e, limitErrors(d.bankId, d.entityId, d.kind, d.amount, d.from, guarantee ? { exceptGuarantee: guarantee.id } : {}, keepRatio ? guarantee!.amount : 0));
+  // Sửa: chỉ kiểm hạn mức khi chưa tất toán và đổi giá trị, ngân hàng, đơn vị, loại, ngày phát hành (Q-128)
+  const limitTouched = !cur || (!settled && (!same || cur.amount !== d.amount || cur.from !== d.from));
+  const lim: { error?: string; warn?: string } = limitTouched
+    ? checkLimit(
+        { bankId: d.bankId, entityId: d.entityId, kind: d.kind, amount: d.amount, date: d.from, ratio },
+        { exceptGuarantee: cur?.id },
+        'bảo lãnh',
+        cur && { bankId: cur.bankId, entityId: cur.entityId, kind: cur.kind, amount: cur.amount, date: cur.from, ratio: cur.ratio },
+      )
+    : {};
+  if (lim.error) e.limit = lim.error;
   const pickProject = (v: string) => {
     if (v === NO_CODE) {
       setNoCode(true);
@@ -568,7 +687,7 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
     setTouched(true);
     if (Object.keys(e).length) return;
     const draft: GuaranteeDraft = { ...d, otherName: d.kind === 'KHAC' ? d.otherName.trim() : '', projectName: d.projectName.trim(), purpose: d.purpose.trim(), number: d.number.trim(), ratio };
-    loanActions.saveGuarantee(guarantee?.id || null, draft, ACTOR);
+    if (!loanActions.saveGuarantee(guarantee?.id || null, draft, ACTOR, lim.warn ? [lim.warn] : [], guarantee && !guaranteeActive(guarantee))) return onClose();
     onSaved(guarantee ? 'Đã lưu bảo lãnh' : `Đã thêm ${guaranteeName(draft)} ${money(d.amount)} VNĐ`);
   };
   return (
@@ -605,16 +724,16 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
         </Field>
         {d.kind === 'KHAC' ? (
           <Field label="Tên bảo lãnh" required error={touched ? e.otherName : undefined}>
-            <input value={d.otherName} onChange={(ev) => set('otherName', ev.target.value)} placeholder="VD: Bảo lãnh đối ứng…" className={`${INP} ${badCls(touched && !!e.otherName)}`} data-testid="ln-bl-other" />
+            <input value={d.otherName} maxLength={LEN.name} onChange={(ev) => set('otherName', ev.target.value)} placeholder="VD: Bảo lãnh đối ứng…" className={`${INP} ${badCls(touched && !!e.otherName)}`} data-testid="ln-bl-other" />
           </Field>
         ) : (
           <Field label="Số thư bảo lãnh / LC">
-            <input value={d.number} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-bl-number" />
+            <input value={d.number} maxLength={LEN.code} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-bl-number" />
           </Field>
         )}
         {d.kind === 'KHAC' && (
           <Field label="Số thư bảo lãnh" className="sm:col-span-2">
-            <input value={d.number} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-bl-number" />
+            <input value={d.number} maxLength={LEN.code} onChange={(ev) => set('number', ev.target.value)} className={INP} data-testid="ln-bl-number" />
           </Field>
         )}
         <Field label="Mã dự án" required error={touched ? e.project : undefined} hint="Theo danh sách mã dự án; làm quân xanh thì chọn “Không có mã dự án”">
@@ -631,6 +750,7 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
         <Field label="Tên dự án" required={noCode} error={touched ? e.projectName : undefined}>
           <input
             value={d.projectName}
+            maxLength={noCode ? LEN.name : undefined}
             readOnly={!noCode}
             onChange={(ev) => set('projectName', ev.target.value)}
             placeholder={noCode ? 'Nhập tên dự án / gói thầu' : 'Tự lấy theo mã dự án'}
@@ -660,13 +780,13 @@ export const GuaranteeModal: React.FC<{ guarantee?: Guarantee; onClose: () => vo
           <input readOnly value={d.amount && (line || keepRatio) ? (ratio ? money(r2((d.amount * ratio) / 100)) : 'Không yêu cầu TSBĐ') : 'Tự tính'} className={`${INP} bg-[#eef4fb]`} data-testid="ln-bl-tsbd" />
         </Field>
       </div>
-      <AllowBox bankId={d.bankId} entityId={d.entityId} kind={d.kind} date={d.from} except={guarantee ? { exceptGuarantee: guarantee.id } : undefined} />
+      <AllowBox bankId={d.bankId} entityId={d.entityId} kind={d.kind} date={d.from} except={guarantee ? { exceptGuarantee: guarantee.id } : undefined} ratio={ratio} />
       {touched && e.limit && <p className="text-[12px] text-rose-600 font-semibold">{e.limit}</p>}
       <Field label="Nội dung / ghi chú">
-        <input value={d.purpose} onChange={(ev) => set('purpose', ev.target.value)} placeholder="VD: Gói thầu số …" className={INP} data-testid="ln-bl-purpose" />
+        <input value={d.purpose} maxLength={LEN.text} onChange={(ev) => set('purpose', ev.target.value)} placeholder="VD: Gói thầu số …" className={INP} data-testid="ln-bl-purpose" />
       </Field>
       <Field label="File thư bảo lãnh">
-        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact />
+        <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact limit={FILE_LIMIT} />
       </Field>
     </Modal>
   );
@@ -693,12 +813,13 @@ export const SettleModal: React.FC<{ list: Guarantee[]; onClose: () => void; onS
             icon={CheckCheck}
             disabled={!!err}
             onClick={() => {
-              loanActions.settleGuarantees(
+              const ok = loanActions.settleGuarantees(
                 list.map((g) => g.id),
                 date,
                 note.trim(),
                 ACTOR,
               );
+              if (!ok) return onClose();
               onSaved(`Đã tất toán ${list.length} bảo lãnh · ${money(total)} VNĐ — trả lại hạn mức`);
             }}
             data-testid="ln-settle-ok"
@@ -743,7 +864,7 @@ export const SettleModal: React.FC<{ list: Guarantee[]; onClose: () => void; onS
         <input type="date" value={date} onChange={(ev) => setDate(ev.target.value)} className={INP} data-testid="ln-settle-date" />
       </Field>
       <Field label="Văn bản / ghi chú">
-        <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="VD: Ngân hàng trả thư bảo lãnh, CV số …" className={INP} data-testid="ln-settle-note" />
+        <input value={note} maxLength={LEN.text} onChange={(ev) => setNote(ev.target.value)} placeholder="VD: Ngân hàng trả thư bảo lãnh, CV số …" className={INP} data-testid="ln-settle-note" />
       </Field>
       <p className="text-[11px] text-slate-500">Tất toán ⇒ bảo lãnh không còn chiếm hạn mức và không còn tính TSBĐ cần có từ ngày tất toán. Có thể huỷ tất toán nếu ghi nhầm.</p>
     </Modal>
@@ -767,7 +888,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
   if (!d.name.trim()) e.name = 'Nhập tên tài sản';
   if (!d.owner.trim()) e.owner = 'Nhập chủ sở hữu';
   if (!d.value) e.value = 'Nhập giá trị định giá';
-  if (!(d.ratio > 0) || d.ratio > 100) e.ratio = 'Tỷ lệ nhận thế chấp từ 0 đến 100%';
+  if (!(d.ratio > 0) || d.ratio > 100) e.ratio = 'Tỷ lệ nhận thế chấp lớn hơn 0 và không quá 100%';
   if (!d.bankId) e.bank = 'Chọn ngân hàng nhận thế chấp';
   if (!d.allocations.length) e.alloc = 'Thêm ít nhất 1 đơn vị được bảo đảm';
   d.allocations.forEach((x, i) => {
@@ -779,7 +900,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
   const save = () => {
     setTouched(true);
     if (Object.keys(e).length) return;
-    loanActions.saveAsset(asset?.id || null, { ...d, name: d.name.trim(), owner: d.owner.trim() }, ACTOR);
+    if (!loanActions.saveAsset(asset?.id || null, { ...d, name: d.name.trim(), owner: d.owner.trim(), branch: (d.branch || '').trim() }, ACTOR)) return onClose();
     onSaved(asset ? 'Đã lưu tài sản' : 'Đã thêm tài sản đảm bảo');
   };
   return (
@@ -801,10 +922,10 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
       <SectionBar>Thông tin tài sản</SectionBar>
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <Field label="Tên tài sản" required error={touched ? e.name : undefined} className="sm:col-span-1">
-          <input value={d.name} onChange={(ev) => set('name', ev.target.value)} className={`${INP} ${badCls(touched && !!e.name)}`} data-testid="ln-asset-name" />
+          <input value={d.name} maxLength={LEN.name} onChange={(ev) => set('name', ev.target.value)} className={`${INP} ${badCls(touched && !!e.name)}`} data-testid="ln-asset-name" />
         </Field>
         <Field label="Chủ sở hữu" required error={touched ? e.owner : undefined}>
-          <input value={d.owner} onChange={(ev) => set('owner', ev.target.value)} placeholder="Công ty / cá nhân" className={`${INP} ${badCls(touched && !!e.owner)}`} data-testid="ln-asset-owner" />
+          <input value={d.owner} maxLength={LEN.name} onChange={(ev) => set('owner', ev.target.value)} placeholder="Công ty / cá nhân" className={`${INP} ${badCls(touched && !!e.owner)}`} data-testid="ln-asset-owner" />
         </Field>
         <Field label="Loại">
           <select value={d.type} onChange={(ev) => set('type', ev.target.value as AssetDraft['type'])} className={INP} data-testid="ln-asset-type">
@@ -827,21 +948,21 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
           />
         </Field>
         <Field label="File đính kèm">
-          <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact />
+          <AttachmentList files={d.files} onAdd={(f) => set('files', [...d.files, ...f])} onRemove={(id) => set('files', d.files.filter((x) => x.id !== id))} compact limit={FILE_LIMIT} />
         </Field>
         <Field label="Ngày nhận" hint="Tự lấy theo Ngày định giá, sửa được">
           <input type="date" value={d.receivedDate} onChange={(ev) => set('receivedDate', ev.target.value)} className={INP} data-testid="ln-asset-recdate" />
         </Field>
         <Field label="Lãi suất (%/năm)" hint={d.type === 'Sổ tiết kiệm' ? 'Lãi suất sổ tiết kiệm' : undefined}>
-          <input inputMode="decimal" defaultValue={d.rate || ''} onChange={(ev) => set('rate', parseNum(ev.target.value))} className={`${INP} text-right`} />
+          <RateInput value={d.rate} onChange={(v) => set('rate', v)} testid="ln-asset-rate" />
         </Field>
         <Field label="Ngày đến hạn" hint={d.type === 'Sổ tiết kiệm' ? 'Ngày đáo hạn sổ — hiện ở tab Biểu đồ' : 'Ngày hết hạn thế chấp / định giá lại (nếu có)'}>
           <input type="date" value={d.maturityDate} onChange={(ev) => set('maturityDate', ev.target.value)} className={INP} data-testid="ln-asset-maturity" />
         </Field>
         <Field label="Mục đích" className="sm:col-span-3">
-          <input value={d.purpose} onChange={(ev) => set('purpose', ev.target.value)} className={INP} />
+          <input value={d.purpose} maxLength={LEN.text} onChange={(ev) => set('purpose', ev.target.value)} className={INP} />
         </Field>
-        <Field label="Trạng thái" hint="Đang thế chấp và Dự kiến được tính vào Hạn mức còn được vay theo TSBĐ (Vay, BLTT, LC); BL khác chỉ tính Đang thế chấp">
+        <Field label="Trạng thái" hint="Đang thế chấp và Dự kiến được tính vào Hạn mức còn được vay theo TSBĐ của cả Vay, BLTT, LC và BL khác">
           <select value={d.status} onChange={(ev) => set('status', ev.target.value as AssetDraft['status'])} className={INP} data-testid="ln-asset-status">
             {ASSET_STATUSES.map((t) => (
               <option key={t}>{t}</option>
@@ -855,7 +976,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
           <NumInput value={d.value} onChange={(v) => set('value', v)} bad={touched && !!e.value} testid="ln-asset-value" />
         </Field>
         <Field label="Tỷ lệ nhận thế chấp (%)" required error={touched ? e.ratio : undefined}>
-          <input inputMode="decimal" defaultValue={d.ratio || ''} onChange={(ev) => set('ratio', parseNum(ev.target.value))} className={`${INP} text-right`} data-testid="ln-asset-ratio" />
+          <input inputMode="decimal" defaultValue={d.ratio || ''} onChange={(ev) => set('ratio', parsePct(ev.target.value))} className={`${INP} text-right`} data-testid="ln-asset-ratio" />
         </Field>
         <Field label="Giá trị TSBĐ khoản vay" hint="Công thức = Giá trị định giá × Tỷ lệ nhận thế chấp">
           <input readOnly value={credit ? money(credit) : 'Tự tính'} className={`${INP} bg-[#eef4fb] text-right`} data-testid="ln-asset-credit" />
@@ -869,15 +990,19 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
               kind="bank"
               value={d.bankId}
               onChange={(v) =>
-                // Chi nhánh mặc định lấy theo hợp đồng hạn mức của ngân hàng (nếu chưa nhập)
-                setD((p) => ({ ...p, bankId: v, branch: p.branch || st.lines.find((c) => c.bankId === v && c.branch && isCurrentLine(st.lines, c))?.branch || '' }))
+                // Đổi ngân hàng ⇒ xoá chi nhánh cũ; tự điền khi các hợp đồng đang áp dụng của ngân hàng chỉ có đúng 1 chi nhánh (Q-970)
+                setD((p) => {
+                  if (p.bankId === v) return p;
+                  const bs = [...new Set(st.lines.filter((c) => c.bankId === v && c.branch && isCurrentLine(st.lines, c)).map((c) => c.branch))];
+                  return { ...p, bankId: v, branch: bs.length === 1 ? bs[0] : '' };
+                })
               }
               bad={touched && !!e.bank}
               testid="ln-asset-bank"
             />
           </Field>
           <Field label="Chi nhánh">
-            <input list="ln-asset-branches" value={d.branch || ''} onChange={(ev) => set('branch', ev.target.value)} placeholder="VD: CN Thành Công" className={INP} data-testid="ln-asset-branch" />
+            <input list="ln-asset-branches" value={d.branch || ''} maxLength={LEN.name} onChange={(ev) => set('branch', ev.target.value)} placeholder="VD: CN Thành Công" className={INP} data-testid="ln-asset-branch" />
             <datalist id="ln-asset-branches">
               {[...new Set(st.lines.filter((c) => c.bankId === d.bankId && c.branch).map((c) => c.branch))].map((b) => (
                 <option key={b} value={b} />
@@ -928,7 +1053,7 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
                     </td>
                     <td className={`${erp.td} p-1 w-36`}>
                       {x.mode === 'pct' ? (
-                        <input inputMode="decimal" defaultValue={x.pct || ''} key={`p-${x.mode}`} onChange={(ev) => setAl(x.id, { pct: parseNum(ev.target.value) })} className={`${INP} text-right ${badCls(touched && !!e[`av-${x.id}`])}`} data-testid={`ln-alloc-pct-${i + 1}`} />
+                        <input inputMode="decimal" defaultValue={x.pct || ''} key={`p-${x.mode}`} onChange={(ev) => setAl(x.id, { pct: parsePct(ev.target.value) })} className={`${INP} text-right ${badCls(touched && !!e[`av-${x.id}`])}`} data-testid={`ln-alloc-pct-${i + 1}`} />
                       ) : (
                         <input readOnly value={`${allocPct(d, x)}`} className={`${INP} text-right bg-slate-50`} />
                       )}
@@ -976,25 +1101,38 @@ export const AssetModal: React.FC<{ asset?: Asset; onClose: () => void; onSaved:
 // ==========================================================================
 // Xoá (bắt buộc lý do)
 // ==========================================================================
-export const DeleteModal: React.FC<{ title: string; text: React.ReactNode; onClose: () => void; onOk: (reason: string) => void }> = ({ title, text, onClose, onOk }) => {
+/** Dùng chung cho mọi thao tác xoá / huỷ bắt buộc lý do (Q-126). `ok`: nhãn nút xác nhận, `close`: nhãn nút đóng, `disabled`: điều kiện khác của popup. */
+export const DeleteModal: React.FC<{
+  title: string;
+  text: React.ReactNode;
+  onClose: () => void;
+  onOk: (reason: string) => void;
+  ok?: string;
+  close?: string;
+  reasonLabel?: string;
+  disabled?: boolean;
+  children?: React.ReactNode;
+}> = ({ title, text, onClose, onOk, ok = 'Xoá', close = 'Huỷ', reasonLabel = 'Lý do xoá', disabled, children }) => {
   const [reason, setReason] = useState('');
   return (
     <Modal
       title={title}
       width="max-w-md"
       onClose={onClose}
+      testid="ln-del-modal"
       footer={
         <>
-          <Btn onClick={onClose}>Huỷ</Btn>
-          <Btn variant="danger" icon={Trash2} disabled={!reason.trim()} onClick={() => onOk(reason.trim())} data-testid="ln-del-ok">
-            Xoá
+          <Btn onClick={onClose}>{close}</Btn>
+          <Btn variant="danger" icon={ok === 'Xoá' ? Trash2 : undefined} disabled={disabled || !reason.trim()} onClick={() => onOk(reason.trim())} data-testid="ln-del-ok">
+            {ok}
           </Btn>
         </>
       }
     >
-      <p>{text}</p>
-      <Field label="Lý do xoá" required>
-        <textarea value={reason} onChange={(ev) => setReason(ev.target.value)} rows={2} className={`${erp.inputFull} h-auto py-1.5`} data-testid="ln-del-reason" />
+      <div>{text}</div>
+      {children}
+      <Field label={reasonLabel} required>
+        <textarea value={reason} maxLength={LEN.text} onChange={(ev) => setReason(ev.target.value)} rows={2} className={`${erp.inputFull} h-auto py-1.5`} data-testid="ln-del-reason" />
       </Field>
     </Modal>
   );

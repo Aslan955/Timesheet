@@ -8,7 +8,7 @@
  *    Biểu đồ 3: theo ngày của cùng tháng, tách màu theo từng ngân hàng.
  *  - Bộ lọc: Cách chọn thời gian, Năm / Từ tháng – Đến tháng, Ngân hàng.
  *  - Dưới biểu đồ 2: bảng "Chi tiết đến hạn · tháng / ngày · n khoản" thu gọn / mở (▼), phân trang 10 / 20 / 50 / 100; bấm 1 cột ngày để lọc.
- * Nguồn: Gốc vay = Dư nợ còn lại của khế ước tại Ngày đến hạn (khế ước đã tất toán không tính) — tab Khế ước vay.
+ * Nguồn: Gốc vay = Giá trị vay − các lần trả gốc có ngày ≤ Ngày đến hạn (Q-993); khế ước quá hạn trả muộn thì trừ từ ngày trả đó — tab Khế ước vay.
  *        Tiết kiệm = tài sản loại Sổ tiết kiệm chưa giải chấp, theo Ngày đến hạn, số tiền = Giá trị định giá — tab Tài sản đảm bảo.
  *        Bảo lãnh = bảo lãnh / LC chưa tất toán, theo Ngày hết hạn, số tiền = Giá trị — tab Bảo lãnh / LC.
  * Vẽ bằng HTML/CSS (không thêm thư viện), dùng chung ô ghi chú của Công nợ phải thu.
@@ -91,22 +91,29 @@ const FilterBox: React.FC<{ label: string; children: React.ReactNode }> = ({ lab
 );
 
 /** Đọc tháng gõ tay: "02/2027", "2/27", "0227" (tự chèn "/") ⇒ 2027-02; sai ⇒ null. */
-const parseMonth = (raw: string): string | null => {
+const parseMonth = (raw: string, min: string, max: string): string | null => {
   const m = raw.trim().match(/^(\d{1,2})\/(\d{2}|\d{4})$/);
   if (!m) return null;
   const mm = Number(m[1]);
   const y = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
-  return mm >= 1 && mm <= 12 && y >= 2000 && y <= 2099 ? `${y}-${String(mm).padStart(2, '0')}` : null;
+  if (mm < 1 || mm > 12) return null;
+  const v = `${String(y).padStart(4, '0')}-${String(mm).padStart(2, '0')}`;
+  return v >= min && v <= max ? v : null;
 };
+/** 12 tháng đang xem luôn nằm trong 01/2000 – 12/2099 (Q-994). */
+const FROM_MIN = '2000-01';
+const FROM_MAX = '2099-01';
+const TO_MIN = '2000-12';
+const TO_MAX = '2099-12';
 /** Ô tháng gõ tay mm/yyyy + nút lịch. Áp dụng khi Enter / rời ô; bỏ trống ⇒ giữ tháng cũ; sai ⇒ viền đỏ, biểu đồ không đổi. */
-const MonthText: React.FC<{ value: string; onChange: (ym: string) => void; title: string; testid: string }> = ({ value, onChange, title, testid }) => {
+const MonthText: React.FC<{ value: string; onChange: (ym: string) => void; title: string; testid: string; min: string; max: string }> = ({ value, onChange, title, testid, min, max }) => {
   const [text, setText] = useState(mLong(value));
   const [bad, setBad] = useState(false);
   const reset = () => (setText(mLong(value)), setBad(false));
   useEffect(reset, [value]);
   const commit = () => {
     if (!text.trim()) return reset();
-    const v = parseMonth(text);
+    const v = parseMonth(text, min, max);
     if (!v) return setBad(true);
     setBad(false);
     setText(mLong(v));
@@ -132,7 +139,7 @@ const MonthText: React.FC<{ value: string; onChange: (ym: string) => void; title
         className={`${erp.inputFull} pr-9 tabular-nums ${bad ? '!border-rose-400 !bg-rose-50' : ''}`}
         data-testid={testid}
       />
-      <MonthPickerButton value={value} onChange={(v) => (reset(), v && v !== value && onChange(v))} minYear={2000} maxYear={2099} className="absolute right-2 top-1/2 -translate-y-1/2" />
+      <MonthPickerButton value={value} onChange={(v) => (reset(), v && v !== value && onChange(v))} min={min} max={max} className="absolute right-2 top-1/2 -translate-y-1/2" />
     </span>
   );
 };
@@ -144,10 +151,11 @@ export const LoanDueCharts: React.FC = () => {
   const all = useMemo<Item[]>(() => {
     const out: Item[] = [];
     st.loans
-      .filter((l) => !l.deletedAt && l.dueDate && outstanding(l) > 0)
-      .forEach((l) =>
-        out.push({ id: `l-${l.id}`, metric: 'loan', date: l.dueDate, amount: outstanding(l), bankId: l.bankId, title: l.number || '(chưa có số)' }),
-      );
+      .filter((l) => !l.deletedAt && l.dueDate)
+      // Dư nợ tại ngày đến hạn; khế ước đã quá hạn thì trừ thêm lần trả muộn đã tới ngày
+      .map((l) => ({ l, rest: outstanding(l, l.dueDate > today ? l.dueDate : today) }))
+      .filter((x) => x.rest > 0)
+      .forEach(({ l, rest }) => out.push({ id: `l-${l.id}`, metric: 'loan', date: l.dueDate, amount: rest, bankId: l.bankId, title: l.number || '(chưa có số)' }));
     st.assets
       .filter((a) => !a.deletedAt && a.type === 'Sổ tiết kiệm' && a.status !== 'Đã giải chấp' && a.maturityDate)
       .forEach((a) =>
@@ -236,7 +244,7 @@ export const LoanDueCharts: React.FC = () => {
       {/* Bộ lọc */}
       <div className="bg-white border border-[#dde6f3] rounded-[12px] px-4 py-3 flex flex-wrap items-end gap-3">
         <FilterBox label="Cách chọn thời gian">
-          <select className={SEL} value={mode} onChange={(e) => (setMode(e.target.value as Mode), setYearPick(null), setMonthPick(null))} data-testid="ln-ch-mode">
+          <select className={SEL} value={mode} onChange={(e) => (setMode(e.target.value as Mode), setYearPick(null), setMonthPick(null), setDayPick(null))} data-testid="ln-ch-mode">
             {MODES.map((x) => (
               <option key={x.key} value={x.key}>
                 {x.label}
@@ -246,7 +254,7 @@ export const LoanDueCharts: React.FC = () => {
         </FilterBox>
         {mode === 'year' ? (
           <FilterBox label="Năm có dữ liệu">
-            <select className={`${erp.input} min-w-[110px]`} value={year} onChange={(e) => (setYearPick(Number(e.target.value)), setMonthPick(null))} data-testid="ln-ch-year">
+            <select className={`${erp.input} min-w-[110px]`} value={year} onChange={(e) => (setYearPick(Number(e.target.value)), setMonthPick(null), setDayPick(null))} data-testid="ln-ch-year">
               {(years.length ? years : [year]).map((y) => (
                 <option key={y} value={y}>
                   {y}
@@ -257,15 +265,15 @@ export const LoanDueCharts: React.FC = () => {
         ) : (
           <>
             <FilterBox label="Từ tháng">
-              <MonthText value={months[0]} onChange={(v) => (setFrom(v), setMonthPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Đến tháng tự nhảy theo để luôn đủ 12 tháng" testid="ln-ch-from" />
+              <MonthText value={months[0]} min={FROM_MIN} max={FROM_MAX} onChange={(v) => (setFrom(v), setMonthPick(null), setDayPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Đến tháng tự nhảy theo để luôn đủ 12 tháng" testid="ln-ch-from" />
             </FilterBox>
             <FilterBox label="Đến tháng">
-              <MonthText value={months[11]} onChange={(v) => (setFrom(addMonth(v, -11)), setMonthPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Từ tháng tự lùi theo để luôn đủ 12 tháng" testid="ln-ch-to" />
+              <MonthText value={months[11]} min={TO_MIN} max={TO_MAX} onChange={(v) => (setFrom(addMonth(v, -11)), setMonthPick(null), setDayPick(null))} title="Gõ mm/yyyy hoặc bấm lịch. Từ tháng tự lùi theo để luôn đủ 12 tháng" testid="ln-ch-to" />
             </FilterBox>
           </>
         )}
         <FilterBox label="Ngân hàng">
-          <select className={SEL} value={bank} onChange={(e) => (setBank(e.target.value), setMonthPick(null))} data-testid="ln-ch-bank">
+          <select className={SEL} value={bank} onChange={(e) => (setBank(e.target.value), setMonthPick(null), setDayPick(null))} data-testid="ln-ch-bank">
             <option value="">Tất cả ngân hàng</option>
             {st.banks.map((b) => (
               <option key={b.id} value={b.id}>

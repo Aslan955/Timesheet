@@ -14,6 +14,7 @@ import {
   InterestPeriod,
   InterestState,
   Loan,
+  RateChange,
   bankCode,
   bankName,
   dmy,
@@ -23,12 +24,14 @@ import {
   loanActions,
   money,
   outstanding,
+  outstandingAll,
   rateAt,
   settleDateOf,
   todayIso,
   useLoans,
+  LEN,
 } from '../../business/loanStore';
-import { ACTOR, Field, Filter, Modal, NumInput, type Flash } from './LoanForms';
+import { ACTOR, DeleteModal, Field, Filter, Modal, NumInput, RATE_RANGE, rateText, type Flash } from './LoanForms';
 import { GridCol, GridTable, useGrid } from './LoanGrid';
 import { FormulaNote } from './FormulaNote';
 
@@ -52,12 +55,26 @@ export const openInterestTab = (loanId: string) => {
   window.dispatchEvent(new CustomEvent(LOAN_TAB_EVENT, { detail: { tab: 'int' } }));
 };
 
-/** Ghi nhận trả lãi 1 kỳ: ngày trả, số tiền (mặc định = lãi kỳ). */
+/** Kỳ được ghi trả lãi: chưa trả và đã bắt đầu, hoặc đã trả mà còn thiếu lãi (trả bổ sung — ASM-123). */
+const canPay = (r: { p: InterestPeriod }) => (r.p.pays.length ? r.p.missing > 0 : r.p.state !== 'Dự kiến');
+/** Dấu báo lệch của kỳ đã trả (ASM-108). */
+const OffTag: React.FC<{ p: InterestPeriod }> = ({ p }) =>
+  p.off ? (
+    <span className="block text-[10.5px] font-semibold text-amber-700" title={p.shifted ? 'Có lần trả lãi ghi cho kỳ có ngày cuối khác, chuyển sang kỳ này' : 'Lãi kỳ đã đổi sau khi ghi trả'}>
+      Lệch kỳ
+    </span>
+  ) : null;
+
+/** Ghi nhận trả lãi 1 kỳ: ngày trả, số tiền (mặc định = lãi kỳ; kỳ đã trả còn thiếu ⇒ = số còn thiếu, ghi thêm 1 lần, giữ lần cũ). */
 export const PayInterestModal: React.FC<{ loan: Loan; period: InterestPeriod; onClose: () => void; onSaved: (m: string) => void }> = ({ loan, period, onClose, onSaved }) => {
   const [date, setDate] = useState(period.to <= todayIso() ? period.to : todayIso());
-  const [amount, setAmount] = useState(period.interest);
+  const more = period.pays.length > 0;
+  const base = more ? period.missing : period.interest;
+  const [amount, setAmount] = useState(base);
   const [note, setNote] = useState('');
-  const err = !date ? 'Chọn ngày trả lãi' : date < period.from ? 'Ngày trả không trước ngày đầu kỳ' : !(amount > 0) ? 'Nhập số tiền lãi' : '';
+  const errDate = !date ? 'Chọn ngày trả lãi' : date < period.from ? 'Ngày trả không trước ngày đầu kỳ' : '';
+  const errAmount = !(amount > 0) ? 'Nhập số tiền lãi' : '';
+  const err = errDate || errAmount;
   return (
     <Modal
       title={`Trả lãi kỳ ${period.no} — khế ước ${loanLabel(loan)}`}
@@ -72,7 +89,8 @@ export const PayInterestModal: React.FC<{ loan: Loan; period: InterestPeriod; on
             icon={Receipt}
             disabled={!!err}
             onClick={() => {
-              loanActions.payInterest(loan.id, period.to, date, amount, note.trim(), ACTOR);
+              // Kỳ có thêm / bớt lần trả từ lúc mở popup ⇒ từ chối, đóng popup
+              if (!loanActions.payInterest([{ loanId: loan.id, periodTo: period.to, date, amount, note: note.trim(), seen: period.pays.map((x) => x.id) }], ACTOR)) return onClose();
               onSaved(`Đã ghi trả lãi kỳ ${dmy(period.from)} – ${dmy(period.to)}: ${money(Math.round(amount))} VNĐ`);
             }}
             data-testid="ln-payint-ok"
@@ -95,15 +113,32 @@ export const PayInterestModal: React.FC<{ loan: Loan; period: InterestPeriod; on
         <b>{rates(period)}/năm</b>
         <span className="text-slate-500">Lãi kỳ (đã làm tròn)</span>
         <b className="tabular-nums text-rose-700">{money(period.interest)}</b>
+        {more && (
+          <>
+            <span className="text-slate-500">Đã trả</span>
+            <b className="tabular-nums" data-testid="ln-payint-paid">
+              {money(period.paidTotal)}
+              {period.pays.length > 1 ? ` (${period.pays.length} lần)` : ` ngày ${dmy(period.pays[0].date)}`}
+            </b>
+            <span className="text-slate-500">Còn thiếu</span>
+            <b className="tabular-nums text-rose-700" data-testid="ln-payint-missing">{money(period.missing)}</b>
+          </>
+        )}
       </div>
-      <Field label="Ngày trả lãi" required error={err && err.startsWith('Ngày') ? err : undefined}>
+      {more && <p className="text-[11.5px] text-slate-600">Ghi thêm 1 lần trả bổ sung cho kỳ này, các lần đã ghi giữ nguyên.</p>}
+      <Field label="Ngày trả lãi" required error={errDate || undefined}>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INP} data-testid="ln-payint-date" />
       </Field>
-      <Field label="Số tiền lãi" required hint={amount !== period.interest ? <span className="text-amber-700">Khác lãi tính ({money(period.interest)}) — kiểm tra lại với giấy báo ngân hàng</span> : 'Mặc định = lãi kỳ theo công thức'}>
-        <NumInput value={amount} onChange={setAmount} testid="ln-payint-amount" />
+      <Field
+        label="Số tiền lãi"
+        required
+        error={errAmount || undefined}
+        hint={amount !== base ? <span className="text-amber-700">Khác {more ? 'số còn thiếu' : 'lãi tính'} ({money(base)}) — kiểm tra lại với giấy báo ngân hàng</span> : more ? 'Mặc định = số còn thiếu của kỳ' : 'Mặc định = lãi kỳ theo công thức'}
+      >
+        <NumInput value={amount} onChange={setAmount} bad={!!errAmount} testid="ln-payint-amount" />
       </Field>
       <Field label="Chứng từ / ghi chú">
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Giấy báo nợ số …" className={INP} />
+        <input value={note} maxLength={LEN.text} onChange={(e) => setNote(e.target.value)} placeholder="VD: Giấy báo nợ số …" className={INP} />
       </Field>
     </Modal>
   );
@@ -132,7 +167,12 @@ const BulkPayModal: React.FC<{ list: IRow[]; onClose: () => void; onSaved: (m: s
             icon={Receipt}
             disabled={!!err}
             onClick={() => {
-              list.forEach((r) => loanActions.payInterest(r.l.id, r.p.to, date, r.p.interest, note.trim(), ACTOR));
+              // Ghi 1 lần cho cả lượt; 1 kỳ đã đổi ⇒ không ghi kỳ nào
+              const ok = loanActions.payInterest(
+                list.map((r) => ({ loanId: r.l.id, periodTo: r.p.to, date, amount: r.p.interest, note: note.trim(), seen: r.p.pays.map((x) => x.id) })),
+                ACTOR,
+              );
+              if (!ok) return onClose();
               onSaved(`Đã ghi trả lãi ${list.length} kỳ · ${money(total)} VNĐ`);
             }}
             data-testid="ln-bulkint-ok"
@@ -178,7 +218,7 @@ const BulkPayModal: React.FC<{ list: IRow[]; onClose: () => void; onSaved: (m: s
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INP} data-testid="ln-bulkint-date" />
       </Field>
       <Field label="Chứng từ / ghi chú">
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Giấy báo nợ số …" className={INP} />
+        <input value={note} maxLength={LEN.text} onChange={(e) => setNote(e.target.value)} placeholder="VD: Giấy báo nợ số …" className={INP} />
       </Field>
       <p className="text-[11px] text-slate-500">Mỗi kỳ ghi trả đúng bằng lãi kỳ theo công thức. Số tiền khác giấy báo ngân hàng thì ghi từng kỳ bằng nút Trả lãi.</p>
     </Modal>
@@ -242,15 +282,68 @@ const PeriodModal: React.FC<{ row: IRow; onClose: () => void }> = ({ row: { l, p
       </tfoot>
     </table>
     {p.state === 'Kỳ hiện tại' && <p className="text-[12px]">Lãi tạm tính đến hôm nay: <b className="tabular-nums">{money(p.accrued)}</b></p>}
-    {p.paid && (
-      <p className="text-[12px]">
-        Đã trả <b className="tabular-nums">{money(p.paid.amount)}</b> ngày {dmy(p.paid.date)} · {p.paid.by}
-        {p.paid.note ? ` · ${p.paid.note}` : ''}
-      </p>
+    {p.pays.length > 0 && (
+      <div className="text-[12px] space-y-1" data-testid="ln-period-pays">
+        {p.pays.length > 1 && (
+          <p>
+            Đã trả <b className="tabular-nums">{money(p.paidTotal)}</b> · {p.pays.length} lần:
+          </p>
+        )}
+        {p.pays.map((x) => (
+          <p key={x.id} className={p.pays.length > 1 ? 'pl-3' : ''}>
+            {p.pays.length > 1 ? '– ' : 'Đã trả '}
+            <b className="tabular-nums">{money(x.amount)}</b> ngày {dmy(x.date)} · {x.by}
+            {x.note ? ` · ${x.note}` : ''}
+            {x.periodTo !== p.to && <span className="text-amber-700"> · ghi cho kỳ đến {dmy(x.periodTo)}, chuyển sang kỳ này</span>}
+          </p>
+        ))}
+        {p.missing > 0 && (
+          <p>
+            Còn thiếu <b className="tabular-nums text-rose-700">{money(p.missing)}</b> so với lãi kỳ — bấm Trả lãi ở dòng kỳ để ghi bổ sung.
+          </p>
+        )}
+        {p.off && <p className="text-amber-700">Kỳ lệch: {p.shifted ? 'có lần trả lãi ghi cho kỳ có ngày cuối khác' : 'lãi kỳ đã đổi sau khi ghi trả'}. Số đã trả giữ nguyên, đối chiếu lại giấy báo ngân hàng.</p>}
+      </div>
     )}
     <p className="text-[11px] text-slate-500">Lãi = Dư nợ × Lãi suất × Số ngày ÷ 365 (năm nhuận vẫn chia 365); tính ngày đầu, không tính ngày cuối.</p>
   </Modal>
 );
+
+/** Huỷ ghi trả lãi: chọn đúng 1 lần (kỳ có 1 lần thì chọn sẵn), bắt buộc lý do (Q-126, Q-966). */
+const UndoPayModal: React.FC<{ row: IRow; onClose: () => void; onSaved: (m: string) => void }> = ({ row: { l, p }, onClose, onSaved }) => {
+  const [id, setId] = useState(p.pays.length === 1 ? p.pays[0].id : '');
+  return (
+    <DeleteModal
+      title="Huỷ ghi trả lãi"
+      ok="Huỷ ghi trả"
+      close="Đóng"
+      reasonLabel="Lý do huỷ"
+      disabled={!id}
+      text={
+        <>
+          Khế ước <b>{loanLabel(l)}</b> · {bankCode(l.bankId)} · {entityCode(l.entityId)}, kỳ {dmy(p.from)} – {dmy(p.to)}. Huỷ ⇒ bỏ lần trả lãi đã chọn, kỳ tính lại số đã trả; lịch sử khế ước ghi lại kèm lý do.
+        </>
+      }
+      onClose={onClose}
+      onOk={(reason) => {
+        if (!loanActions.undoInterestPay(l.id, id, reason, ACTOR)) return onClose();
+        onSaved('Đã huỷ ghi nhận trả lãi');
+      }}
+    >
+      <div className="border border-slate-200 rounded-[3px] divide-y divide-slate-100" data-testid="ln-undoint-list">
+        {p.pays.map((x) => (
+          <label key={x.id} className="flex items-start gap-2 px-2 py-1.5 cursor-pointer">
+            <input type="radio" name="ln-undoint" className="mt-0.5" checked={id === x.id} onChange={() => setId(x.id)} />
+            <span>
+              Kỳ đến {dmy(x.periodTo)} · <b className="tabular-nums">{money(x.amount)}</b> · ngày {dmy(x.date)} · {x.by}
+              {x.note ? ` · ${x.note}` : ''}
+            </span>
+          </label>
+        ))}
+      </div>
+    </DeleteModal>
+  );
+};
 
 /** Đổi lãi suất giữa kỳ cho 1 khế ước còn dư nợ. */
 const RateModal: React.FC<{ loans: Loan[]; onClose: () => void; onSaved: (m: string) => void }> = ({ loans, onClose, onSaved }) => {
@@ -260,15 +353,40 @@ const RateModal: React.FC<{ loans: Loan[]; onClose: () => void; onSaved: (m: str
   const [note, setNote] = useState('');
   const [touched, setTouched] = useState(false);
   const l = loans.find((x) => x.id === loanId);
-  const settle = l ? settleDateOf(l) : '';
-  const last = l ? settle || l.dueDate : '';
+  // Khế ước quá hạn: được đổi lãi suất từ ngày đến hạn trở đi (Q-145)
+  const last = l && l.dueDate >= todayIso() ? l.dueDate : '';
+  /** Lần đổi đang có cùng ngày hiệu lực ⇒ hỏi lại trước khi thay. */
+  const same = l?.rateChanges?.find((c) => c.date === date);
+  const [ask, setAsk] = useState(false);
+  const save = (reason = '') => {
+    if (!l) return;
+    if (!loanActions.addRateChange(l.id, date, rv, note.trim(), ACTOR, reason)) return onClose();
+    onSaved(`Đã đổi lãi suất khế ước ${loanLabel(l)}: ${rv}% từ ${dmy(date)} — tính lại lãi`);
+  };
   const rv = Number(rate.replace(',', '.'));
   const e: Record<string, string> = {};
   if (!l) e.loan = 'Chọn khế ước';
   if (!date) e.date = 'Chọn ngày hiệu lực';
   else if (l && date <= l.disburseDate) e.date = 'Ngày hiệu lực phải sau ngày giải ngân (đổi lãi suất ban đầu thì sửa khế ước)';
-  else if (l && last && date >= last) e.date = `Ngày hiệu lực phải trước ${settle ? 'ngày tất toán' : 'ngày đến hạn'} ${dmy(last)}`;
-  if (!(rv > 0 && rv < 100)) e.rate = 'Nhập lãi suất mới (%/năm)';
+  else if (l && last && date >= last) e.date = `Ngày hiệu lực phải trước ngày đến hạn ${dmy(last)}`;
+  if (!(rv > 0)) e.rate = 'Nhập lãi suất mới (%/năm)';
+  else if (rv >= 100) e.rate = RATE_RANGE;
+  if (ask && l && same)
+    return (
+      <DeleteModal
+        title="Thay lần đổi lãi suất"
+        ok="Thay lãi suất"
+        close="Quay lại"
+        reasonLabel="Lý do thay"
+        text={
+          <>
+            Khế ước <b>{loanLabel(l)}</b> đã có lãi suất <b>{same.rate}%</b> từ ngày {dmy(same.date)} — thay bằng <b>{rv}%</b>?
+          </>
+        }
+        onClose={() => setAsk(false)}
+        onOk={save}
+      />
+    );
   return (
     <Modal
       title="Đổi lãi suất"
@@ -284,8 +402,8 @@ const RateModal: React.FC<{ loans: Loan[]; onClose: () => void; onSaved: (m: str
             onClick={() => {
               setTouched(true);
               if (Object.keys(e).length || !l) return;
-              loanActions.addRateChange(l.id, date, rv, note.trim(), ACTOR);
-              onSaved(`Đã đổi lãi suất khế ước ${loanLabel(l)}: ${rv}% từ ${dmy(date)} — tính lại lãi`);
+              if (same) setAsk(true);
+              else save();
             }}
             data-testid="ln-rate-save"
           >
@@ -315,11 +433,11 @@ const RateModal: React.FC<{ loans: Loan[]; onClose: () => void; onSaved: (m: str
           <input type="date" value={date} onChange={(ev) => setDate(ev.target.value)} className={INP} data-testid="ln-rate-date" />
         </Field>
         <Field label="Lãi suất mới (%/năm)" required error={touched ? e.rate : undefined}>
-          <input inputMode="decimal" value={rate} onChange={(ev) => setRate(ev.target.value)} className={`${INP} text-right`} data-testid="ln-rate-value" />
+          <input inputMode="decimal" value={rate} onChange={(ev) => setRate(rateText(ev.target.value))} className={`${INP} text-right`} data-testid="ln-rate-value" />
         </Field>
       </div>
       <Field label="Văn bản / ghi chú">
-        <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="VD: Thông báo điều chỉnh lãi suất số …" className={INP} />
+        <input value={note} maxLength={LEN.text} onChange={(ev) => setNote(ev.target.value)} placeholder="VD: Thông báo điều chỉnh lãi suất số …" className={INP} />
       </Field>
       <p className="text-[11px] text-slate-500">Áp dụng từ ngày hiệu lực: kỳ lãi chứa ngày đó được cắt thêm 1 đoạn, các kỳ sau tính theo lãi suất mới.</p>
     </Modal>
@@ -334,7 +452,7 @@ const MonthSummary: React.FC<{ rows: IRow[] }> = ({ rows }) => {
   const by = (m: string) => rows.filter((r) => r.p.to.startsWith(m));
   const cols = (rs: IRow[]) => ({
     total: sum(rs),
-    paid: rs.filter((r) => r.p.paid).reduce((s, r) => s + (r.p.paid?.amount || 0), 0),
+    paid: rs.reduce((s, r) => s + r.p.paidTotal, 0),
     due: sum(rs.filter((r) => r.p.state === 'Đến hạn trả')),
     next: sum(rs.filter((r) => r.p.state === 'Kỳ hiện tại' || r.p.state === 'Dự kiến')),
   });
@@ -436,6 +554,8 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
   const [bulk, setBulk] = useState<IRow[] | null>(null);
   const [view, setView] = useState<IRow | null>(null);
   const [rateNew, setRateNew] = useState(false);
+  const [undo, setUndo] = useState<IRow | null>(null);
+  const [rateDel, setRateDel] = useState<{ l: Loan; c: RateChange; prev: number } | null>(null);
   useEffect(() => {
     if (fLoan) setFState('');
   }, [fLoan]);
@@ -458,7 +578,7 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       td: 'text-center',
       tdProps: () => ({ onClick: (e) => e.stopPropagation() }),
       head: () => <input type="checkbox" checked={allOn} disabled={!payable.length} onChange={() => setSel(allOn ? [] : payable.map(rowKey))} title="Chọn tất cả kỳ chưa trả đang lọc" data-testid="ln-int-selall" />,
-      cell: (r) => canPay(r) && <input type="checkbox" checked={sel.includes(rowKey(r))} onChange={() => toggle(rowKey(r))} data-testid={`ln-int-sel-${r.l.id}-${r.p.no}`} />,
+      cell: (r) => canBulk(r) && <input type="checkbox" checked={sel.includes(rowKey(r))} onChange={() => toggle(rowKey(r))} data-testid={`ln-int-sel-${r.l.id}-${r.p.no}`} />,
     },
     { key: 'bank', label: 'Ngân hàng', align: 'center', td: 'text-center whitespace-nowrap font-semibold text-slate-700', tdProps: (r) => ({ title: bankName(r.l.bankId) }), cell: (r) => bankCode(r.l.bankId), filter: (r) => bankCode(r.l.bankId) },
     { key: 'entity', label: 'Đơn vị', align: 'center', td: 'text-center whitespace-nowrap font-semibold text-slate-700', tdProps: (r) => ({ title: entityName(r.l.entityId) }), cell: (r) => entityCode(r.l.entityId), filter: (r) => entityCode(r.l.entityId) },
@@ -472,7 +592,7 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       cell: (r) => (
         <>
           {dmy(r.p.to)}
-          {r.p.final && <span className="block text-[10.5px] text-slate-500">{settleDateOf(r.l) ? 'ngày tất toán' : 'ngày đến hạn'}</span>}
+          {r.p.final && <span className="block text-[10.5px] text-slate-500">{settleDateOf(r.l) ? 'ngày tất toán' : r.p.to === r.l.dueDate ? 'ngày đến hạn' : 'quá hạn, tính tiếp'}</span>}
         </>
       ),
       date: (r) => r.p.to,
@@ -488,7 +608,7 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       cell: (r) => (
         <>
           {money(r.p.interest)}
-          {r.p.projected && !r.p.paid && <span className="block text-[10.5px] font-normal text-slate-400">dự kiến</span>}
+          {r.p.projected && !r.p.pays.length && <span className="block text-[10.5px] font-normal text-slate-400">dự kiến</span>}
         </>
       ),
       foot: (rs) => money(rs.reduce((s, r) => s + r.p.interest, 0)),
@@ -499,15 +619,17 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       align: 'right',
       td: `${erp.num} whitespace-nowrap`,
       cell: (r) =>
-        r.p.paid ? (
+        r.p.pays.length ? (
           <>
-            <span className={r.p.paid.amount !== r.p.interest ? 'text-amber-700' : 'text-emerald-700'}>{money(r.p.paid.amount)}</span>
-            <span className="block text-[10.5px] text-slate-500">ngày {dmy(r.p.paid.date)}</span>
+            <span className={r.p.paidTotal !== r.p.interest ? 'text-amber-700' : 'text-emerald-700'}>{money(r.p.paidTotal)}</span>
+            <span className="block text-[10.5px] text-slate-500">{r.p.pays.length > 1 ? `${r.p.pays.length} lần` : `ngày ${dmy(r.p.pays[0].date)}`}</span>
+            {r.p.missing > 0 && <span className="block text-[10.5px] text-rose-700">còn thiếu {money(r.p.missing)}</span>}
+            <OffTag p={r.p} />
           </>
         ) : (
           <span className="text-slate-300">—</span>
         ),
-      foot: (rs) => money(rs.reduce((s, r) => s + (r.p.paid?.amount || 0), 0)),
+      foot: (rs) => money(rs.reduce((s, r) => s + r.p.paidTotal, 0)),
     },
     { key: 'state', label: 'Trạng thái', cell: (r) => <Tag cls={INTEREST_CLS[r.p.state]}>{r.p.state}</Tag>, filter: (r) => r.p.state },
     {
@@ -516,29 +638,26 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
       fixed: true,
       td: 'whitespace-nowrap',
       tdProps: () => ({ onClick: (e) => e.stopPropagation() }),
-      cell: (r) =>
-        r.p.paid ? (
-          <Btn
-            icon={Undo2}
-            className="!h-6 !px-2 text-[11.5px]"
-            onClick={() => {
-              loanActions.undoInterestPay(r.l.id, r.p.to, ACTOR);
-              flash('Đã huỷ ghi nhận trả lãi');
-            }}
-            data-testid={`ln-int-undo-${r.l.id}-${r.p.no}`}
-          >
-            Huỷ
-          </Btn>
-        ) : canPay(r) ? (
-          <Btn variant={r.p.state === 'Đến hạn trả' ? 'success' : undefined} icon={Receipt} className="!h-6 !px-2 text-[11.5px]" onClick={() => setPay(r)} data-testid={`ln-int-pay-${r.l.id}-${r.p.no}`}>
-            Trả lãi
-          </Btn>
-        ) : null,
+      cell: (r) => (
+        <span className="inline-flex items-center gap-1">
+          {canPay(r) && (
+            <Btn variant={r.p.state === 'Đến hạn trả' ? 'success' : undefined} icon={Receipt} className="!h-6 !px-2 text-[11.5px]" onClick={() => setPay(r)} data-testid={`ln-int-pay-${r.l.id}-${r.p.no}`}>
+              Trả lãi
+            </Btn>
+          )}
+          {r.p.pays.length > 0 && (
+            <Btn icon={Undo2} className="!h-6 !px-2 text-[11.5px]" onClick={() => setUndo(r)} data-testid={`ln-int-undo-${r.l.id}-${r.p.no}`}>
+              Huỷ
+            </Btn>
+          )}
+        </span>
+      ),
     },
   ];
   const grid = useGrid('interest', cols, rows);
-  const canPay = (r: IRow) => !r.p.paid && r.p.state !== 'Dự kiến';
-  const payable = grid.rows.filter(canPay);
+  /** Trả nhiều kỳ cùng lúc: chỉ kỳ chưa trả lần nào (trả bổ sung ghi từng kỳ). */
+  const canBulk = (r: IRow) => !r.p.pays.length && canPay(r);
+  const payable = grid.rows.filter(canBulk);
   const picked = payable.filter((r) => sel.includes(rowKey(r)));
   const allOn = payable.length > 0 && picked.length === payable.length;
   const toggle = (k: string) => setSel((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
@@ -546,7 +665,8 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
     .filter((l) => (!fBank || l.bankId === fBank) && (!fEnt || l.entityId === fEnt) && (!fLoan || l.id === fLoan))
     .flatMap((l) => (l.rateChanges || []).map((c, i) => ({ l, c, prev: i === 0 ? l.rate : (l.rateChanges || [])[i - 1].rate })))
     .sort((a, b) => b.c.date.localeCompare(a.c.date));
-  const openLoans = live.filter((l) => outstanding(l) > 0).sort((a, b) => bankCode(a.bankId).localeCompare(bankCode(b.bankId)) || a.disburseDate.localeCompare(b.disburseDate));
+  // Còn dư nợ sau mọi lần trả gốc đã ghi (kể cả ngày tương lai) mới đổi được lãi suất (Q-952)
+  const openLoans = live.filter((l) => outstandingAll(l) > 0).sort((a, b) => bankCode(a.bankId).localeCompare(bankCode(b.bankId)) || a.disburseDate.localeCompare(b.disburseDate));
   const o = {
     banks: st.banks.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` })),
     ents: st.entities.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` })),
@@ -571,10 +691,10 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
               { col: 'Từ ngày', f: 'kỳ 1 = Ngày giải ngân; kỳ sau = Ngày trả lãi kỳ trước', src: 'tab Khế ước vay' },
               { col: 'Ngày trả lãi', f: 'ngày 25 kế tiếp; kỳ cuối = ngày trả hết gốc (ngày tất toán) hoặc Ngày đến hạn' },
               { col: 'Số ngày', f: 'Ngày trả lãi − Từ ngày (tính ngày đầu, không tính ngày cuối)' },
-              { col: 'Dư nợ đầu kỳ', f: 'Giá trị vay − Σ trả gốc trước Từ ngày', src: 'tab Khế ước vay' },
+              { col: 'Dư nợ đầu kỳ', f: 'Giá trị vay − Σ trả gốc có ngày trả ≤ Từ ngày', src: 'tab Khế ước vay' },
               { col: 'Lãi suất', f: 'lãi suất khế ước, đổi từ ngày hiệu lực', src: 'bảng Đổi lãi suất' },
               { col: 'Lãi kỳ', f: 'Σ từng đoạn (Dư nợ × Lãi suất × Số ngày ÷ 365), mỗi lần trả gốc / đổi lãi suất cắt 1 đoạn, làm tròn đến đồng; kỳ chưa kết thúc = dự kiến theo dư nợ hiện tại' },
-              { col: 'Đã trả', f: 'số tiền ghi khi bấm Trả lãi (màu vàng = lệch Lãi kỳ)' },
+              { col: 'Đã trả', f: 'tổng các lần Trả lãi của kỳ (màu vàng = khác Lãi kỳ); còn thiếu thì bấm Trả lãi để ghi bổ sung' },
               { col: 'Trạng thái', f: 'Đã trả · Đến hạn trả (qua Ngày trả lãi, chưa ghi trả) · Kỳ hiện tại · Dự kiến' },
               { col: 'Đi đâu', f: 'Lãi kỳ của kỳ đang chạy ⇒ cột Lãi kỳ này ở tab Khế ước vay; lãi không ảnh hưởng hạn mức' },
             ]}
@@ -658,16 +778,14 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
                   <td className={erp.td}>{c.note}</td>
                   <td className={`${erp.td} whitespace-nowrap text-slate-500`}>{c.by}</td>
                   <td className={`${erp.td} border-r-0`}>
-                    <Btn
-                      variant="danger"
-                      icon={Trash2}
-                      className="!h-6 !px-2 text-[11.5px]"
-                      title="Xoá lần đổi lãi suất"
-                      onClick={() => {
-                        loanActions.removeRateChange(l.id, c.id, ACTOR);
-                        flash('Đã xoá lần đổi lãi suất — tính lại lãi');
-                      }}
-                    />
+                    {/* Khế ước đã tất toán (tính cả lần trả gốc ngày tương lai): không xoá lần đổi (Q-952) */}
+                    {outstandingAll(l) > 0 ? (
+                      <Btn variant="danger" icon={Trash2} className="!h-6 !px-2 text-[11.5px]" title="Xoá lần đổi lãi suất" onClick={() => setRateDel({ l, c, prev })} data-testid={`ln-rate-del-${c.id}`} />
+                    ) : (
+                      <span className="text-[11px] text-slate-400" title="Khế ước đã tất toán — xoá lần trả gốc làm tất toán trước">
+                        Đã tất toán
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -706,6 +824,31 @@ export const InterestTab: React.FC<{ flash: Flash }> = ({ flash }) => {
         />
       )}
       {view && <PeriodModal row={view} onClose={() => setView(null)} />}
+      {undo && (
+        <UndoPayModal
+          row={undo}
+          onClose={() => setUndo(null)}
+          onSaved={(m) => {
+            setUndo(null);
+            flash(m);
+          }}
+        />
+      )}
+      {rateDel && (
+        <DeleteModal
+          title="Xoá lần đổi lãi suất"
+          text={
+            <>
+              Khế ước <b>{loanLabel(rateDel.l)}</b> · {bankCode(rateDel.l.bankId)} · {entityCode(rateDel.l.entityId)}: xoá lần đổi {rateDel.prev}% → <b>{rateDel.c.rate}%</b> từ ngày {dmy(rateDel.c.date)}. Lãi các kỳ từ ngày này được tính lại.
+            </>
+          }
+          onClose={() => setRateDel(null)}
+          onOk={(reason) => {
+            if (loanActions.removeRateChange(rateDel.l.id, rateDel.c.id, reason, ACTOR)) flash('Đã xoá lần đổi lãi suất — tính lại lãi');
+            setRateDel(null);
+          }}
+        />
+      )}
       {rateNew && (
         <RateModal
           loans={openLoans}

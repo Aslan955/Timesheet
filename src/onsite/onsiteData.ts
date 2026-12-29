@@ -591,6 +591,29 @@ export function clawbacksFor(closings: OnsiteClosing[], y: number, m: number): C
 /** Mọi khoản truy thu (đã đóng băng + đang tính) — màn Đơn phép tra ảnh hưởng của từng đơn. */
 export const allClawbacks = (closings: OnsiteClosing[]) => [...closings.filter((c) => c.locked).flatMap((c) => c.clawFrozen || []), ...computeClawbacks(closings)];
 
+/** Onsite của tháng (y, m) bị chuyển sang kỳ sau — cùng luật Báo cáo Onsite: đơn duyệt sau mốc chốt kỳ ⇒ bổ sung kỳ đầu tiên chưa chốt; phép duyệt muộn ⇒ truy thu (số âm).
+ *  Dùng cho Timesheet V3 › Công phát sinh sau khoá. */
+export interface CarriedDay { employeeId: string; date: string; codes: string; approvedAt: string; unit: number; target: string; done: boolean; claw: boolean }
+export function carriedOut(records: OnsiteRec[], closings: OnsiteClosing[], y: number, m: number): CarriedDay[] {
+  const own = closingIdOf(y, m);
+  const mine = new Map(records.filter((r) => recMonth(r) === ymOf(y, m)).map((r) => [r.id, r]));
+  const out: CarriedDay[] = [];
+  const push = (employeeId: string, date: string, recIds: string[], at: string, unit: number, k: number, done: boolean, claw: boolean) => {
+    const recs = recIds.map((id) => mine.get(id)).filter((r): r is OnsiteRec => !!r);
+    if (recs.length && unit) out.push({ employeeId, date, codes: recs.map((r) => r.code).join(', '), approvedAt: at || recs.map(approvedTime).sort().slice(-1)[0], unit, target: ymOf(ymOfNo(k).y, ymOfNo(k).m), done, claw });
+  };
+  const from = monthNo(y, m) + 1;
+  const to = Math.max(from, ...closings.map((c) => monthNo(c.year, c.month) + 1));
+  for (let k = from; k <= to; k++) {
+    const t = ymOfNo(k), id = closingIdOf(t.y, t.m), locked = !!closings.find((c) => c.id === id)?.locked;
+    computeClosing(records, closings, t.y, t.m, false, false).forEach((l) => l.detail.filter((d) => d.carry && d.amount > 0)
+      .forEach((d) => push(l.employeeId, d.date, d.recIds, '', d.unit, k, locked || d.recIds.every((x) => mine.get(x)?.closingId === id), false)));
+  }
+  allClawbacks(closings).filter((c) => c.targetId !== own).forEach((c) =>
+    push(c.employeeId, c.date, c.recIds, c.at, c.unit, monthNo(Number(c.targetId.slice(3, 7)), Number(c.targetId.slice(8, 10))), !!closings.find((x) => x.id === c.targetId)?.locked, true));
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 function computeDays(records: OnsiteRec[], closings: OnsiteClosing[], y: number, m: number, fresh: boolean): ClosingLine[] {
   const inc = records.filter((r) => evalClosing(r, closings, y, m).ok);
   const cid = closingIdOf(y, m), frozen = fresh ? undefined : closings.find((c) => c.id === cid)?.frozen;

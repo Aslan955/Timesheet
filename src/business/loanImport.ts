@@ -22,7 +22,9 @@ import {
   lineFor,
   money,
   outstanding,
+  LEN,
   r2,
+  r4,
   ratioOf,
   todayIso,
   usageOf,
@@ -38,6 +40,8 @@ const norm = (s: unknown) =>
     .replace(/[^a-z0-9]/g, '');
 
 const isoYmd = (y: number, m: number, d: number) => {
+  // Mọi cách ghi ngày đều phải năm 1990 – 2099 (Q-998)
+  if (y < 1990 || y > 2099) return null;
   const x = new Date(y, m - 1, d);
   return x.getMonth() === m - 1 && x.getDate() === d ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
 };
@@ -46,7 +50,7 @@ const parseDate = (v: unknown): string | null => {
   if (v == null || String(v).trim() === '') return '';
   if (typeof v === 'number') {
     const p = XLSX.SSF.parse_date_code(v);
-    return p && p.y >= 1990 && p.y <= 2099 ? isoYmd(p.y, p.m, p.d) : null;
+    return p ? isoYmd(p.y, p.m, p.d) : null;
   }
   const t = String(v).trim();
   let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
@@ -242,14 +246,14 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   const at = new Date().toISOString();
   const stamp = Date.now().toString(36);
   const banks = [...catalog.banks];
-  const entities = [...catalog.entities];
+  const entities = catalog.entities;
   const rows: ImportResult['rows'] = { line: [], asset: [], loan: [], bl: [] };
   const data: ImportData = { banks, entities, lines: [], loans: [], guarantees: [], assets: [] };
   const notes: ImportResult['notes'] = [];
   const history = (line: number, sheet: string) => [{ at, by, action: 'Import số liệu ban đầu', detail: `File ${fileName}, sheet ${sheet}, dòng ${line}` }];
   let askSettle = false;
   let settledByRule = 0;
-  let paidNoDate = 0;
+
 
   const bankOf = (v: unknown, w: string[]): Bank | null => {
     const n = norm(v);
@@ -263,18 +267,17 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     }
     return b;
   };
-  const entityOf = (v: unknown, w: string[]): Entity | null => {
+  /** Đơn vị vay lấy từ danh mục Công ty (Q-1000): không khớp ⇒ dòng lỗi, không tự thêm. */
+  const entityOf = (v: unknown, errors: string[], empty = 'Thiếu Đơn vị'): Entity | null => {
     const n = norm(v);
-    if (!n) return null;
-    const k = ENTITY_ALIAS[n] || n;
-    let e = entities.find((x) => norm(x.code) === n || norm(x.name) === n) || entities.find((x) => norm(x.code) === k);
-    if (!e) {
-      const code = (ENTITY_ALIAS[n] || String(v).trim()).toUpperCase();
-      e = { id: `e-imp-${k}`, code, name: code };
-      entities.push(e);
-      w.push(`Đơn vị ${e.code} chưa có, sẽ thêm vào Danh mục`);
+    if (!n) {
+      errors.push(empty);
+      return null;
     }
-    return e;
+    const k = ENTITY_ALIAS[n] || n;
+    const e = entities.find((x) => norm(x.code) === n || norm(x.name) === n) || entities.find((x) => norm(x.code) === k);
+    if (!e) errors.push(`Đơn vị ${String(v).trim()} không có trong danh mục Công ty`);
+    return e || null;
   };
 
   // ---------- Tìm các sheet ----------
@@ -317,6 +320,22 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     else if (!d && required) errors.push(`Thiếu ${label}`);
     return d || '';
   };
+  /** Chữ dài quá giới hạn (Q-138) ⇒ lỗi dòng, không tự cắt. Ghi chú gộp từ 2 cột thì tính độ dài sau khi gộp. */
+  const lenErrors = (section: Section, s: (k: string) => string): string[] => {
+    const code: [string, string][] = [[s('bank'), 'Ngân hàng']];
+    const name: [string, string][] = [];
+    const text: [string, string][] = [];
+    if (section !== 'asset') code.push([s('entity'), 'Đơn vị'], [s('number'), section === 'line' ? 'Số hợp đồng' : section === 'loan' ? 'Số khế ước' : 'Số thư']);
+    if (section === 'line' || section === 'asset') name.push([s('branch'), 'Chi nhánh']);
+    if (section === 'asset') name.push([s('name'), 'Tên tài sản'], [s('owner'), 'Chủ sở hữu']);
+    if (section === 'bl') name.push([s('project'), 'Tên dự án'], [s('kind'), 'Loại bảo lãnh']);
+    const join = (...x: string[]) => x.filter(Boolean).join(' · ');
+    if (section === 'asset') text.push([join(s('purpose'), s('note')), 'Mục đích và ghi chú']);
+    else if (section === 'bl') text.push([s('purpose'), 'Nội dung'], [join(s('file'), s('note')), 'Ghi chú']);
+    else text.push([s('purpose'), 'Mục đích'], [s('note'), 'Ghi chú']);
+    const over = (xs: [string, string][], max: number) => xs.filter(([v]) => v.length > max).map(([, label]) => `${label} dài quá ${max} ký tự`);
+    return [...over(code, LEN.code), ...over(name, LEN.name), ...over(text, LEN.text)];
+  };
   const amountOf = (v: unknown, label: string, errors: string[], required = true): number => {
     const n = parseNumber(v);
     if (n === undefined) {
@@ -331,13 +350,19 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     if (n !== undefined && (Number.isNaN(n) || n < 0 || n > 100)) errors.push(`${label} phải từ 0 đến 100%`);
     return n !== undefined && Number.isNaN(n) ? undefined : n;
   };
+  /** Cặp có hợp đồng trong file mà ngày giao dịch không nằm trong thời hạn hợp đồng nào ⇒ cảnh báo dòng (Q-997). */
+  const outOfTerm = (bank: Bank | null, entity: Entity | null, date: string) => {
+    if (!bank || !entity || !date) return false;
+    const cs = data.lines.filter((c) => c.bankId === bank.id && c.entityId === entity.id);
+    return cs.length > 0 && !cs.some((c) => c.from && c.to && c.from <= date && date <= c.to);
+  };
   const m = (n: number) => money(n);
   const pct = (n: number | undefined) => (n === undefined ? '' : `${n}%`);
 
   // ---------- Tài sản đảm bảo (đọc trước vì sheet của kế toán có tỷ lệ TSBĐ dùng cho Hạn mức) ----------
   const sheetRatios = new Map<string, Partial<Record<GuaranteeKind | 'V', number>>>();
   each('asset', (g, s, line, x) => {
-    const errors: string[] = [];
+    const errors: string[] = lenErrors('asset', s);
     const warnings: string[] = [];
     // Sheet của kế toán không có cột Ngân hàng: lấy từ tên sheet "VCB-SND"
     const own = x.map.bank === undefined ? x.sheet.split(/[-–_]/).map((t) => t.trim()) : null;
@@ -374,21 +399,23 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     }
     if (valuationDate && maturityDate && maturityDate <= valuationDate) warnings.push('Ngày đến hạn không sau ngày định giá');
     // Phân bổ: "AQT" ⇒ 100%; "AQT 80%; SND 20%"
-    const parts = own ? [{ e: entityOf(own[1], warnings), p: 100 }] : s('alloc').split(/[;\n]/).map((t) => t.trim()).filter(Boolean).map((t) => {
+    const NO_ALLOC = 'Thiếu Đơn vị phân bổ';
+    const parts = own ? [{ e: entityOf(own[1], errors, NO_ALLOC), p: 100 }] : s('alloc').split(/[;\n]/).map((t) => t.trim()).filter(Boolean).map((t) => {
       const q = t.match(/^(.*?)[\s:]*([\d.,]+)\s*%$/);
-      return { e: entityOf(q ? q[1] : t, warnings), p: q ? parseNumber(q[2]) ?? NaN : NaN };
+      return { e: entityOf(q ? q[1] : t, errors, NO_ALLOC), p: q ? parseNumber(q[2]) ?? NaN : NaN };
     });
-    if (!parts.length || parts.some((p) => !p.e)) errors.push('Thiếu Đơn vị phân bổ');
+    if (!parts.length) errors.push(NO_ALLOC);
     if (parts.length === 1 && Number.isNaN(parts[0].p)) parts[0].p = 100;
     if (parts.some((p) => Number.isNaN(p.p) || p.p <= 0)) errors.push('Phân bổ nhiều đơn vị phải ghi %, vd: AQT 80%; SND 20%');
     else if (r2(parts.reduce((t, p) => t + p.p, 0)) > 100) errors.push('Tổng phân bổ vượt 100%');
-    if (new Set(parts.map((p) => p.e?.id)).size < parts.length) errors.push('Một đơn vị bị ghi 2 lần ở cột phân bổ');
+    const ids = parts.flatMap((p) => (p.e ? [p.e.id] : []));
+    if (new Set(ids).size < ids.length) errors.push('Một đơn vị bị ghi 2 lần ở cột phân bổ');
     const nt = norm(`${s('type')} ${name}`);
     const type: AssetType = nt.includes('tietkiem') ? 'Sổ tiết kiệm' : nt.includes('dat') || nt.includes('batdongsan') || nt.includes('nha') ? 'Bất động sản' : nt.includes('xe') || nt.includes('phuongtien') || nt.includes('oto') ? 'Phương tiện' : 'Khác';
     const st = norm(s('status'));
     const status: AssetStatus = st.includes('giaichap') ? 'Đã giải chấp' : st.includes('dukien') || (!st && norm(name).includes('dukien')) ? 'Dự kiến' : 'Đang thế chấp';
     if (norm(s('note')).includes('datrahoso')) warnings.push('Ghi chú "đã trả hồ sơ": vẫn tính Đang thế chấp, kiểm tra lại');
-    const rate = pctOf(g('rate'), 'Lãi suất', errors) || 0;
+    const rate = r4(pctOf(g('rate'), 'Lãi suất', errors) || 0);
     const mucdich = s('purpose');
     const purpose = [norm(mucdich) === 'tsbd' ? 'Tài sản bảo đảm' : norm(mucdich) === 'bl' ? 'Bảo lãnh' : mucdich, s('note')].filter(Boolean).join(' · ');
     if (!errors.length)
@@ -418,12 +445,11 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   each('line', (g, s, line, x) => {
     if (!s('bank') && !s('entity')) return;
     if (norm(s('bank')).startsWith('tong')) return;
-    const errors: string[] = [];
+    const errors: string[] = lenErrors('line', s);
     const warnings: string[] = [];
     const bank = bankOf(g('bank'), warnings);
-    const entity = entityOf(g('entity'), warnings);
     if (!bank) errors.push('Thiếu Ngân hàng');
-    if (!entity) errors.push('Thiếu Đơn vị');
+    const entity = entityOf(g('entity'), errors);
     const lim1 = amountOf(g('l1'), 'Hạn mức Vay, BLTT, LC', errors, false);
     const lim2 = amountOf(g('l2'), 'Hạn mức BL khác', errors, false);
     if (!lim1 && !lim2) errors.push('Cần ít nhất 1 hạn mức');
@@ -442,7 +468,7 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
     const rV = pctOf(g('rV'), 'Tỷ lệ TSBĐ Vay', errors) ?? sr.V ?? 0;
     const other = (k: string, kind: GuaranteeKind, label: string) => pctOf(g(k), label, errors) ?? sr[kind] ?? rV;
     const number = s('number');
-    if (number && data.lines.some((c) => norm(c.number) === norm(number))) warnings.push(`Trùng số hợp đồng ${number}`);
+    if (number && data.lines.some((c) => c.bankId === bank?.id && c.entityId === entity?.id && norm(c.number) === norm(number))) warnings.push(`Trùng số hợp đồng ${number}`);
     if (bank && entity && from && to && data.lines.some((c) => c.bankId === bank.id && c.entityId === entity.id && c.from && c.to && c.from <= to && from <= c.to)) warnings.push('Chồng thời hạn với hợp đồng khác cùng ngân hàng, đơn vị');
     const rec: CreditLine = {
       id: `cl-i${stamp}-${data.lines.length + 1}`,
@@ -475,35 +501,33 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   each('loan', (g, s, line, x) => {
     if (!s('bank') && !s('entity') && g('amount') === '') return;
     if (norm(s('entity')).startsWith('tong') || norm(s('bank')).startsWith('tong')) return;
-    const errors: string[] = [];
+    const errors: string[] = lenErrors('loan', s);
     const warnings: string[] = [];
     const bank = bankOf(g('bank'), warnings);
-    const entity = entityOf(g('entity'), warnings);
     if (!bank) errors.push('Thiếu Ngân hàng');
-    if (!entity) errors.push('Thiếu Đơn vị');
+    const entity = entityOf(g('entity'), errors);
     if (s('kind') && !['v', 'vay'].includes(norm(s('kind')))) errors.push(`Ký hiệu ${s('kind')} không phải khoản vay`);
     const amount = amountOf(g('amount'), 'Giá trị vay', errors);
     const from = dateOf(g('from'), 'Ngày giải ngân', errors, true);
     const to = dateOf(g('to'), 'Ngày đến hạn', errors, true);
     if (from && to && to <= from) errors.push('Ngày đến hạn phải sau ngày giải ngân');
-    const rate = pctOf(g('rate'), 'Lãi suất', errors);
+    const rate0 = pctOf(g('rate'), 'Lãi suất', errors);
+    const rate = rate0 === undefined ? undefined : r4(rate0);
     const paid = amountOf(g('paid'), 'Đã trả gốc', errors, false);
     if (paid > amount && amount) errors.push(`Đã trả gốc ${m(paid)} lớn hơn giá trị vay`);
     const full = paid > 0 && paid === amount;
-    let paidDate = dateOf(g('paidDate'), 'Ngày trả gốc', errors);
-    if (paid && !paidDate && from && to) {
-      if (!errors.length) paidNoDate += 1;
-      paidDate = full && to < today ? to : today;
-      if (paidDate < from) paidDate = from;
-    }
+    // Đã trả gốc (một phần hoặc hết) bắt buộc có Ngày trả gốc, không tự lấy ngày khác (Q-998)
+    const paidDate = dateOf(g('paidDate'), 'Ngày trả gốc', errors, paid > 0);
     if (paidDate && from && paidDate < from) errors.push('Ngày trả gốc trước ngày giải ngân');
     const interestTo = dateOf(g('interestTo'), 'Đã trả lãi đến ngày', errors) || opts.interestTo;
     const rest = parseNumber(g('rest'));
     if (rest !== undefined && !Number.isNaN(rest) && Math.abs(amount - paid - rest) > 1) warnings.push(`Dư nợ trong file ${m(rest)} khác Giá trị vay − Đã trả = ${m(r2(amount - paid))}`);
     if (rate === undefined) warnings.push('Không có Lãi suất, lấy 0%, tiền lãi sẽ bằng 0');
+    else if (rate >= 30 && rate <= 100) warnings.push(`Lãi suất ${rate}%/năm cao bất thường, kiểm tra lại`);
+    if (outOfTerm(bank, entity, from)) warnings.push('Ngày giải ngân ngoài thời hạn hợp đồng hạn mức');
     if (to && to < today && !full) warnings.push('Quá hạn nhưng còn dư nợ');
     const number = s('number');
-    const k = `${bank?.id}|${norm(number)}`;
+    const k = `${bank?.id}|${entity?.id}|${norm(number)}`;
     if (number && seenLoan.has(k)) warnings.push(`Trùng số khế ước với dòng ${seenLoan.get(k)}`);
     if (number && !seenLoan.has(k)) seenLoan.set(k, line);
     if (!errors.length) {
@@ -527,7 +551,7 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
       l.interestPays = interestTo
         ? interestSchedule(l, today)
             .filter((p) => (full && paidDate <= today ? p.to <= today : p.to <= interestTo))
-            .map((p) => ({ id: `ip-${id}-${p.no}`, periodTo: p.to, date: p.to, amount: p.interest, note: 'Import số liệu ban đầu', by, at }))
+            .map((p) => ({ id: `ip-${id}-${p.no}`, periodTo: p.to, date: p.to, amount: p.interest, note: 'Import số liệu ban đầu', by, at, calc: p.interest }))
         : [];
       data.loans.push(l);
     }
@@ -539,12 +563,11 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   each('bl', (g, s, line, x) => {
     if (!s('bank') && !s('entity') && g('amount') === '') return;
     if (norm(s('entity')).startsWith('tong') || norm(s('bank')).startsWith('tong')) return;
-    const errors: string[] = [];
+    const errors: string[] = lenErrors('bl', s);
     const warnings: string[] = [];
     const bank = bankOf(g('bank'), warnings);
-    const entity = entityOf(g('entity'), warnings);
     if (!bank) errors.push('Thiếu Ngân hàng');
-    if (!entity) errors.push('Thiếu Đơn vị');
+    const entity = entityOf(g('entity'), errors);
     const kind = kindOf(g('kind'));
     if (!kind) errors.push(s('kind') ? `Loại bảo lãnh ${s('kind')} không nhận ra` : 'Thiếu Loại bảo lãnh');
     const amount = amountOf(g('amount'), 'Giá trị bảo lãnh', errors);
@@ -559,10 +582,12 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
       settledByRule += 1;
     } else if (!settledAt && to && to < today) warnings.push('Đã qua ngày hết hạn, chưa tất toán: vẫn chiếm hạn mức');
     const number = s('number');
-    const k = `${bank?.id}|${norm(number)}`;
+    const k = `${bank?.id}|${entity?.id}|${norm(number)}`;
     if (number && seenBl.has(k)) warnings.push(`Trùng số thư với dòng ${seenBl.get(k)}`);
     if (number && !seenBl.has(k)) seenBl.set(k, line);
-    const c = bank && entity ? lineFor(data.lines, bank.id, entity.id) : undefined;
+    if (outOfTerm(bank, entity, from)) warnings.push('Ngày phát hành ngoài thời hạn hợp đồng hạn mức');
+    // Tỷ lệ TSBĐ trống ⇒ theo hợp đồng đang áp dụng tại NGÀY PHÁT HÀNH (Q-103), không có ⇒ 0
+    const c = bank && entity && from ? lineFor(data.lines, bank.id, entity.id, from) : undefined;
     const ratio = pctOf(g('ratio'), 'Tỷ lệ TSBĐ', errors) ?? (kind ? ratioOf(c, kind.kind) : 0);
     if (!errors.length)
       data.guarantees.push({
@@ -591,7 +616,7 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   if (!Object.values(rows).some((r) => r.length)) throw new Error('File không có dòng dữ liệu nào dưới dòng tiêu đề.');
 
   // ---------- Ghi chú chung + kiểm tra sau khi ghép ----------
-  if (paidNoDate) notes.push({ text: `${paidNoDate} khế ước có số đã trả nhưng file không có ngày trả: trả hết thì lấy Ngày đến hạn (chưa tới hạn thì lấy hôm nay), trả một phần thì lấy hôm nay.` });
+
   if (rows.loan.length) notes.push({ text: opts.interestTo ? `Các kỳ lãi có ngày trả đến ${dmy(opts.interestTo)} và lãi của khế ước đã trả hết gốc coi như đã trả.` : 'Chưa ghi đã trả kỳ lãi nào: mọi kỳ đã qua sẽ hiện Đến hạn trả.' });
   if (settledByRule) notes.push({ text: `${settledByRule} bảo lãnh đã qua ngày hết hạn được coi là đã tất toán tại ngày hết hạn.` });
   if (sheetRatios.size && rows.line.length) notes.push({ text: `Tỷ lệ TSBĐ lấy từ sheet tài sản: ${[...sheetRatios].map(([id, v]) => `${banks.find((b) => b.id === id.split('|')[0])?.code} – ${entities.find((e) => e.id === id.split('|')[1])?.code} ${v.V ?? '?'}%`).join(', ')}. Cặp khác là tín chấp (0%).` });
@@ -600,18 +625,21 @@ export const readLoanFile = (wb: XLSX.WorkBook, catalog: { banks: Bank[]; entiti
   pairs.forEach((p) => {
     const [b, e] = p.split('|');
     const name = `${banks.find((x) => x.id === b)?.code} – ${entities.find((x) => x.id === e)?.code}`;
+    if (!data.lines.some((x) => x.bankId === b && x.entityId === e)) notes.push({ warn: true, text: `${name}: có khoản vay / bảo lãnh nhưng file không có hạn mức.` });
+    // Không có hợp đồng đang áp dụng hôm nay ⇒ không so vượt hạn mức; vẫn so TSBĐ theo tỷ lệ hợp đồng hết hạn gần nhất
     const c = lineFor(data.lines, b, e);
-    if (!c) return void notes.push({ warn: true, text: `${name}: có khoản vay / bảo lãnh nhưng file không có hạn mức.` });
     const u = usageOf(st, b, e);
-    if (u.u1 > c.limitLoan) notes.push({ warn: true, text: `${name}: đã dùng Vay, BLTT, LC ${m(u.u1)} vượt hạn mức ${m(c.limitLoan)}.` });
-    if (u.u2 > c.limitBl) notes.push({ warn: true, text: `${name}: đã dùng BL khác ${m(u.u2)} vượt hạn mức ${m(c.limitBl)}.` });
-    if (u.required > r2(u.pledged + u.planned)) notes.push({ warn: true, text: `${name}: thiếu tài sản đảm bảo, cần ${m(u.required)}, đang có ${m(r2(u.pledged + u.planned))}.` });
+    const maxLimit = c ? Math.max(c.limitLoan, c.limitBl) : 0;
+    const total = r2(u.u1 + u.u2);
+    if (c && u.u1 > c.limitLoan) notes.push({ warn: true, text: `${name}: đã dùng Vay, BLTT, LC ${m(u.u1)} vượt hạn mức ${m(c.limitLoan)}.` });
+    if (c && u.u2 > c.limitBl) notes.push({ warn: true, text: `${name}: đã dùng BL khác ${m(u.u2)} vượt hạn mức ${m(c.limitBl)}.` });
+    if (c && u.u1 <= c.limitLoan && u.u2 <= c.limitBl && total > maxLimit) notes.push({ warn: true, text: `${name}: tổng đã dùng ${m(total)} vượt hạn mức lớn nhất ${m(maxLimit)}, cả 2 nhóm còn 0.` });
+    // Tài sản Dự kiến không tính vào TSBĐ đang có (Q-954)
+    if (u.required > u.pledged) notes.push({ warn: true, text: `${name}: thiếu tài sản đảm bảo, cần ${m(u.required)}, đang có ${m(u.pledged)}.` });
   });
-  // Danh mục chỉ thêm mã thật sự được dùng ở dòng hợp lệ
+  // Danh mục chỉ thêm mã ngân hàng thật sự được dùng ở dòng hợp lệ; đơn vị vay không thêm (Q-1000)
   const usedB = new Set([...data.lines, ...data.loans, ...data.guarantees, ...data.assets].map((x) => x.bankId));
-  const usedE = new Set([...[...data.lines, ...data.loans, ...data.guarantees].map((x) => x.entityId), ...data.assets.flatMap((x) => x.allocations.map((y) => y.entityId))]);
   data.banks = banks.filter((b) => usedB.has(b.id) || catalog.banks.some((x) => x.id === b.id));
-  data.entities = entities.filter((e) => usedE.has(e.id) || catalog.entities.some((x) => x.id === e.id));
   const sum = <T,>(xs: T[], f: (x: T) => number) => m(r2(xs.reduce((t, x) => t + f(x), 0)));
   return {
     rows,
@@ -636,7 +664,7 @@ const TEMPLATE: { sheet: string; cols: [string, string, string][] }[] = [
     cols: [
       ['Ngân hàng *', 'Mã ngân hàng ở Danh mục. Mã chưa có sẽ được thêm mới.', 'VCB'],
       ['Chi nhánh', '', 'CN Ba Đình'],
-      ['Đơn vị *', 'Mã đơn vị (pháp nhân) ở Danh mục.', 'AQT'],
+      ['Đơn vị *', 'Mã công ty trong danh mục Công ty. Mã chưa có thì dòng bị lỗi: thêm công ty ở màn Công ty trước.', 'AQT'],
       ['Số hợp đồng', '', '01/2026/HMTD'],
       ['Từ ngày', 'dd/mm/yyyy. Để trống thì cảnh báo thiếu ngày hiệu lực.', '01/03/2026'],
       ['Đến ngày', 'dd/mm/yyyy', '28/02/2027'],
@@ -685,7 +713,7 @@ const TEMPLATE: { sheet: string; cols: [string, string, string][] }[] = [
       ['Ngày đến hạn *', 'dd/mm/yyyy', '10/04/2027'],
       ['Giá trị vay *', 'VNĐ', '2,000,000,000'],
       ['Đã trả gốc', 'Tổng gốc đã trả đến nay.', '500,000,000'],
-      ['Ngày trả gốc', 'Để trống: trả hết lấy Ngày đến hạn, trả một phần lấy ngày import.', '10/12/2026'],
+      ['Ngày trả gốc', 'dd/mm/yyyy. Bắt buộc khi cột Đã trả gốc lớn hơn 0 (trả một phần hoặc trả hết).', '10/12/2026'],
       ['Đã trả lãi đến ngày', 'Để trống thì theo ngày chọn trên popup import.', '25/11/2026'],
       ['Ghi chú', '', ''],
     ],
@@ -703,7 +731,7 @@ const TEMPLATE: { sheet: string; cols: [string, string, string][] }[] = [
       ['Ngày phát hành *', 'dd/mm/yyyy', '01/11/2026'],
       ['Ngày hết hạn *', 'dd/mm/yyyy', '01/03/2027'],
       ['Giá trị bảo lãnh *', 'VNĐ', '300,000,000'],
-      ['Tỷ lệ TSBĐ (%)', 'Để trống = theo hạn mức của ngân hàng, đơn vị.', ''],
+      ['Tỷ lệ TSBĐ (%)', 'Để trống = theo hợp đồng hạn mức của ngân hàng, đơn vị tại ngày phát hành.', ''],
       ['Ngày tất toán', 'Để trống = chưa tất toán, vẫn chiếm hạn mức kể cả đã hết hạn.', ''],
       ['Ghi chú', '', ''],
     ],
@@ -719,7 +747,7 @@ export const downloadLoanTemplate = () => {
   const guide = XLSX.utils.aoa_to_sheet([
     ['HƯỚNG DẪN IMPORT SỐ LIỆU BAN ĐẦU, KHẾ ƯỚC VAY'],
     ['Điền vào 4 sheet, mỗi dòng 1 bản ghi. Cột có dấu * là bắt buộc. Không đổi tên cột; thứ tự cột tuỳ ý. Phần nào không có số liệu thì để trống sheet đó.'],
-    ['Import sẽ thay toàn bộ hạn mức, tài sản, khế ước, bảo lãnh đang có trên màn. Danh mục ngân hàng, đơn vị được giữ lại.'],
+    ['Import sẽ thay toàn bộ hạn mức, tài sản, khế ước, bảo lãnh đang có trên màn. Danh mục ngân hàng được giữ lại; đơn vị phải có sẵn trong danh mục Công ty.'],
     ['Tỷ lệ, lãi suất: gõ 45 hoặc 45%. Số tiền: gõ số, hoặc 1,234,567.'],
     [],
     ['Sheet', 'Cột', 'Cách điền', 'Ví dụ'],

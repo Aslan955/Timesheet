@@ -58,19 +58,28 @@ export interface FinLog {
 /** Dự án có mã (đã cấp mã) mới tính CP quản lý phân bổ / CP tài chính. */
 export const isAllocatable = (p: BizProject) => !!p.masterCode && p.status !== 'Chờ duyệt mã' && p.status !== 'Reject';
 
-/** Số MM của dự án × tháng do Kế toán import; CP quản lý phân bổ = số MM × định mức tháng (D-37). */
+/** Số MM của dự án × tháng do Kế toán import; CP quản lý phân bổ = số MM × định mức tháng theo Loại (D-37, D-46, D-48). */
 export interface FinMgmtImport {
   code: string; // mã dự án
   month: string; // YYYY-MM
   mm: number; // số MM (tối đa 2 số lẻ)
+  kind: NormKind;
   note: string;
   file: string;
   by: FinRole;
   at: string;
 }
-/** Định mức CP quản lý phân bổ (VNĐ / MM) của 1 tháng — chung mọi dự án, CFO nhập. */
+/** Loại của dự án × tháng, Kế toán khai ở cột Loại khi import (D-48): Nội bộ = ngồi tại VP · Staffing. Mỗi tháng giữ loại riêng ⇒ đổi loại chỉ áp từ tháng đổi. */
+export type NormKind = 'vp' | 'staffing';
+export const NORM_KINDS: { key: NormKind; label: string }[] = [
+  { key: 'vp', label: 'Nội bộ' },
+  { key: 'staffing', label: 'Staffing' },
+];
+export const normKindLabel = (k: NormKind) => NORM_KINDS.find((x) => x.key === k)!.label;
+/** 2 mức VNĐ / MM của 1 tháng — mỗi mức chung cho mọi dự án cùng loại, CFO nhập. */
+export type NormValues = Record<NormKind, number>;
 export interface FinNorm {
-  value: number;
+  value: NormValues;
   note: string;
   by: FinRole;
   at: string;
@@ -100,15 +109,16 @@ const SEED_IMPORTS: FinMgmtImport[] = (
     code,
     month: `2026-${mo}`,
     mm: Math.round((base + ((i * 3 + j * 7) % 9) * 0.05) * 100) / 100,
+    kind: (code === '038.355' ? 'staffing' : 'vp') as NormKind,
     note: '',
     file: 'MM_T01-T08_2026.xlsx',
     by: 'Kế toán' as FinRole,
     at: '2026-09-05T03:00:00.000Z',
   })),
 );
-/** Định mức mẫu: 24 triệu / MM từ 01–06/2026, 26 triệu / MM từ 07/2026. */
+/** Định mức mẫu (số giả): Nội bộ 24 triệu, từ 07/2026 26 triệu; Staffing 10 triệu, từ 07/2026 11 triệu. */
 const SEED_NORMS: Record<string, FinNorm> = Object.fromEntries(
-  ['01', '02', '03', '04', '05', '06', '07', '08'].map((mo) => [`2026-${mo}`, { value: +mo >= 7 ? 26_000_000 : 24_000_000, note: '', by: 'CFO' as FinRole, at: '2026-09-05T03:00:00.000Z' }]),
+  ['01', '02', '03', '04', '05', '06', '07', '08'].map((mo) => [`2026-${mo}`, { value: +mo >= 7 ? { vp: 26_000_000, staffing: 11_000_000 } : { vp: 24_000_000, staffing: 10_000_000 }, note: '', by: 'CFO' as FinRole, at: '2026-09-05T03:00:00.000Z' }]),
 );
 
 let S: State = {
@@ -171,21 +181,26 @@ export const resetFinPerms = () => set({ ...S, perms: DEFAULT_FIN_PERMS });
 
 // ---- CP quản lý phân bổ = số MM import × định mức tháng (D-37) ----
 const mgmtKey = (code: string, month: string) => `${code}|${month}`;
-/** Số MM import của dự án × tháng; chưa import ⇒ null. */
-export const importedMmOf = (st: State, code: string, month: string): number | null =>
-  st.mgmtImports.find((x) => x.code === code && x.month === month)?.mm ?? null;
-/** Định mức (VNĐ / MM) của tháng; chưa nhập ⇒ null. */
-export const normOf = (st: State, month: string): number | null => st.norms[month]?.value ?? null;
-/** CP quản lý phân bổ của dự án × tháng = số MM × định mức, làm tròn về đồng; thiếu số MM hoặc định mức ⇒ null (tính 0). */
+/** Dòng số MM đã import của dự án × tháng; chưa import ⇒ null. */
+export const importedMmOf = (st: State, code: string, month: string): FinMgmtImport | null =>
+  st.mgmtImports.find((x) => x.code === code && x.month === month) ?? null;
+/** Định mức (VNĐ / MM) của tháng theo loại; chưa nhập ⇒ null. */
+export const normOf = (st: State, month: string, kind: NormKind): number | null => st.norms[month]?.value[kind] ?? null;
+const sameNorm = (a: NormValues | undefined, b: NormValues) => !!a && a.vp === b.vp && a.staffing === b.staffing;
+export const normText = (v: NormValues) => NORM_KINDS.map((k) => `${k.label} ${v[k.key].toLocaleString('en-US')}`).join(' · ');
+/** Các tháng đã qua mà lần lưu này đổi mức đã có ⇒ bắt buộc lý do. */
+export const normPastChanged = (st: State, months: string[], value: NormValues) => months.filter((m) => m < currentMonth() && st.norms[m] && !sameNorm(st.norms[m].value, value));
+/** CP quản lý phân bổ của dự án × tháng = số MM × định mức tháng của Loại đã khai, làm tròn về đồng; thiếu số MM hoặc định mức ⇒ null (tính 0). */
 export const importedMgmtOf = (st: State, code: string, month: string): number | null => {
-  const mm = importedMmOf(st, code, month);
-  const n = normOf(st, month);
-  return mm === null || n === null ? null : Math.round(mm * n);
+  const x = st.mgmtImports.find((r) => r.code === code && r.month === month);
+  const n = x ? normOf(st, month, x.kind) : null;
+  return !x || n === null ? null : Math.round(x.mm * n);
 };
 export interface MgmtImportRow {
   code: string;
   month: string;
   mm: number;
+  kind: NormKind;
   note: string;
 }
 /** Import: ghi đè theo dự án × tháng có trong file, dự án × tháng khác giữ nguyên (D-32). Trả { added, replaced }. */
@@ -207,7 +222,7 @@ export const importMgmt = (rows: MgmtImportRow[], file: string, by: FinRole): { 
     ...S,
     mgmtImports: [...map.values()].sort((a, b) => b.month.localeCompare(a.month) || a.code.localeCompare(b.code)),
     importLogs: [
-      log(by, 'Import số MM', `File ${file} · ${rows.length} dòng (${added} mới, ${replaced} ghi đè) · tháng ${months.map(fmtMonth).join(', ')} · tổng ${fmtMm(total)} MM`),
+      log(by, 'Import số MM', `File ${file} · ${rows.length} dòng (${added} mới, ${replaced} ghi đè) · tháng ${months.map(fmtMonth).join(', ')} · tổng ${fmtMm(total)} MM (${NORM_KINDS.map((k) => `${k.label} ${fmtMm(rows.filter((r) => r.kind === k.key).reduce((a, r) => a + r.mm, 0))}`).join(' · ')})`),
       ...S.importLogs,
     ],
   });
@@ -220,26 +235,28 @@ export const removeMgmtImport = (code: string, month: string, by: FinRole): stri
   set({
     ...S,
     mgmtImports: S.mgmtImports.filter((r) => r !== x),
-    importLogs: [log(by, 'Xoá số MM', `${code} · ${fmtMonth(month)}: ${fmtMm(x.mm)} MM`), ...S.importLogs],
+    importLogs: [log(by, 'Xoá số MM', `${code} · ${fmtMonth(month)}: ${fmtMm(x.mm)} MM (${normKindLabel(x.kind)})`), ...S.importLogs],
   });
   return null;
 };
 export const fmtMm = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 const NORM_REASON_MSG = 'Thay đổi định mức tháng đã qua làm đổi CP quản lý phân bổ / CP tài chính — bắt buộc nhập lý do điều chỉnh.';
 /** CFO nhập định mức cho các tháng from…to (YYYY-MM). Tháng đã qua mà đổi số ⇒ bắt buộc lý do. Trả lỗi hoặc null. */
-export const saveNorm = (from: string, to: string, value: number, note: string, by: FinRole, reason = ''): string | null => {
+export const saveNorm = (from: string, to: string, value: NormValues, note: string, by: FinRole, reason = ''): string | null => {
   if (!finCan(S, by, 'editRate')) return finDenyMsg(by, 'editRate');
   if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return 'Chọn tháng áp dụng.';
   if (to < from) return 'Đến tháng không được trước Từ tháng.';
-  if (!Number.isFinite(value) || value <= 0) return 'Định mức phải lớn hơn 0.';
-  if (!Number.isInteger(value)) return 'Định mức nhập số nguyên (VNĐ / MM).';
-  if (value > 1_000_000_000) return 'Định mức quá lớn.';
+  for (const k of NORM_KINDS) {
+    const v = value[k.key];
+    if (!Number.isFinite(v) || v <= 0) return `Định mức ${k.label} phải lớn hơn 0.`;
+    if (!Number.isInteger(v)) return `Định mức ${k.label} nhập số nguyên (VNĐ / MM).`;
+    if (v > 1_000_000_000) return `Định mức ${k.label} quá lớn.`;
+  }
   const months = monthRange(from, to);
   if (months.length > 60) return 'Tối đa 60 tháng mỗi lần nhập.';
-  const changed = months.filter((m) => S.norms[m]?.value !== value);
+  const changed = months.filter((m) => !sameNorm(S.norms[m]?.value, value));
   if (!changed.length && months.every((m) => S.norms[m]?.note === note.trim())) return null;
-  const cur = currentMonth();
-  const past = changed.filter((m) => m < cur && S.norms[m]);
+  const past = normPastChanged(S, months, value);
   if (past.length && !reason.trim()) return NORM_REASON_MSG;
   const norms = { ...S.norms };
   const at = new Date().toISOString();
@@ -249,7 +266,7 @@ export const saveNorm = (from: string, to: string, value: number, note: string, 
     ...S,
     norms,
     importLogs: [
-      log(by, old === undefined ? 'Nhập định mức' : 'Sửa định mức', `${fmtMonth(from)}${to !== from ? `–${fmtMonth(to)}` : ''}: ${old !== undefined ? `${old.toLocaleString('en-US')} → ` : ''}${value.toLocaleString('en-US')} VNĐ/MM${note.trim() ? ` · ${note.trim()}` : ''}${past.length ? ` · Tính lại CP tháng ${fmtMonth(past[0])}${past.length > 1 ? `–${fmtMonth(past[past.length - 1])}` : ''} · Lý do: ${reason.trim()}` : ''}`),
+      log(by, old === undefined ? 'Nhập định mức' : 'Sửa định mức', `${fmtMonth(from)}${to !== from ? `–${fmtMonth(to)}` : ''}: ${old !== undefined ? `${normText(old)} → ` : ''}${normText(value)} VNĐ/MM${note.trim() ? ` · ${note.trim()}` : ''}${past.length ? ` · Tính lại CP tháng ${fmtMonth(past[0])}${past.length > 1 ? `–${fmtMonth(past[past.length - 1])}` : ''} · Lý do: ${reason.trim()}` : ''}`),
       ...S.importLogs,
     ],
   });
@@ -263,7 +280,7 @@ export const removeNorm = (month: string, by: FinRole, reason = ''): string | nu
   if (isPast && !reason.trim()) return NORM_REASON_MSG;
   const norms = { ...S.norms };
   delete norms[month];
-  set({ ...S, norms, importLogs: [log(by, 'Xoá định mức', `${fmtMonth(month)}: ${old.value.toLocaleString('en-US')} VNĐ/MM${isPast ? ` · Tính lại CP tháng ${fmtMonth(month)} · Lý do: ${reason.trim()}` : ''}`), ...S.importLogs] });
+  set({ ...S, norms, importLogs: [log(by, 'Xoá định mức', `${fmtMonth(month)}: ${normText(old.value)} VNĐ/MM${isPast ? ` · Tính lại CP tháng ${fmtMonth(month)} · Lý do: ${reason.trim()}` : ''}`), ...S.importLogs] });
   return null;
 };
 
@@ -336,6 +353,8 @@ export interface FlowInput {
   rate: number | null; // %/tháng
 }
 export interface FlowRow extends FlowInput {
+  /** CP tài chính tính lần 1 — trên luỹ kế chưa gồm lãi tháng này (chỉ để trình bày; số dùng là fin). */
+  fin1: number;
   chi: number;
   open: number;
   diff: number;
@@ -350,10 +369,11 @@ export const computeFlow = (inputs: FlowInput[], round: (n: number) => number = 
     const pre = open + x.thu - base; // luỹ kế cuối kỳ trước khi tính CP tài chính
     const r = x.rate === null ? 0 : x.rate / 100;
     const fin = pre >= 0 || !r ? 0 : round((-pre * r) / (1 - r)) || 0;
+    const fin1 = pre >= 0 || !r ? 0 : round(-pre * r) || 0;
     const chi = base + fin;
     const diff = x.thu - chi;
     const close = open + diff;
-    const row: FlowRow = { ...x, chi, open, diff, close, fin };
+    const row: FlowRow = { ...x, chi, open, diff, close, fin1, fin };
     open = close;
     return row;
   });
@@ -367,6 +387,9 @@ export interface FinSources {
 }
 /** Tháng đầu của dự án = tháng bắt đầu (sớm hơn nếu đã có thu / chi trước đó). */
 export const firstMonthOf = (p: BizProject) => [p.startDate.slice(0, 7), ...p.actual.map((r) => r.month)].filter(Boolean).sort()[0];
+/** Tháng bắt đầu tính CP tài chính: có số MM trước tháng đầu dự án ⇒ lùi về tháng đó (D-51). */
+export const flowStartOf = (st: State, p: BizProject) =>
+  [firstMonthOf(p), ...st.mgmtImports.filter((x) => x.code === p.masterCode && x.mm > 0).map((x) => x.month)].filter(Boolean).sort()[0];
 /** Tháng đóng của dự án trạng thái Đóng (D-11); Pending / Bảo hành vẫn tính tiếp ⇒ null. */
 export const closedMonthOf = (p: BizProject): string | null => (p.status === 'Kết thúc' && p.closedAt ? p.closedAt.slice(0, 7) : null);
 /** Tháng cuối có thu / chi phát sinh sau tháng đóng (≤ tháng chốt số); không có ⇒ null. */
@@ -389,7 +412,7 @@ export const costCutoffOf = (projects: Pick<BizProject, 'actual'>[], costMonths:
   [...costMonths, ...projects.flatMap((p) => p.actual.filter((r) => r.costSx || r.costKd || r.costChung).map((r) => r.month))].reduce((m, x) => (x > m ? x : m), '');
 /** Chuỗi tháng của dự án từ tháng đầu đến `flowEndOf` (Luỹ kế kỳ trước của tháng đầu = 0). */
 export const projectFlow = (st: State, p: BizProject, src: FinSources, to: string): FlowRow[] => {
-  const from = firstMonthOf(p);
+  const from = flowStartOf(st, p);
   const end = flowEndOf(p, to);
   if (!from || !end || from > end) return [];
   const act = new Map(p.actual.map((r) => [r.month, r]));

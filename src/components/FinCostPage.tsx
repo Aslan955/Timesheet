@@ -4,13 +4,13 @@
  *  CP tài chính tháng = IF(Luỹ kế dòng tiền cuối kỳ > 0, 0, −Luỹ kế cuối kỳ × Lãi suất tháng), CP tài chính cộng vào Dòng tiền chi cùng tháng — src/business/finCostStore.ts.
  *  Nguồn: Dòng tiền thu ← chỉ tiêu Dòng tiền thu (thực tế) của Báo cáo hiệu quả dự án · Chi phí sản xuất / Chi phí kinh doanh / Chi phí chung ← số thực tế Báo cáo hiệu quả dự án
  *         · CP quản lý phân bổ ← số MM Kế toán import × định mức CFO nhập (tab CP quản lý phân bổ) · Lãi suất ← CFO nhập theo mốc hiệu lực.
- *  4 tab: Tổng quan (khối / công ty) · Chi tiết dự án (bảng tháng như file Excel) · Lãi suất (CFO) · Phân quyền.
+ *  6 tab: Chi tiết tính (khối / dự án) · Tiền lãi theo khối (khối × tháng) · Tiền lãi toàn công ty (theo tháng) · Lãi suất (CFO) · CP quản lý phân bổ · Phân quyền.
  *  Giao diện theo Báo cáo hiệu quả dự án (khung ERP: src/components/erp/Erp.tsx).
  */
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, BarChart3, Building2, Calculator, Check, FileDown, History, Info, PenLine, Percent, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
-import { DIVISIONS, bizStatusLabel, useBusinessProjects } from '../business/BusinessProjectContext';
+import { DIVISIONS, useBusinessProjects } from '../business/BusinessProjectContext';
 import { useFinFlows } from '../business/useFinFlows';
 import {
   DEFAULT_FIN_PERMS,
@@ -39,16 +39,15 @@ import {
   saveRate,
   setFinPerm,
   useFinCost,
-  closedMonthOf,
-  postCloseEndOf,
   isAllocatable,
 } from '../business/finCostStore';
-import { Btn, ErpTitleBar, FolderTabs, FormRow, InfoCard, InfoLine, KpiBox, Panel, Segmented, SoftPage, SummaryFrame, TOOLBAR, erp } from './erp/SoftKit';
+import { Btn, ErpTitleBar, FolderTabs, FormRow, InfoCard, InfoLine, Panel, Segmented, SoftPage, TOOLBAR, erp } from './erp/SoftKit';
 import { MgmtImportTab } from './FinMgmtImport';
 
-import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
+import { DEFAULT_PAGE_SIZE, TablePager } from './erp/Paging';
 const CRUMBS = ['Quản trị dự án & Tài chính', 'CP tài chính'];
-const TAB_LABEL = { overview: 'Tổng quan', rate: 'Lãi suất', mgmt: 'CP quản lý phân bổ', perm: 'Phân quyền' } as const;
+type FinTab = 'overview' | 'interest' | 'rate' | 'mgmt' | 'perm';
+const TAB_LABEL: Record<FinTab, string> = { overview: 'Chi tiết tính', interest: 'Tiền lãi', rate: 'Lãi suất', mgmt: 'CP quản lý phân bổ', perm: 'Phân quyền' };
 const ALL = 'Toàn công ty';
 const vnd = (n: number) => Math.round(n).toLocaleString('en-US');
 const dmy = (iso: string) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—');
@@ -99,9 +98,11 @@ const useFinData = (role: FinRole) => {
 // ==========================================================================
 // Page
 // ==========================================================================
-export const FinCostPage: React.FC<{ onNavigate?: (item: string) => void }> = ({ onNavigate }) => {
+export const FinCostPage: React.FC = () => {
   const [role, setRole] = useState<FinRole>('CFO');
-  const [tab, setTab] = useState<'overview' | 'rate' | 'mgmt' | 'perm'>('overview');
+  const [tab, setTab] = useState<FinTab>('mgmt');
+  /** Khối + tháng mở sẵn khi bấm 1 khối ở tab Tiền lãi. */
+  const [open, setOpen] = useState<{ division: string; month: string } | undefined>();
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const flash: Flash = (msg, kind = 'ok') => {
     setToast({ msg, kind });
@@ -110,7 +111,6 @@ export const FinCostPage: React.FC<{ onNavigate?: (item: string) => void }> = ({
   const data = useFinData(role);
   const { st } = data;
   const canExport = finCan(st, role, 'export');
-  const curRate = rateAt(st.rates, data.now);
 
   return (
     <SoftPage>
@@ -156,13 +156,17 @@ export const FinCostPage: React.FC<{ onNavigate?: (item: string) => void }> = ({
 
       <FolderTabs
         tabs={[
-          { key: 'overview', label: 'Tổng quan (công ty / khối / dự án)', icon: Building2 },
-          { key: 'rate', label: 'Lãi suất (CFO)', icon: Percent },
-          { key: 'mgmt', label: 'CP quản lý phân bổ (import)', icon: Upload },
-          { key: 'perm', label: 'Phân quyền', icon: ShieldCheck },
+          { key: 'mgmt' as FinTab, label: 'CP quản lý phân bổ', icon: Upload },
+          { key: 'overview' as FinTab, label: 'Chi tiết tính', icon: Calculator },
+          { key: 'interest' as FinTab, label: 'Tiền lãi', icon: BarChart3 },
+          { key: 'rate' as FinTab, label: 'Lãi suất (CFO)', icon: Percent },
+          { key: 'perm' as FinTab, label: 'Phân quyền', icon: ShieldCheck },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(t) => {
+          setOpen(undefined);
+          setTab(t);
+        }}
       />
 
       {tab === 'perm' ? (
@@ -174,7 +178,15 @@ export const FinCostPage: React.FC<{ onNavigate?: (item: string) => void }> = ({
           </p>
         </Panel>
       ) : tab === 'overview' ? (
-        <OverviewTab data={data} curRate={curRate} onNavigate={onNavigate} />
+        <OverviewTab data={data} init={open} />
+      ) : tab === 'interest' ? (
+        <InterestTab
+          data={data}
+          onOpen={(division, month) => {
+            setOpen({ division, month });
+            setTab('overview');
+          }}
+        />
       ) : tab === 'mgmt' ? (
         <MgmtImportTab role={role} flash={flash} />
       ) : (
@@ -233,158 +245,12 @@ const BarChart: React.FC<{ points: { label: string; value: number; title?: strin
 };
 
 // ==========================================================================
-// Bảng tính CP tài chính theo tháng (dùng chung)
+// Tab Chi tiết tính: mỗi dòng 1 khoản theo trình tự tính, mỗi cột 1 tháng.
+//  Theo khối: chỉ số chung của khối · Theo dự án: số của dự án đó.
 // ==========================================================================
-type LineDef = {
-  key: string;
-  label: string;
-  hint?: string;
-  v: (r: FlowRow) => number;
-  /** Cột "Cả kỳ": sum = cộng các tháng · first = tháng đầu · last = tháng cuối · none = để trống. */
-  total: 'sum' | 'first' | 'last' | 'none';
-  kind?: 'main' | 'sub' | 'cum' | 'rate' | 'result';
-  link?: string;
-};
-
-/** Bảng tính CP tài chính theo tháng (chỉ tiêu × tháng) — dùng chung tab Chi tiết dự án và tab Tổng quan (cộng nhiều dự án). */
-const FlowTable: React.FC<{
-  rows: FlowRow[];
-  /** Tháng sau tháng chốt số — hiện cột trống, chưa tính. */
-  pending: string[];
-  pendingTip: string;
-  totalLabel: string;
-  showParts: boolean;
-  rates: FinRate[];
-  onNavigate?: (item: string) => void;
-  testid: string;
-  openHint?: string;
-  finHint?: string;
-  finTip?: (r: FlowRow) => string;
-}> = ({ rows, pending, pendingTip, totalLabel, showParts, rates, onNavigate, testid, openHint = 'Tháng đầu dự án = 0', finHint, finTip }) => {
-  const first = rows[0];
-  const last = rows[rows.length - 1];
-  const sum = (f: (r: FlowRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const rateChanges = new Map<string, string[]>();
-  rates.forEach((x) => rateChanges.set(x.from.slice(0, 7), [...(rateChanges.get(x.from.slice(0, 7)) || []), fmtMonth(x.from.slice(0, 7))]));
-  const lines: LineDef[] = [
-    { key: 'thu', label: 'Dòng tiền thu', hint: 'Báo cáo hiệu quả dự án (Dòng tiền thu thực tế)', v: (r) => r.thu, total: 'sum', kind: 'main', link: 'Báo cáo hiệu quả dự án' },
-    {
-      key: 'chi',
-      label: 'Dòng tiền chi',
-      hint: '= Chi phí sản xuất + Chi phí kinh doanh + Chi phí chung + CP quản lý phân bổ từ tập đoàn + Chi phí tài chính',
-      v: (r) => r.chi,
-      total: 'sum',
-      kind: 'main',
-    },
-    ...(showParts
-      ? ([
-          { key: 'sx', label: 'Chi phí sản xuất', hint: 'Báo cáo hiệu quả dự án (sổ Chi thực tế)', v: (r) => r.sx, total: 'sum', kind: 'sub', link: 'Báo cáo hiệu quả dự án' },
-          { key: 'kd', label: 'Chi phí kinh doanh', hint: 'Báo cáo hiệu quả dự án (sổ Chi thực tế)', v: (r) => r.kd, total: 'sum', kind: 'sub', link: 'Báo cáo hiệu quả dự án' },
-          { key: 'vh', label: 'Chi phí chung', hint: 'Báo cáo hiệu quả dự án (phân bổ chi phí chung khối)', v: (r) => r.vh, total: 'sum', kind: 'sub', link: 'Báo cáo hiệu quả dự án' },
-          { key: 'mgmt', label: 'CP quản lý phân bổ từ tập đoàn', hint: 'Số MM Kế toán import × định mức tháng CFO nhập (tab CP quản lý phân bổ)', v: (r) => r.mgmt, total: 'sum', kind: 'sub' },
-          { key: 'finIn', label: 'Chi phí tài chính', hint: 'Tính cùng tháng — bằng dòng Chi phí tài chính bên dưới', v: (r) => r.fin, total: 'sum', kind: 'sub' },
-        ] as LineDef[])
-      : []),
-    { key: 'open', label: 'Luỹ kế dòng tiền kỳ trước', hint: openHint, v: (r) => r.open, total: 'first', kind: 'cum' },
-    { key: 'diff', label: 'Chênh lệch kỳ này', hint: '= Dòng tiền thu − Dòng tiền chi', v: (r) => r.diff, total: 'sum' },
-    { key: 'close', label: 'Luỹ kế dòng tiền cuối kỳ này', hint: '= Luỹ kế kỳ trước + Chênh lệch kỳ này', v: (r) => r.close, total: 'last', kind: 'cum' },
-    { key: 'fin', label: 'Chi phí tài chính', hint: '= IF(Luỹ kế cuối kỳ > 0; 0; −Luỹ kế cuối kỳ × Lãi suất)', v: (r) => r.fin, total: 'sum', kind: 'result', ...(finHint ? { hint: finHint } : {}) },
-    { key: 'rate', label: 'Lãi suất (%/tháng)', hint: 'CFO nhập — theo mốc hiệu lực tháng / năm', v: (r) => r.rate ?? NaN, total: 'none', kind: 'rate' },
-  ];
-  const lineBg = (l: LineDef) => (l.kind === 'cum' ? 'bg-violet-50' : l.kind === 'result' ? 'bg-amber-50' : l.kind === 'main' ? 'bg-sky-50' : 'bg-white');
-  const lineAccent = (l: LineDef) => (l.kind === 'cum' ? '!border-l-violet-400' : l.kind === 'result' ? '!border-l-amber-400' : l.kind === 'main' ? '!border-l-sky-400' : '!border-l-transparent');
-  const totalOf = (l: LineDef) => (l.total === 'sum' ? sum(l.v) : l.total === 'first' ? (first ? l.v(first) : 0) : l.total === 'last' ? (last ? l.v(last) : 0) : null);
-  const chiTip = (r: FlowRow) =>
-    `${fmtMonth(r.month)} — Dòng tiền chi ${vnd(r.chi)}\n  Chi phí sản xuất: ${vnd(r.sx)}\n+ Chi phí kinh doanh: ${vnd(r.kd)}\n+ Chi phí chung: ${vnd(r.vh)}\n+ CP quản lý phân bổ từ tập đoàn: ${vnd(r.mgmt)}\n+ Chi phí tài chính: ${vnd(r.fin)}`;
-  const finTipDefault = (r: FlowRow) =>
-    r.rate === null
-      ? `${fmtMonth(r.month)}: chưa có lãi suất ⇒ CP tài chính = 0`
-      : r.close > 0
-        ? `${fmtMonth(r.month)}: luỹ kế cuối kỳ ${vnd(r.close)} > 0 ⇒ CP tài chính = 0`
-        : `${fmtMonth(r.month)}: −(luỹ kế cuối kỳ ${vnd(r.close)}) × ${fmtRate(r.rate)} = ${vnd(r.fin)}`;
-
-  const th = `${erp.th} whitespace-nowrap`;
-  const td = `${erp.td} whitespace-nowrap`;
-  const num = `${td} ${erp.num}`;
-
-  return (
-        <div className="overflow-x-auto">
-          <table className={erp.table} data-testid={testid}>
-            <thead>
-              <tr>
-                <th className={`${th} text-left border-t-0 border-l-0 sticky left-0 z-[2] min-w-[290px] shadow-[1px_0_0_#bae6fd]`}>Chỉ tiêu</th>
-                {rows.map((r) => (
-                  <th key={r.month} className={`${th} text-right border-t-0 min-w-[104px]`}>
-                    {rateChanges.has(r.month) && <span className="text-[#b45309] mr-0.5" title={`Đổi lãi suất từ ${rateChanges.get(r.month)!.join(', ')}`}>◆</span>}
-                    {fmtMonth(r.month)}
-                  </th>
-                ))}
-                {pending.map((m) => (
-                  <th
-                    key={m}
-                    className={`${th} text-center border-t-0 min-w-[96px] !bg-slate-50 !text-slate-400 !font-medium`}
-                    title={pendingTip}
-                    data-testid="fin-pending-col"
-                  >
-                    {fmtMonth(m)}
-                    <div className="mt-0.5">
-                      <span className="inline-block px-1.5 rounded-full border border-amber-200 bg-amber-50 text-[10px] font-normal text-amber-700">chưa chốt số</span>
-                    </div>
-                  </th>
-                ))}
-                <th className={`${th} text-right border-t-0 min-w-[124px] !bg-sky-100 border-l-2 !border-l-sky-300 border-r-0`}>{totalLabel}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((l) => {
-                const t = totalOf(l);
-                const bg = lineBg(l);
-                return (
-                  <tr key={l.key} className={l.kind === 'main' || l.kind === 'result' || l.kind === 'cum' ? 'font-semibold' : ''} data-testid={`fin-line-${l.key}`}>
-                    <td className={`${td} sticky left-0 z-[1] border-l-4 ${lineAccent(l)} shadow-[1px_0_0_#bae6fd] ${bg} ${l.kind === 'sub' ? 'pl-7 font-normal text-slate-600' : 'text-slate-800'}`}>
-                      <div className="flex items-center gap-1.5">
-                        {l.kind === 'sub' && <span className="w-1.5 h-1.5 rounded-full bg-sky-300 shrink-0" />}
-                        {l.link && onNavigate ? (
-                          <button type="button" onClick={() => onNavigate(l.link!)} className="hover:underline cursor-pointer text-left" title={`Mở màn ${l.link}`}>
-                            {l.label}
-                          </button>
-                        ) : (
-                          l.label
-                        )}
-                      </div>
-                      {l.hint && <div className="text-[10.5px] font-normal text-slate-400 leading-tight whitespace-normal max-w-[300px]">{l.hint}</div>}
-                    </td>
-                    {rows.map((r) => {
-                      const v = l.v(r);
-                      return (
-                        <td
-                          key={r.month}
-                          className={`${num} ${bg}`}
-                          title={l.key === 'fin' ? (finTip || finTipDefault)(r) : l.key === 'chi' ? chiTip(r) : undefined}
-                        >
-                          {l.kind === 'rate' ? (Number.isNaN(v) ? <span className="text-rose-600">chưa có</span> : fmtRate(v)) : <Num n={v} zero={l.kind === 'sub' ? '' : '0'} />}
-                        </td>
-                      );
-                    })}
-                    {pending.map((m) => (
-                      <td key={m} className={`${erp.td} ${bg} text-center text-slate-300`} title={pendingTip}>
-                        —
-                      </td>
-                    ))}
-                    <td className={`${num} ${bg} font-semibold border-l-2 !border-l-sky-300 border-r-0`}>{t === null ? '' : <Num n={t} />}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-  );
-};
-
-// ==========================================================================
-// Tab 1 — Tổng quan: xem theo Toàn công ty / Khối / Dự án — cùng một bố cục bảng tính theo tháng
-// ==========================================================================
-type ViewMode = 'division' | 'project';
+/** Chi phí trong tháng (chưa gồm tiền lãi) · Thiếu (−) / dư (+) vốn trước khi tính lãi. */
+const baseOf = (r: FlowRow) => r.sx + r.kd + r.vh + r.mgmt;
+const preOf = (r: FlowRow) => r.open + r.thu - baseOf(r);
 
 /** Bảng tháng của nhiều dự án: cộng từng khoản; luỹ kế = Σ luỹ kế cuối kỳ gần nhất của từng dự án (dự án đã dừng giữ luỹ kế cuối). */
 const aggFlow = (fls: FlowRow[][], months: string[], rates: FinRate[]): FlowRow[] => {
@@ -395,7 +261,7 @@ const aggFlow = (fls: FlowRow[][], months: string[], rates: FinRate[]): FlowRow[
   };
   return months.map((m) => {
     const rs = fls.map((fl) => fl.find((r) => r.month === m)).filter((r): r is FlowRow => !!r);
-    const add = (k: 'thu' | 'sx' | 'kd' | 'vh' | 'mgmt' | 'fin' | 'chi' | 'diff') => rs.reduce((a, r) => a + r[k], 0);
+    const add = (k: 'thu' | 'sx' | 'kd' | 'vh' | 'mgmt' | 'fin1' | 'fin' | 'chi' | 'diff') => rs.reduce((a, r) => a + r[k], 0);
     return {
       month: m,
       thu: add('thu'),
@@ -406,6 +272,7 @@ const aggFlow = (fls: FlowRow[][], months: string[], rates: FinRate[]): FlowRow[
       rate: rs.find((r) => r.rate !== null)?.rate ?? rateAt(rates, m),
       chi: add('chi'),
       diff: add('diff'),
+      fin1: add('fin1'),
       fin: add('fin'),
       open: fls.reduce((a, fl) => a + lastClose(fl, addMonth(m, -1)), 0),
       close: fls.reduce((a, fl) => a + lastClose(fl, m), 0),
@@ -413,85 +280,124 @@ const aggFlow = (fls: FlowRow[][], months: string[], rates: FinRate[]): FlowRow[
   });
 };
 
-/** Dự án có tháng trong kỳ + luỹ kế cuối kỳ của dự án. */
-const periodAgg = (rows: FlowRow[], inPeriod: (m: string) => boolean) => {
-  const ys = rows.filter((r) => inPeriod(r.month));
-  return { has: ys.length > 0, close: ys[ys.length - 1]?.close ?? 0 };
+/** Dòng tiền chi trên bảng gồm chi phí tài chính lần 1; luỹ kế mang sang tháng sau (r.close) đã trừ theo lần 2. */
+const chi1Of = (r: FlowRow) => baseOf(r) + r.fin1;
+const close1Of = (r: FlowRow) => r.open + r.thu - chi1Of(r);
+
+type StepRow = { key: string; label: string; hint: string; hintMany?: string; v: (r: FlowRow) => number | null; total: 'sum' | 'first' | 'last' | 'none'; kind?: 'main' | 'sub' | 'cum' | 'result' };
+const STEP_ROWS: StepRow[] = [
+  { key: 'thu', label: 'Dòng tiền thu', hint: 'Báo cáo hiệu quả dự án (Dòng tiền thu thực tế)', v: (r) => r.thu, total: 'sum', kind: 'main' },
+  { key: 'chi', label: 'Dòng tiền chi', hint: '= Chi phí sản xuất + Chi phí kinh doanh + Chi phí chung + Chi phí quản lý phân bổ từ tập đoàn + Chi phí tài chính (lần 1)', v: chi1Of, total: 'sum', kind: 'main' },
+  { key: 'sx', label: 'Chi phí sản xuất', hint: 'Báo cáo hiệu quả dự án (sổ Chi thực tế)', v: (r) => r.sx, total: 'sum', kind: 'sub' },
+  { key: 'kd', label: 'Chi phí kinh doanh', hint: 'Báo cáo hiệu quả dự án (sổ Chi thực tế)', v: (r) => r.kd, total: 'sum', kind: 'sub' },
+  { key: 'vh', label: 'Chi phí chung', hint: 'Báo cáo hiệu quả dự án (Chi phí chung sổ + Chi phí vận hành chung phân bổ)', v: (r) => r.vh, total: 'sum', kind: 'sub' },
+  { key: 'mgmt', label: 'Chi phí quản lý phân bổ từ tập đoàn', hint: 'Số MM Kế toán import × định mức tháng Nội bộ / Staffing (tab CP quản lý phân bổ)', v: (r) => r.mgmt, total: 'sum', kind: 'sub' },
+  { key: 'fin1', label: 'Chi phí tài chính (lần 1)', hint: '= Phần luỹ kế âm khi chưa có lãi × Lãi suất', hintMany: 'Cộng lần 1 của từng dự án (phần luỹ kế âm khi chưa có lãi × Lãi suất)', v: (r) => r.fin1, total: 'sum', kind: 'sub' },
+  { key: 'open', label: 'Luỹ kế dòng tiền kỳ trước', hint: 'Luỹ kế sau tính lại của tháng trước mang sang', hintMany: 'Cộng luỹ kế sau tính lại tháng trước của các dự án', v: (r) => r.open, total: 'first', kind: 'cum' },
+  { key: 'diff', label: 'Chênh lệch kỳ này', hint: '= Dòng tiền thu − Dòng tiền chi', v: (r) => r.thu - chi1Of(r), total: 'sum' },
+  { key: 'close1', label: 'Luỹ kế dòng tiền cuối kỳ này', hint: '= Luỹ kế kỳ trước + Chênh lệch kỳ này', v: close1Of, total: 'last', kind: 'cum' },
+  { key: 'fin', label: 'Chi phí tài chính (tính lại lần 2)', hint: '= IF(Luỹ kế cuối kỳ > 0; 0; −Luỹ kế × Lãi suất), tính lại đến khi khớp', hintMany: '= Cộng chi phí tài chính từng dự án (mỗi dự án: IF(Luỹ kế cuối kỳ > 0; 0; −Luỹ kế × Lãi suất), tính lại đến khi khớp)', v: (r) => r.fin, total: 'sum', kind: 'result' },
+  { key: 'rate', label: 'Lãi suất (%/tháng)', hint: 'CFO nhập — theo mốc hiệu lực tháng / năm', v: (r) => r.rate, total: 'none' },
+  { key: 'close', label: 'Luỹ kế sau tính lại', hint: '= Luỹ kế cuối kỳ này − (Lần 2 − Lần 1), mang sang tháng sau', v: (r) => r.close, total: 'last', kind: 'cum' },
+];
+const STEP_STYLE: Record<NonNullable<StepRow['kind']> | 'plain', { bg: string; bar: string }> = {
+  main: { bg: 'bg-sky-50', bar: '!border-l-sky-400' },
+  cum: { bg: 'bg-violet-50', bar: '!border-l-violet-400' },
+  result: { bg: 'bg-amber-50', bar: '!border-l-amber-400' },
+  sub: { bg: 'bg-white', bar: '!border-l-transparent' },
+  plain: { bg: 'bg-white', bar: '!border-l-transparent' },
+};
+const finStepTip = (r: FlowRow) =>
+  r.rate === null ? 'Chưa có lãi suất' : r.fin === 0 ? 'Luỹ kế không âm ⇒ không có chi phí tài chính' : `Lần 1: ${vnd(-preOf(r))} × ${fmtRate(r.rate)} = ${vnd(r.fin1)}\nLần 2: (${vnd(-preOf(r))} + ${vnd(r.fin)}) × ${fmtRate(r.rate)} = ${vnd(r.fin)}`;
+
+/** single = 1 dự án (rê chuột hiện phép tính); nhiều dự án thì chi phí tài chính là số cộng của từng dự án. */
+const StepTable: React.FC<{ rows: FlowRow[]; rates: FinRate[]; sumLabel: string; showParts: boolean; single: boolean }> = ({ rows, rates, sumLabel, showParts, single }) => {
+  const th = `${erp.th} border-t-0 whitespace-nowrap`;
+  const changed = new Set(rates.map((x) => x.from.slice(0, 7)));
+  return (
+    <div className="overflow-x-auto">
+      <table className={erp.table} data-testid="fin-step-table">
+        <thead>
+          <tr>
+            <th className={`${th} text-left border-l-0 sticky left-0 z-[2] min-w-[280px]`}>Chỉ tiêu</th>
+            {rows.map((r) => (
+              <th key={r.month} className={`${th} text-right`}>
+                {changed.has(r.month) && (
+                  <span className="text-[#b45309] mr-0.5" title={`Đổi lãi suất từ ${fmtMonth(r.month)}`}>
+                    ◆
+                  </span>
+                )}
+                {fmtMonth(r.month)}
+              </th>
+            ))}
+            <th className={`${th} text-right border-r-0 !bg-sky-100`}>{sumLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {STEP_ROWS.filter((l) => showParts || l.kind !== 'sub').map((l) => {
+            const { bg, bar } = STEP_STYLE[l.kind ?? 'plain'];
+            const sub = l.kind === 'sub';
+            const bold = l.kind && !sub ? 'font-bold' : '';
+            const num = `${erp.td} ${erp.num} whitespace-nowrap ${bg} ${bold}`;
+            const total = l.total === 'none' ? null : l.total === 'sum' ? rows.reduce((t, r) => t + (l.v(r) || 0), 0) : l.v(rows[l.total === 'first' ? 0 : rows.length - 1]) || 0;
+            // Khoản chi = 0 để trống cho dễ nhìn
+            const cell = (n: number) => (sub && !n ? '' : <Num n={n} />);
+            return (
+              <tr key={l.key} data-testid={`fin-step-${l.key}`}>
+                <td className={`${erp.td} sticky left-0 z-[1] border-l-4 ${bar} ${bg} ${sub ? 'pl-7' : ''}`}>
+                  <div className={`${bold} text-slate-800 whitespace-nowrap`}>
+                    {sub && <span className="inline-block w-1.5 h-1.5 rounded-full bg-sky-400 mr-1.5 align-middle" />}
+                    {l.label}
+                  </div>
+                  <div className="text-[11px] font-normal leading-snug text-slate-500 max-w-[270px]">{(!single && l.hintMany) || l.hint}</div>
+                </td>
+                {rows.map((r) => {
+                  const v = l.v(r);
+                  return (
+                    <td key={r.month} className={num} title={single && (l.key === 'fin' || l.key === 'fin1') ? finStepTip(r) : undefined}>
+                      {l.key === 'rate' ? v === null ? <span className="text-rose-600">chưa có</span> : fmtRate(v) : cell(v || 0)}
+                    </td>
+                  );
+                })}
+                <td className={`${num} border-r-0 ${bold ? '' : 'font-semibold'}`}>{total === null ? '' : cell(total)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 };
 
-const OverviewTab: React.FC<{ data: FinData; curRate: number | null; onNavigate?: (item: string) => void }> = ({ data, curRate, onNavigate }) => {
+type ViewMode = 'division' | 'project';
+const OverviewTab: React.FC<{ data: FinData; init?: { division: string; month: string } }> = ({ data, init }) => {
   const { st, scoped, flows, to, now, ownDiv } = data;
   const withFlow = useMemo(() => scoped.filter((p) => (flows.get(p.id) || []).length), [scoped, flows]);
   const divs = DIVISIONS.filter((d) => withFlow.some((p) => p.division === d));
   const [mode, setMode] = useState<ViewMode>('division');
-  const [divPick, setDivPick] = useState('all');
-  const ALL_DIV = 'all'; // Khối = Toàn công ty (cộng mọi khối)
-  const division = ownDiv ?? (divPick === ALL_DIV || divs.includes(divPick) ? divPick : ALL_DIV); // GĐK khoá khối phụ trách
+  const [divPick, setDivPick] = useState(init?.division ?? 'all');
+  const division = ownDiv ?? (divs.includes(divPick) ? divPick : 'all'); // GĐK khoá khối phụ trách
   const [projectId, setProjectId] = useState('');
-  const p = withFlow.find((x) => x.id === projectId) || withFlow.find((x) => (flows.get(x.id) || []).some((r) => r.fin > 0)) || withFlow[0];
-  const [periodPick, setPeriod] = useState<string>((to || now).slice(0, 4));
+  const [yearPick, setYear] = useState((init?.month || to || now).slice(0, 4));
   const [showParts, setShowParts] = useState(true);
+  if (!withFlow.length) return <NoFlow />;
 
-  const members = mode === 'project' ? (p ? [p] : []) : division !== ALL_DIV ? withFlow.filter((x) => x.division === division) : withFlow;
-  const fls = members.map((x) => flows.get(x.id) || []);
-  const years = [...new Set(fls.flatMap((fl) => fl.map((r) => r.month.slice(0, 4))))].sort().reverse();
-  const period = periodPick === 'all' || years.includes(periodPick) ? periodPick : years[0] || 'all';
-  const inPeriod = (m: string) => period === 'all' || m.startsWith(period);
-  const scope = mode === 'division' ? (division === ALL_DIV ? 'Toàn công ty' : `Khối ${division}`) : p ? `${p.masterCode} — ${p.name}` : '';
-  const periodText = period === 'all' ? (mode === 'project' ? 'Cả vòng đời dự án' : 'Cả giai đoạn') : `Năm ${period}`;
-
-  // Dòng tháng: dự án ⇒ chuỗi của dự án; khối / công ty ⇒ cộng các dự án, từ tháng đầu có dòng tiền đến tháng chốt số
-  const rows: FlowRow[] = useMemo(() => {
-    if (mode === 'project') return fls[0]?.filter((r) => inPeriod(r.month)) || [];
-    const ms = fls.flatMap((fl) => fl.map((r) => r.month)).filter(inPeriod).sort();
-    return ms.length ? aggFlow(fls, monthRange(ms[0], ms[ms.length - 1]), st.rates) : [];
-  }, [mode, members.map((x) => x.id).join(), flows, period, st.rates]); // eslint-disable-line react-hooks/exhaustive-deps
-  const last = rows[rows.length - 1];
-  const sum = (f: (r: FlowRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-
-  // Tháng sau tháng chốt số đến hiện tại (dự án đã đóng: không có — chuỗi dừng ở tháng đóng / tháng phát sinh cuối)
-  const closedM = mode === 'project' && p ? closedMonthOf(p) : null;
-  const postEnd = mode === 'project' && p ? postCloseEndOf(p, to) : null;
-  const pendEnd = closedM && closedM < now ? postEnd || closedM : now;
-  const pending = to && rows.length ? monthRange(addMonth(to, 1), pendEnd).filter(inPeriod) : [];
-  const pendingTip = `Chưa chốt số thực tế (số thực tế đến ${fmtMonth(to)}) — chưa tính CP tài chính`;
-
-  // Dự án có dòng tiền trong kỳ (khối / công ty)
-  const list = members.map((x, i) => ({ p: x, a: periodAgg(fls[i], inPeriod) })).filter(({ a }) => a.has);
-  const negNow = list.filter(({ a }) => a.close < 0).length;
-  const finCount = (m: string) => fls.filter((fl) => (fl.find((r) => r.month === m)?.fin || 0) > 0).length;
-  const aggFinTip = (r: FlowRow) =>
-    `${fmtMonth(r.month)}: cộng CP tài chính của ${finCount(r.month)} dự án có luỹ kế cuối kỳ âm = ${vnd(r.fin)}\nMỗi dự án tính riêng theo luỹ kế của dự án — dự án dương không bù cho dự án âm.`;
-
-  // Thẻ phạm vi một hàng (thay bảng thông tin 2 dòng — theo màn Mục tiêu kinh doanh).
-  const kyTinh = `${fmtMonth(rows[0]?.month || '')} → ${fmtMonth(last?.month || to)} (${rows.length} tháng${mode === 'project' && postEnd ? `, đóng ${fmtMonth(closedM!)}, tính tiếp đến tháng phát sinh cuối sau đóng` : mode === 'project' && closedM && closedM < to ? ', đến tháng đóng dự án' : ''})`;
-  const info: [string, React.ReactNode][] =
-    mode === 'project' && p
-      ? [
-          ['Dự án', <><span className={`${erp.code}`}>{p.masterCode}</span> — {p.name}</>],
-          ['Khối', p.division],
-          ['Trạng thái', bizStatusLabel(p.status)],
-          ['Thời gian', `${dmy(p.startDate)} → ${p.closedAt ? `đóng ${dmy(p.closedAt)}` : dmy(p.endDate)}`],
-          ['Kỳ tính', kyTinh],
-        ]
-      : [
-          ['Phạm vi', division === ALL_DIV ? `Toàn công ty (${divs.length} khối)` : `Khối ${division}`],
-          ['Dự án', `${list.length} có dòng tiền · ${negNow} luỹ kế âm`],
-          ['Kỳ tính', kyTinh],
-        ];
-  const common: [string, React.ReactNode][] = [
-    ['Tính đến', to ? fmtMonth(to) : <span className="text-rose-700">chưa có số thực tế</span>],
-    ['Lãi suất', curRate === null ? <span className="text-rose-700">chưa nhập</span> : `${fmtRate(curRate)}/tháng`],
-  ];
-
-  if (!withFlow.length) return <p className="text-[12px] text-slate-500">Chưa có dự án phát sinh dòng tiền trong phạm vi xem.</p>;
+  const p = withFlow.find((x) => x.id === projectId) || withFlow.find((x) => flows.get(x.id)!.some((r) => r.fin > 0)) || withFlow[0];
+  // Theo khối: cộng mọi dự án của khối, không liệt kê từng dự án
+  const picked = mode === 'project' ? [p] : withFlow.filter((x) => division === 'all' || x.division === division);
+  const all = [...new Set<string>(picked.flatMap((x) => flows.get(x.id)!.map((r) => r.month)))].sort();
+  const years = [...new Set<string>(all.map((m) => m.slice(0, 4)))].reverse();
+  const year = yearPick === 'all' || years.includes(yearPick) ? yearPick : years[0];
+  const inYear = all.filter((m) => year === 'all' || m.startsWith(year));
+  const rows = aggFlow(picked.map((x) => flows.get(x.id)!), monthRange(inYear[0], inYear[inYear.length - 1]), st.rates);
+  const scopeText = mode === 'project' ? `${p.masterCode} — ${p.name}` : division === 'all' ? ALL : `Khối ${division}`;
 
   return (
     <div className="space-y-3">
       <FilterBar
         right={
           <label className="flex items-center gap-1.5 text-[12px] text-slate-600 cursor-pointer">
-            <input type="checkbox" checked={showParts} onChange={(e) => setShowParts(e.target.checked)} data-testid="fin-show-parts" /> Hiện chi tiết dòng tiền chi
+            <input type="checkbox" checked={showParts} onChange={(e) => setShowParts(e.target.checked)} data-testid="fin-show-parts" /> Hiện từng khoản chi phí
           </label>
         }
       >
@@ -507,44 +413,105 @@ const OverviewTab: React.FC<{ data: FinData; curRate: number | null; onNavigate?
             />
           </span>
         </FilterCell>
-        {mode === 'division' && (
-          <FilterCell label="Khối">
-            <select
-              value={division}
-              disabled={!!ownDiv}
-              onChange={(e) => setDivPick(e.target.value)}
-              className={`${erp.input} w-auto disabled:bg-slate-100`}
-              title={ownDiv ? `Chỉ có quyền xem khối phụ trách (${ownDiv})` : undefined}
-              data-testid="fin-khoi"
-            >
-              {!ownDiv && <option value={ALL_DIV}>Toàn công ty</option>}
-              {divs.map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </select>
-          </FilterCell>
+        {mode === 'division' ? (
+          <>
+            <FilterCell label="Khối">
+              <select value={division} disabled={!!ownDiv} onChange={(e) => setDivPick(e.target.value)} className={`${erp.input} w-auto disabled:bg-slate-100`} data-testid="fin-khoi">
+                {!ownDiv && <option value="all">Toàn công ty</option>}
+                {divs.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </FilterCell>
+          </>
+        ) : (
+          <>
+            <FilterCell label="Dự án" className="flex-1 min-w-[260px] max-w-[460px]">
+              <select value={p.id} onChange={(e) => setProjectId(e.target.value)} className={`${erp.input} w-full min-w-0`} data-testid="fin-project">
+                {divs.map((d) => (
+                  <optgroup key={d} label={`Khối ${d}`}>
+                    {withFlow
+                      .filter((x) => x.division === d)
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.masterCode} — {x.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </FilterCell>
+          </>
         )}
-        {mode === 'project' && p && (
-          <FilterCell label="Dự án" className="flex-1 min-w-[260px] max-w-[460px]">
-            <select value={p.id} onChange={(e) => setProjectId(e.target.value)} className={`${erp.input} w-full min-w-0`} data-testid="fin-project">
-              {divs.map((d) => (
-                <optgroup key={d} label={`Khối ${d}`}>
-                  {withFlow
-                    .filter((x) => x.division === d)
-                    .map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.masterCode} — {x.name}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
+            <FilterCell label="Kỳ">
+              <select value={year} onChange={(e) => setYear(e.target.value)} className={`${erp.input} w-auto`} data-testid="fin-period">
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    Năm {y}
+                  </option>
+                ))}
+                <option value="all">Cả giai đoạn</option>
+              </select>
+            </FilterCell>
+      </FilterBar>
+
+      <Panel collapsible title={`Bảng tính chi phí tài chính theo tháng — ${scopeText}`} icon={Calculator} noPad footer="ĐVT: VNĐ · ◆ = tháng đổi lãi suất">
+        <StepTable rows={rows} rates={st.rates} sumLabel={year === 'all' ? 'Cả giai đoạn' : `Năm ${year}`} showParts={showParts} single={mode === 'project'} />
+      </Panel>
+    </div>
+  );
+};
+
+// ==========================================================================
+// Tab 2, 3 — Tiền lãi (CP tài chính) theo khối / toàn công ty qua từng tháng
+// ==========================================================================
+/** Tháng của kỳ đang chọn + dự án có dòng tiền — dùng chung 2 tab tiền lãi. */
+const useInterest = ({ st, scoped, flows, to, now }: FinData) => {
+  const withFlow = scoped.filter((p) => (flows.get(p.id) || []).length);
+  const all = [...new Set(withFlow.flatMap((p) => flows.get(p.id)!.map((r) => r.month)))].sort();
+  const years = [...new Set(all.map((m) => m.slice(0, 4)))].reverse();
+  const [pick, setPeriod] = useState<string>((to || now).slice(0, 4));
+  const period = pick === 'all' || years.includes(pick) ? pick : years[0] || 'all';
+  const inPeriod = (m: string) => period === 'all' || m.startsWith(period);
+  const ms = all.filter(inPeriod);
+  const months = ms.length ? monthRange(ms[0], ms[ms.length - 1]) : [];
+  const pending = to && months.length ? monthRange(addMonth(to, 1), now).filter(inPeriod) : [];
+  const divs = DIVISIONS.filter((d) => withFlow.some((p) => p.division === d));
+  const rowsOf = (d?: string) => aggFlow(withFlow.filter((p) => !d || p.division === d).map((p) => flows.get(p.id)!), months, st.rates);
+  return { years, period, setPeriod, months, pending, divs, rowsOf, periodText: period === 'all' ? 'Cả giai đoạn' : `Năm ${period}`, pendingTip: `Chưa chốt số thực tế (số thực tế đến ${fmtMonth(to)}) — chưa tính tiền lãi` };
+};
+const PendingBadge = () => <span className="inline-block px-1.5 rounded-full border border-amber-200 bg-amber-50 text-[10px] font-normal text-amber-700">chưa chốt số</span>;
+const NoFlow = () => <p className="text-[12px] text-slate-500">Chưa có dự án phát sinh dòng tiền trong phạm vi xem.</p>;
+
+type Interest = ReturnType<typeof useInterest>;
+type OnOpen = (division: string, month: string) => void;
+/** Tab Tiền lãi: chọn xem Toàn công ty (mặc định) / Theo khối, dùng chung ô Kỳ. Chỉ có quyền khối phụ trách ⇒ chỉ xem Theo khối. */
+const InterestTab: React.FC<{ data: FinData; onOpen: OnOpen }> = ({ data, onOpen }) => {
+  const it = useInterest(data);
+  const [viewPick, setView] = useState<'division' | 'company'>('company');
+  const view = data.ownDiv ? 'division' : viewPick;
+  if (!it.months.length) return <NoFlow />;
+  return (
+    <div className="space-y-3">
+      <FilterBar>
+        {!data.ownDiv && (
+          <FilterCell label="Xem theo">
+            <span data-testid="fin-int-view">
+              <Segmented
+                options={[
+                  { key: 'company' as const, label: 'Toàn công ty' },
+                  { key: 'division' as const, label: 'Khối' },
+                ]}
+                value={view}
+                onChange={setView}
+              />
+            </span>
           </FilterCell>
         )}
         <FilterCell label="Kỳ">
-          <select value={period} onChange={(e) => setPeriod(e.target.value)} className={`${erp.input} w-auto`} data-testid="fin-period">
-            <option value="all">{mode === 'project' ? 'Cả vòng đời dự án' : 'Cả giai đoạn'}</option>
-            {years.map((y) => (
+          <select value={it.period} onChange={(e) => it.setPeriod(e.target.value)} className={`${erp.input} w-auto`} data-testid="fin-int-period">
+            <option value="all">Cả giai đoạn</option>
+            {it.years.map((y) => (
               <option key={y} value={y}>
                 Năm {y}
               </option>
@@ -552,65 +519,229 @@ const OverviewTab: React.FC<{ data: FinData; curRate: number | null; onNavigate?
           </select>
         </FilterCell>
       </FilterBar>
+      {view === 'division' ? <DivisionInterest it={it} showTotal={!data.ownDiv} onOpen={onOpen} /> : <CompanyInterest it={it} />}
+    </div>
+  );
+};
 
-      <InfoCard testid="fin-info">
-        <InfoLine items={[...info, ...common]} />
-      </InfoCard>
-
-      <SummaryFrame>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
-        <KpiBox label="Dòng tiền thu" value={vnd(sum((r) => r.thu))} valueText={vnd(sum((r) => r.thu))} sub={periodText} />
-        <KpiBox label="Dòng tiền chi (gồm CP tài chính)" value={vnd(sum((r) => r.chi))} valueText={vnd(sum((r) => r.chi))} sub={periodText} />
-        <KpiBox label="Luỹ kế dòng tiền cuối kỳ" value={<Num n={last?.close || 0} />} valueText={vnd(last?.close || 0)} tone={(last?.close || 0) < 0 ? 'bad' : 'good'} sub={`Đến ${fmtMonth(last?.month || '')}`} />
-        <KpiBox label="CP tài chính" value={vnd(sum((r) => r.fin))} valueText={vnd(sum((r) => r.fin))} tone={sum((r) => r.fin) > 0 ? 'bad' : 'neutral'} sub={mode === 'project' ? 'Σ các tháng luỹ kế âm' : `Cộng ${list.length} dự án`} />
-        {mode === 'project' ? (
-          <KpiBox label="Số tháng luỹ kế âm" value={`${rows.filter((r) => r.close < 0).length} / ${rows.length}`} tone={rows.some((r) => r.close < 0) ? 'bad' : 'good'} sub="Tháng phát sinh CP tài chính" />
-        ) : (
-          <KpiBox label="Dự án đang âm luỹ kế" value={`${negNow} / ${list.length}`} tone={negNow ? 'bad' : 'good'} sub="Âm ⇒ phát sinh CP tài chính" />
-        )}
+/**
+ * Biểu đồ tiền lãi theo khối (triệu đồng), 2 ô chọn trên tiêu đề:
+ *  Tất cả khối ⇒ mỗi khối 1 cột trong tháng đang chọn (mặc định tháng mới nhất có số) hoặc cả kỳ · Chọn 1 khối ⇒ mỗi tháng 1 cột.
+ */
+const DivisionChart: React.FC<{ it: Interest; lines: { d: string; fin: number[] }[]; onOpen: OnOpen }> = ({ it, lines, onOpen }) => {
+  const [divPick, setDiv] = useState('all');
+  const [monthPick, setMonth] = useState('');
+  const last = it.months[it.months.length - 1];
+  const one = lines.length === 1 ? lines[0] : lines.find((l) => l.d === divPick);
+  const month = monthPick === 'all' || it.months.includes(monthPick) ? monthPick : last;
+  const mi = it.months.indexOf(month);
+  const bars = one
+    ? it.months.map((m, i) => ({ key: m, label: `T${m.slice(5)}/${m.slice(2, 4)}`, name: `${one.d} — ${fmtMonth(m)}`, v: one.fin[i], open: () => onOpen(one.d, m) }))
+    : lines.map(({ d, fin }) => ({ key: d, label: d, name: d, v: mi < 0 ? fin.reduce((t, x) => t + x, 0) : fin[mi], open: () => onOpen(d, mi < 0 ? last : month) }));
+  const max = Math.max(1, ...bars.map((b) => b.v));
+  const sel = `${erp.input} w-auto`;
+  return (
+    <Panel
+      collapsible
+      title={one ? `Tiền lãi khối ${one.d} theo tháng — ${it.periodText}` : `Tiền lãi các khối — ${mi < 0 ? it.periodText : `Tháng ${fmtMonth(month)}`}`}
+      icon={BarChart3}
+      actions={
+        <span className="flex flex-wrap items-center gap-2 text-[12px] text-slate-600">
+          {!one && (
+            <label className="flex items-center gap-1.5">
+              Tháng
+              <select value={month} onChange={(e) => setMonth(e.target.value)} className={sel} data-testid="fin-int-month">
+                {[...it.months].reverse().map((m) => (
+                  <option key={m} value={m}>
+                    {fmtMonth(m)}
+                  </option>
+                ))}
+                <option value="all">{it.periodText}</option>
+              </select>
+            </label>
+          )}
+          {lines.length > 1 && (
+            <label className="flex items-center gap-1.5">
+              Khối
+              <select value={one ? one.d : 'all'} onChange={(e) => setDiv(e.target.value)} className={sel} data-testid="fin-int-div">
+                <option value="all">Tất cả khối</option>
+                {lines.map(({ d }) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <span className="text-slate-500">Triệu đồng</span>
+        </span>
+      }
+    >
+      <div className="overflow-x-auto">
+        <div className="flex justify-around gap-3" style={{ minWidth: bars.length * 48 }} data-testid="fin-int-bars">
+          {bars.map((b) => (
+            <button key={b.key} type="button" onClick={b.open} title={`${b.name}: ${vnd(b.v)} — bấm để mở Chi tiết tính`} data-testid={`fin-int-bar-${b.key}`} className="group w-full max-w-[84px] cursor-pointer">
+              <span className="h-[210px] flex flex-col items-center justify-end border-b border-slate-300">
+                <span className="text-[12.5px] font-bold text-slate-800 mb-1 tabular-nums">{(b.v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                <span className="w-full rounded-t-[6px] bg-[#3b82f6] group-hover:brightness-110" style={{ height: b.v > 0 ? Math.max(2, (b.v / max) * 180) : 0 }} />
+              </span>
+              <span className="block pt-1.5 text-center text-[12.5px] font-bold text-slate-700 whitespace-nowrap">{b.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
+    </Panel>
+  );
+};
 
-      <Panel collapsible title={`Luỹ kế dòng tiền cuối kỳ theo tháng — ${mode === 'project' && p ? p.masterCode : scope}`} icon={BarChart3} actions={<span className="text-[11px] text-slate-500">Cột đỏ = luỹ kế âm ⇒ phát sinh CP tài chính</span>}>
-        <BarChart points={rows.map((r) => ({ label: rows.length > 18 ? r.month.slice(5) : `T${r.month.slice(5)}/${r.month.slice(2, 4)}`, value: r.close, title: `${fmtMonth(r.month)}: luỹ kế cuối kỳ ${vnd(r.close)} · CP tài chính ${vnd(r.fin)}` }))} height={180} />
+const DivisionInterest: React.FC<{ it: Interest; showTotal: boolean; onOpen: OnOpen }> = ({ it, showTotal, onOpen }) => {
+  const lines = it.divs.map((d) => ({ d, fin: it.rowsOf(d).map((r) => r.fin) }));
+  const total = it.rowsOf().map((r) => r.fin);
+  const add = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
+  const th = `${erp.th} whitespace-nowrap border-t-0`;
+  const num = `${erp.td} whitespace-nowrap ${erp.num}`;
+  const cells = (xs: number[], bg: string, d: string) => (
+    <>
+      {xs.map((x, i) => (
+        <td key={it.months[i]} className={`${num} ${bg}`}>
+          <button type="button" onClick={() => onOpen(d, it.months[i])} className="hover:underline cursor-pointer" title="Xem cách tính" data-testid={`fin-int-cell-${d}-${it.months[i]}`}>
+            <Num n={x} />
+          </button>
+        </td>
+      ))}
+      {it.pending.map((m) => (
+        <td key={m} className={`${erp.td} ${bg} text-center text-slate-300`} title={it.pendingTip}>
+          —
+        </td>
+      ))}
+      <td className={`${num} ${bg} font-semibold border-l-2 !border-l-sky-300 border-r-0`}>
+        <Num n={add(xs)} />
+      </td>
+    </>
+  );
+  return (
+    <div className="space-y-3">
+      <DivisionChart it={it} lines={lines} onOpen={onOpen} />
+      <Panel collapsible title={`Tiền lãi theo khối qua từng tháng — ${it.periodText}`} icon={Building2} noPad footer="ĐVT: VNĐ · Bấm vào số để xem cách tính">
+        <div className="overflow-x-auto">
+          <table className={erp.table} data-testid="fin-int-division">
+            <thead>
+              <tr>
+                <th className={`${th} text-left border-l-0 sticky left-0 z-[2] min-w-[120px]`}>Khối</th>
+                {it.months.map((m) => (
+                  <th key={m} className={`${th} text-right min-w-[88px]`}>
+                    {fmtMonth(m)}
+                  </th>
+                ))}
+                {it.pending.map((m) => (
+                  <th key={m} className={`${th} text-center min-w-[84px] !px-1 !bg-slate-50 !text-slate-400 !font-medium`} title={it.pendingTip}>
+                    {fmtMonth(m)}
+                    <div className="mt-0.5">
+                      <PendingBadge />
+                    </div>
+                  </th>
+                ))}
+                <th className={`${th} text-right min-w-[104px] !bg-sky-100 border-l-2 !border-l-sky-300 border-r-0`}>{it.periodText}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map(({ d, fin }) => (
+                <tr key={d}>
+                  <td className={`${erp.td} whitespace-nowrap border-l-0 sticky left-0 z-[1] bg-white font-semibold`}>
+                    <button type="button" onClick={() => onOpen(d, it.months[it.months.length - 1])} className="text-[#1f5fa8] hover:underline cursor-pointer" title={`Mở Chi tiết tính của khối ${d}`} data-testid={`fin-int-open-${d}`}>
+                      {d}
+                    </button>
+                  </td>
+                  {cells(fin, 'bg-white', d)}
+                </tr>
+              ))}
+              {showTotal && (
+                <tr className="font-semibold" data-testid="fin-int-total">
+                  <td className={`${erp.td} whitespace-nowrap border-l-0 sticky left-0 z-[1] bg-amber-50`}>Toàn công ty</td>
+                  {cells(total, 'bg-amber-50', 'all')}
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </Panel>
-      </SummaryFrame>
+    </div>
+  );
+};
 
-      <Panel
-        collapsible
-        title={`Bảng tính CP tài chính theo tháng — ${mode === 'project' && p ? p.masterCode : scope}`}
-        icon={Calculator}
-        noPad
-        footer={
-          mode === 'project'
-            ? 'ĐVT: VNĐ. Rê chuột vào ô Dòng tiền chi để xem từng khoản chi, ô Chi phí tài chính để xem cách tính. ◆ = tháng đổi lãi suất. Cột "chưa chốt số" = tháng sau tháng chốt số, chưa tính.'
-            : `ĐVT: VNĐ. Cộng ${list.length} dự án. Luỹ kế = cộng luỹ kế cuối kỳ của từng dự án (dự án đã dừng giữ luỹ kế cuối); CP tài chính = cộng CP tài chính từng dự án — mỗi dự án tính riêng, dự án dương không bù cho dự án âm. ◆ = tháng đổi lãi suất. Cột "chưa chốt số" = tháng sau tháng chốt số, chưa tính.`
-        }
-      >
-        <FlowTable
-          rows={rows}
-          pending={pending}
-          pendingTip={pendingTip}
-          totalLabel={periodText}
-          showParts={showParts}
-          rates={st.rates}
-          onNavigate={onNavigate}
-          testid="fin-flow-table"
-          {...(mode === 'project'
-            ? {}
-            : {
-                openHint: 'Cộng luỹ kế cuối kỳ trước của các dự án (mang sang từ kỳ trước)',
-                finHint: '= Cộng CP tài chính từng dự án (mỗi dự án: IF(Luỹ kế cuối kỳ > 0; 0; −Luỹ kế × Lãi suất))',
-                finTip: aggFinTip,
-              })}
-        />
+const CompanyInterest: React.FC<{ it: Interest }> = ({ it }) => {
+  let acc = 0;
+  const rows = it.rowsOf().map((r) => ({ r, acc: (acc += r.fin) }));
+  const last = rows[rows.length - 1];
+  const th = `${erp.th} whitespace-nowrap border-t-0`;
+  const td = `${erp.td} whitespace-nowrap`;
+  const num = `${td} ${erp.num}`;
+  return (
+    <div className="space-y-3">
+      <Panel collapsible title={`Tiền lãi toàn công ty theo tháng — ${it.periodText}`} icon={BarChart3}>
+        <BarChart points={rows.map(({ r }) => ({ label: rows.length > 18 ? r.month.slice(5) : `T${r.month.slice(5)}/${r.month.slice(2, 4)}`, value: r.fin, title: `${fmtMonth(r.month)}: tiền lãi ${vnd(r.fin)}` }))} height={180} />
       </Panel>
-
+      <Panel collapsible title="Bảng tiền lãi toàn công ty qua từng tháng" icon={Calculator} noPad footer="ĐVT: VNĐ · Cộng tiền lãi của từng dự án">
+        <div className="overflow-x-auto">
+          <table className={erp.table} data-testid="fin-int-company">
+            <thead>
+              <tr>
+                {['Tháng', 'Luỹ kế dòng tiền cuối kỳ', 'Lãi suất (%/tháng)', 'Tiền lãi', 'Tiền lãi cộng dồn trong kỳ'].map((h, i) => (
+                  <th key={h} className={`${th} ${i ? 'text-right' : 'text-left border-l-0'} ${i === 4 ? 'border-r-0' : ''}`}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ r, acc: a }) => (
+                <tr key={r.month}>
+                  <td className={`${td} border-l-0 font-semibold`}>{fmtMonth(r.month)}</td>
+                  <td className={num}>
+                    <Num n={r.close} />
+                  </td>
+                  <td className={num}>{r.rate === null ? <span className="text-rose-600">chưa có</span> : fmtRate(r.rate)}</td>
+                  <td className={`${num} font-semibold`}>
+                    <Num n={r.fin} />
+                  </td>
+                  <td className={`${num} border-r-0`}>
+                    <Num n={a} />
+                  </td>
+                </tr>
+              ))}
+              {it.pending.map((m) => (
+                <tr key={m} title={it.pendingTip}>
+                  <td className={`${td} border-l-0 text-slate-400`}>
+                    {fmtMonth(m)} <PendingBadge />
+                  </td>
+                  {[0, 1, 2, 3].map((i) => (
+                    <td key={i} className={`${num} text-slate-300 ${i === 3 ? 'border-r-0' : ''}`}>
+                      —
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="font-semibold" data-testid="fin-int-company-total">
+                <td className={`${td} border-l-0 bg-amber-50`}>{it.periodText}</td>
+                <td className={`${num} bg-amber-50`}>
+                  <Num n={last.r.close} />
+                </td>
+                <td className={`${num} bg-amber-50`} />
+                <td className={`${num} bg-amber-50`}>
+                  <Num n={last.acc} />
+                </td>
+                <td className={`${num} bg-amber-50 border-r-0`}>
+                  <Num n={last.acc} />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Panel>
     </div>
   );
 };
 
 // ==========================================================================
-// Tab 3 — Lãi suất (CFO): mốc hiệu lực theo tháng / năm + nhật ký
+// Tab 4 — Lãi suất (CFO): mốc hiệu lực theo tháng / năm + nhật ký
 // ==========================================================================
 /** Phân trang theo quy tắc chung: 10 / 20 / 50 / 100 dòng mỗi trang, mặc định 10; số dòng tăng ⇒ giữ trang, vượt số trang ⇒ về trang cuối. */
 const usePager = (len: number) => {
@@ -1021,7 +1152,7 @@ const PermTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role, flash }) => 
         <ul className="list-disc pl-5 space-y-1 text-[12px] text-slate-600">
           <li>Không có quyền Xem nào ⇒ không thấy menu, vào thẳng link bị chặn.</li>
           <li>Chỉ có Xem (khối phụ trách) ⇒ bộ lọc Khối khoá về khối mình, danh sách dự án ở tab Chi tiết chỉ gồm dự án của khối.</li>
-          <li>Số liệu đầu vào (thu, chi) đọc từ màn nguồn — màn này không sửa được; lãi suất do CFO nhập; CP quản lý phân bổ = số MM Kế toán import (quyền Import) × định mức tháng CFO nhập (quyền Nhập / sửa lãi suất & định mức).</li>
+          <li>Số liệu đầu vào (thu, chi) đọc từ màn nguồn — màn này không sửa được; lãi suất do CFO nhập; CP quản lý phân bổ = số MM Kế toán import (quyền Import) × định mức tháng CFO nhập, 2 mức Nội bộ / Staffing theo Loại khai khi import (quyền Nhập / sửa lãi suất & định mức).</li>
           <li>Mọi thay đổi lãi suất ghi nhật ký kèm người thực hiện.</li>
         </ul>
       </Panel>

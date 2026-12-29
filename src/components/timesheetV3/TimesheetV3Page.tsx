@@ -6,27 +6,34 @@
  *  - Lưới: Mã dự án - Tên dự án (sắp xếp) · Logged · mỗi ngày 1 cột (T7, CN, ngày lễ tô nền); mỗi dự án 1 dòng, không hiện task / issue
  *    (22/12/2026); dòng Tổng theo ngày
  *    (ngày làm việc đã qua < 8h tô đỏ, > 8h tô cam).
- *  - Màu ô giờ = trạng thái duyệt (người × dự án × tuần): Đã duyệt / Chờ duyệt / Chưa nộp / Bị từ chối / Bị khoá (BLOCK);
+ *  - Màu ô giờ = trạng thái duyệt (người × dự án × tuần): Đã duyệt / Chờ mở khoá / Chờ duyệt / Chưa submit / Bị từ chối (không còn BLOCK, quy chế 01/2027);
  *    thanh chú giải đếm giờ từng trạng thái, bấm để làm nổi trạng thái đó. Ô gộp nhiều trạng thái lấy trạng thái ưu tiên + chấm vàng.
  *  - Nghỉ phép: giờ phép phải log vào issue "Nghỉ phép" của dự án; dòng "Đơn nghỉ phép" đầu bảng đối chiếu đơn đã duyệt
  *    với giờ log phép từng ngày (⚠ khi lệch). Ngày làm việc phải log đủ 8h (gồm log phép).
  *  - Màn CHỈ XEM: không log / sửa / xoá worklog. Bấm ô có giờ → popup chi tiết worklog (từng issue) của dự án trong ngày.
- *  - Quyền xem: nhân viên chỉ thấy mình; PM thấy thành viên dự án mình quản lý; HCNS thấy mọi người.
- *  - HCNS: 2 tab "Timesheet cá nhân" (của chính mình) · "Tổng quan nhân sự" (HcnsOverview.tsx — mỗi nhân viên toàn công ty 1 dòng;
- *    bấm dòng ⇒ lưới của người đó ngay trong tab, nút "← Tổng quan nhân sự" để quay lại).
+ *  - Quyền xem: nhân viên chỉ thấy mình; PM thấy người có giờ log trong dự án mình quản lý ở kỳ đang xem; HCNS thấy mọi người.
+ *  - PM xem người khác chỉ thấy dòng thuộc dự án mình quản lý (dự án khác gộp 1 dòng); vẫn thấy đủ số công, phép, ngày thiếu giờ (25/12/2026).
+ *  - Tab (27/12/2026): Nhân viên có "Timesheet cá nhân" · "Tổng hợp công" (dòng của mình); PM có thêm "Tổng quan nhân sự" của dự án mình quản lý;
+ *    trưởng khối (khối mình), HCNS (toàn công ty) đủ 5 tab. HCNS là vai trò duy nhất có thao tác.
  * Giao diện: bộ Soft theo màn Mục tiêu kinh doanh (src/components/erp/Soft.tsx). Dữ liệu mẫu: ./tsV3Data.ts.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Filter, Plane, TriangleAlert, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FileClock, Filter, Plane, TimerOff, TriangleAlert, Users, X } from 'lucide-react';
 // Giao diện theo bộ ERP chung (giống Công nợ phải thu / phải trả) — anh Nam chốt 18/12/2026
 import { Btn, ErpPage, ErpTitleBar, FolderTabs, KpiBox, Panel, Segmented, Tag, erp } from '../erp/Erp';
 import { HcnsOverview } from './HcnsOverview';
+import { HcnsAttendance } from './HcnsAttendance';
+import { HcnsLateReport } from './HcnsLateReport';
+import { codeOf } from './hcnsAttendanceData';
+import { useOnsite } from '../../onsite/OnsiteContext';
+import { AttendanceLateReport, Flash, lateRows } from '../AttendanceLateReport';
+import { addMonths, monthOf, useClosing } from '../../business/attendanceClosingStore';
 import { useIsMobile } from '../erp/Mobile';
 import {
-  HOLIDAYS, IssueType, LEAVE_META, isLeaveIssue, PEOPLE, TsLeave, approvedLeaveHours, leavesOn, PROJECTS, Role, STATUS_META, STATUS_ORDER, STD_HOURS, TsIssue, TsStatus, TsWorklog, WD_SHORT, worstStatus,
-  addDays, daysBetween, dmy, issueOf, isWeekend, isWorkday, monthRange, personOf, projectOf, seedData, todayIso, weekRange, weekdayOf,
+  AUTO, STAFFING, HOLIDAYS, autoHours, fullUnpaid, inService, isOverdue, pmAt, IssueType, LEAVE_META, LEAVE_TS, isLeaveIssue, PEOPLE, TsLeave, approvedLeaveHours, isPaidHoliday, paidLeaveHours, leavesOn, Role, STATUS_META, STATUS_ORDER, STD_HOURS, TsIssue, TsStatus, TsWorklog, WD_SHORT, worstStatus,
+  addDays, daysBetween, dmy, isCredited, issueOf, isWeekend, isWorkday, monthRange, personOf, projectOf, seedData, todayIso, weekRange, weekdayOf,
 } from './tsV3Data';
 
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toLocaleString('en-US');
@@ -43,9 +50,12 @@ const TypeDot: React.FC<{ t: IssueType }> = ({ t }) => <span title={t} className
 
 /** Ô giờ tô màu theo trạng thái duyệt. */
 // Ô giờ chỉ hiện số, không có icon (anh Nam chốt 18/12/2026); `leave` giữ trong props cho nơi gọi, không còn vẽ biểu tượng
-const HourChip: React.FC<{ h: number; st: TsStatus; mixed?: boolean; dim?: boolean; leave?: boolean; struck?: boolean }> = ({ h, st, mixed, dim, struck }) => (
+// Quá hạn submit ⇒ chỉ 1 viền cam, ẩn viền nét đứt "Chưa submit" (quá hạn đã hàm ý chưa submit)
+/** Quá hạn submit: cam, để không trùng màu đỏ của Bị từ chối (anh Nam chốt 28/12/2026). */
+const OVERDUE_CLS = 'ring-2 ring-orange-500 !bg-orange-50';
+const HourChip: React.FC<{ h: number; st: TsStatus; mixed?: boolean; dim?: boolean; leave?: boolean; overdue?: boolean }> = ({ h, st, mixed, dim, overdue }) => (
   <span
-    className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums transition-opacity ${STATUS_META[st].cell} ${dim ? 'opacity-20' : ''} ${struck ? 'line-through decoration-2 decoration-slate-500 opacity-60' : ''}`}
+    className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums transition-opacity ${STATUS_META[st].cell} ${dim ? 'opacity-20' : ''} ${overdue ? `${OVERDUE_CLS} !border-transparent` : ''}`}
   >
     {fmtH(h)}
     {mixed && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white" />}
@@ -53,18 +63,29 @@ const HourChip: React.FC<{ h: number; st: TsStatus; mixed?: boolean; dim?: boole
 );
 
 type SortCol = 'project' | 'logged';
+type V3Tab = 'mine' | 'overview' | 'attend' | 'late' | 'overdue';
 interface Row { issue: TsIssue; byDay: Record<string, number>; total: number }
 interface Group { id: string; rows: Row[]; total: number }
 
 // @an-giao-dien CHỈ-PROTOTYPE: ô "Vai trò (thử)" — đổi người đang đăng nhập để thử quyền xem, không phải chức năng nghiệp vụ.
-const ROLE_USER: Record<Role, string> = { member: 'u1', pm: 'u4', hcns: 'u5' };
-const ROLE_LABEL: Record<Role, string> = { member: 'Nhân viên', pm: 'PM', hcns: 'HCNS' };
+const ROLE_USER: Record<Role, string> = { member: 'u1', pm: 'u4', hod: 'u6', hcns: 'u5' };
+const ROLE_LABEL: Record<Role, string> = { member: 'Nhân viên', pm: 'PM', hod: 'Trưởng khối', hcns: 'HCNS' };
+
+/** Tab từng vai trò được xem (người dùng chốt 27/12/2026): Công phát sinh sau khoá, Báo cáo tuân thủ chỉ trưởng khối và HCNS. */
+const TABS_OF: Record<Role, V3Tab[]> = {
+  member: ['mine', 'attend'],
+  pm: ['mine', 'overview', 'attend'],
+  hod: ['mine', 'overview', 'attend', 'late', 'overdue'],
+  hcns: ['mine', 'overview', 'attend', 'late', 'overdue'],
+};
 
 /** Người `viewer` (vai trò `role`) được xem bảng công của ai. */
-const viewablePeople = (role: Role, viewer: string) =>
+const viewablePeople = (role: Role, viewer: string, logs: TsWorklog[], from: string, to: string) =>
   PEOPLE.filter((p) => {
     if (role === 'hcns') return true; // toàn công ty, gồm cả chính HCNS
-    if (role === 'pm') return p.id === viewer || PROJECTS.some((pr) => pr.pm === viewer && pr.members.includes(p.id));
+    if (role === 'hod') return p.division === personOf(viewer).division;
+    // PM: người có giờ log trong dự án mình quản lý ở đúng kỳ đang xem (người dùng chốt 25/12/2026)
+    if (role === 'pm') return logs.some((w) => w.user === p.id && w.date >= from && w.date <= to && pmAt(issueOf(w.issue).project, w.date) === viewer);
     return p.id === viewer;
   });
 
@@ -76,31 +97,55 @@ export const TimesheetV3Page: React.FC = () => {
   const mobile = useIsMobile();
   const { logs, leaves } = useMemo(() => seedData(), []);
   const [role, setRoleS] = useState<Role>('member');
-  // HCNS có 2 tab: "Timesheet cá nhân" (của chính mình) và "Tổng quan nhân sự" (toàn công ty; bấm 1 người ⇒ xem lưới
-  // của người đó ngay trong tab, có nút quay lại) — 22/12/2026
-  const [tab, setTabS] = useState<'mine' | 'overview'>('mine');
+  // HCNS có 2 tab: "Timesheet cá nhân" (của chính mình) và "Tổng quan nhân sự" (toàn công ty; bấm 1 người ⇒ mở popup
+  // lưới của người đó) — 22/12/2026, popup từ 27/12/2026
+  const [tab, setTabS] = useState<V3Tab>('mine');
   const [drill, setDrill] = useState<string | null>(null);
-  const setTab = (t: 'mine' | 'overview') => {
+  const setTab = (t: V3Tab) => {
     setTabS(t);
     setDrill(null);
+    setDialog(null);
   };
   const setRole = (r: Role) => {
     setRoleS(r);
     setTab('mine');
   };
   const hcns = role === 'hcns';
-  const isOverview = hcns && tab === 'overview' && !drill;
+  const hod = role === 'hod';
+  const pm = role === 'pm';
+  const hasOverview = role !== 'member';
   const viewer = ROLE_USER[role];
-  const people = useMemo(() => viewablePeople(role, viewer), [role, viewer]);
-  const [personId, setPersonId] = useState('u1');
-  // Danh sách ô "Nhân sự": tab cá nhân của HCNS chỉ có chính mình
-  const pickList = hcns && tab === 'mine' ? people.filter((p) => p.id === viewer) : people;
-  const person = hcns ? (tab === 'mine' ? viewer : drill ?? viewer) : people.some((p) => p.id === personId) ? personId : people[0].id;
-  const pickPerson = (id: string) => (hcns ? setDrill(id) : setPersonId(id));
-
   const [mode, setMode] = useState<'month' | 'week'>('month');
   const [anchor, setAnchor] = useState(today);
   const range = mode === 'month' ? monthRange(anchor) : weekRange(anchor);
+  const people = useMemo(() => viewablePeople(role, viewer, logs, range.start, range.end), [role, viewer, logs, range.start, range.end]);
+  // PM đổi sang kỳ mà người đang mở không có giờ log trong dự án của PM ⇒ đóng popup
+  const opened = drill && people.some((p) => p.id === drill) ? drill : null;
+  const isOverview = hasOverview && tab === 'overview';
+  const isLate = tab === 'late';
+  const isAttend = tab === 'attend';
+  const isReport = tab === 'overdue';
+  const isGrid = !isOverview && !isLate && !isAttend && !isReport; // lưới log work của 1 người
+  // Công phát sinh sau khoá: mặc định xem công của tháng trước
+  const closing = useClosing();
+  const [lateMonth, setLateMonth] = useState(addMonths(monthOf(today), -1));
+  const [attMonth, setAttMonth] = useState(monthOf(today));
+  const [fineMonth, setFineMonth] = useState(monthOf(today));
+  const onsite = useOnsite();
+  const lateTodo = useMemo(() => lateRows(closing, onsite, lateMonth).filter((r) => r.status === 'wait').length, [closing, onsite.records, onsite.closings, lateMonth]);
+  const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const flash: Flash = (msg, kind = 'ok') => {
+    setToast({ msg, kind });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), Math.max(2600, msg.length * 55)); // câu dài hiện lâu hơn
+  };
+  const myDivision = hod ? personOf(viewer).division : undefined;
+  const onlyMe = hcns || hod ? undefined : viewer;
+  // Danh sách ô "Nhân sự": tab cá nhân chỉ có chính mình; xem người khác thì mở từ Tổng quan nhân sự
+  const pickList = tab === 'mine' ? [personOf(viewer)] : people;
+  const person = tab === 'mine' ? viewer : opened ?? viewer;
+
   const days = useMemo(() => daysBetween(range.start, range.end), [range.start, range.end]);
   const shift = (dir: 1 | -1) => setAnchor(mode === 'month' ? (dir < 0 ? addDays(range.start, -1) : addDays(range.end, 1)) : addDays(anchor, 7 * dir));
 
@@ -115,10 +160,23 @@ export const TimesheetV3Page: React.FC = () => {
     setDialog((cur) => (cur && cur.cell === cell ? null : { keys, date, title, cell, top: r.top, bottom: r.bottom, x: r.left + r.width / 2 }));
   };
   const selCls = (cell: string) => (dialog?.cell === cell ? '!bg-[#deebff] outline outline-2 outline-[#0052cc] -outline-offset-2' : '');
+  /** Bấm 1 người ở Tổng quan nhân sự ⇒ popup lưới log work, danh sách phía sau giữ nguyên (người dùng chốt 27/12/2026) */
+  const openPerson = (id: string | null) => {
+    setDrill(id);
+    setDialog(null);
+    setShowShort(false);
+    setShowClash(false);
+    setFocus(null);
+  };
   const [leaveDay, setLeaveDay] = useState<string | null>(null);
   const [focus, setFocus] = useState<TsStatus | null>(null);
+  /** Danh sách dự án thu gọn sẵn, bấm nút mới xổ các dòng dự án (anh Nam chốt 28/12/2026). */
+  const [projOpen, setProjOpen] = useState(false);
 
   // ---- Số liệu ----
+  // PM xem người khác: thấy đủ số công, phép, ngày thiếu giờ; chi tiết từng dòng chỉ của dự án mình quản lý, dự án khác gộp 1 dòng (người dùng chốt 25/12/2026)
+  const partial = pm && person !== viewer;
+  const mine = (w: TsWorklog) => !partial || pmAt(issueOf(w.issue).project, w.date) === viewer;
   const myLogs = useMemo(() => logs.filter((w) => w.user === person && w.date >= range.start && w.date <= range.end), [logs, person, range.start, range.end]);
   const loggedKeys = useMemo(() => new Set(myLogs.map((w) => w.issue)), [myLogs]);
 
@@ -134,13 +192,21 @@ export const TimesheetV3Page: React.FC = () => {
   // Log phép không hiện thành dòng riêng — bấm ô dòng "Nghỉ phép — đơn phép" để xem (popup Nghỉ phép); nhóm dự án chỉ có giờ làm việc
   const leaveRows = rows.filter((r) => isLeaveIssue(r.issue.key));
   // Lưới chỉ hiện theo dự án, không hiện task / issue (chi tiết worklog xem ở popup khi bấm ô giờ)
+  const ownRows: Row[] = rows
+    .filter((r) => !isLeaveIssue(r.issue.key))
+    .map((r) => {
+      const byDay = Object.fromEntries(Object.entries(r.byDay).filter(([d]) => !partial || pmAt(r.issue.project, d) === viewer));
+      return { ...r, byDay, total: (Object.values(byDay) as number[]).reduce((a, h) => a + h, 0) };
+    })
+    .filter((r) => r.total > 0);
   const groups: Group[] = useMemo(() => {
     const map = new Map<string, Row[]>();
-    rows.filter((r) => !isLeaveIssue(r.issue.key)).forEach((r) => map.set(r.issue.project, [...(map.get(r.issue.project) || []), r]));
+    ownRows.forEach((r) => map.set(r.issue.project, [...(map.get(r.issue.project) || []), r]));
     const list = [...map.entries()].map(([id, rs]) => ({ id, rows: rs, total: rs.reduce((s, r) => s + r.total, 0) }));
     const cmp = (a: Group, b: Group) => (sort.col === 'logged' ? a.total - b.total : a.id.localeCompare(b.id));
     return list.sort((a, b) => cmp(a, b) * sort.dir);
-  }, [rows, sort]);
+  }, [rows, sort, partial, viewer]);
+  const otherH = (d: string) => taskRows.reduce((a, r) => a + (r.byDay[d] || 0), 0) - ownRows.reduce((a, r) => a + (r.byDay[d] || 0), 0);
 
   // Trạng thái theo ô (issue × ngày)
   const statusAt = useMemo(() => {
@@ -150,34 +216,41 @@ export const TimesheetV3Page: React.FC = () => {
   }, [myLogs]);
   const cellInfo = (keys: string[], d: string) => {
     const list = keys.flatMap((k) => statusAt.get(`${k}|${d}`) || []);
-    return { st: worstStatus(list), mixed: new Set(list).size > 1, dim: !!focus && !list.includes(focus) };
+    return { list, st: worstStatus(list), mixed: new Set(list).size > 1, dim: !!focus && !list.includes(focus) };
   };
-  // Ngày có phép đã duyệt mà giờ việc + phép > 8h ⇒ giờ việc (không phải log phép) bị gạch, không tính công
+  // Ô dự án và dòng Tổng hiện đúng số giờ đã log; phần không tính công chỉ thể hiện ở dòng "Tổng giờ tính công" (người dùng chốt 27/12/2026)
   const workLogH = (d: string) => myLogs.filter((w) => w.date === d && !isLeaveIssue(w.issue)).reduce((a, w) => a + w.hours, 0);
-  const struckDay = (d: string) => isWorkday(d) && leaveH(d) > 0 && workLogH(d) + leaveH(d) > STD_HOURS;
+  const struckDay = (d: string) => isWorkday(d) && leaveH(d) >= STD_HOURS && workLogH(d) > 0;
   // Log phép không có đơn đã duyệt / chờ duyệt đỡ (đơn bị từ chối) ⇒ bị gạch, không tính công
   const backedH = (d: string) => Math.min(STD_HOURS, leavesOn(leaves, person, d).filter((l) => l.status !== 'rejected').reduce((a, l) => a + l.hours, 0));
   const invalidLeaveH = (d: string) => Math.max(0, leaveLogH(d) - backedH(d));
-  const struckNote = (d: string) => ` · ⛔ Trùng phép ${fmtH(leaveH(d))}h đã duyệt — giờ làm việc bị gạch, chỉ tính tối đa ${fmtH(STD_HOURS - leaveH(d))}h`;
+  const struckNote = (d: string) => ` · ⛔ Nghỉ cả ngày đã duyệt — giờ làm việc không tính công`;
   const hoursBy = STATUS_ORDER.map((st) => ({ st, h: myLogs.filter((w) => w.status === st).reduce((a, w) => a + w.hours, 0) }));
-  // Dòng tổng cuối bảng = giờ log TASK (các dự án), không gồm log phép
+  // Dòng Tổng giờ log task = giờ log TASK (các dự án), không gồm log phép
   const taskRows = rows.filter((r) => !isLeaveIssue(r.issue.key));
   const dayTotal = (d: string, rs: Row[] = taskRows) => rs.reduce((s, r) => s + (r.byDay[d] || 0), 0);
   const grand = taskRows.reduce((s, r) => s + r.total, 0);
   // Giờ tính công theo ngày: chỉ giờ Đã duyệt, chỉ ngày làm việc, tối đa 8h
   // Công/ngày = min(8h, giờ làm việc Đã duyệt + giờ phép của đơn đã duyệt); log vào issue Nghỉ phép không cộng lại (tránh tính 2 lần)
   const workApproved = (d: string) =>
-    myLogs.filter((w) => w.date === d && w.status === 'approved' && !isLeaveIssue(w.issue)).reduce((s, w) => s + w.hours, 0);
+    myLogs.filter((w) => w.date === d && isCredited(w.status) && !isLeaveIssue(w.issue)).reduce((s, w) => s + w.hours, 0);
   const congSplit = (d: string) => {
     if (!isWorkday(d)) return { lv: 0, wk: 0, c: 0 };
-    const lv = Math.min(leaveH(d), STD_HOURS);
-    const wk = Math.min(workApproved(d), STD_HOURS - lv);
+    const lv = paidLeaveHours(leaves, person, d); // nghỉ không lương không tính công
+    const wk = Math.min(workApproved(d), STD_HOURS - leaveH(d));
     return { lv, wk, c: lv + wk };
   };
-  // Dòng "Giờ log task tính công": giờ task Đã duyệt, tối đa 8h − giờ phép đã duyệt (phần còn lại của ngày)
-  const congDay = (d: string) => congSplit(d).wk;
+  // Dòng "Tổng giờ tính công" = giờ task Đã duyệt + giờ phép có lương đã duyệt, tối đa 8h/ngày; ngày lễ 8h ⇒ cộng cả dòng = giờ của thẻ Số công (anh Nam chốt 28/12/2026)
+  const congDay = (d: string) => {
+    if (d > today) return 0;
+    if (!isWorkday(d)) return isPaidHoliday(d) && inService(person, d) ? STD_HOURS : 0;
+    if (auto) return inService(person, d) ? STD_HOURS - (leaveH(d) - paidLeaveHours(leaves, person, d)) : 0;
+    return congSplit(d).c;
+  };
   // Ngày thiếu giờ: tính trên mọi worklog của người đó (không phụ thuộc issue ẩn)
   const allDay = (d: string) => myLogs.filter((w) => w.date === d).reduce((s, w) => s + w.hours, 0);
+  const staffing = STAFFING.has(person); // giờ lấy từ Staffing Timesheet của iMIS, phép chỉ theo đơn
+  const auto = AUTO.has(person); // chấm công tự động: luôn đủ công, không báo thiếu giờ
   const pastWorkdays = days.filter((d) => d < today && isWorkday(d));
   // Giờ phép cũng phải log vào issue "Nghỉ phép" của dự án ⇒ ngày làm việc phải log đủ 8h (gồm log phép)
   const leaveH = (d: string) => approvedLeaveHours(leaves, person, d);
@@ -185,7 +258,9 @@ export const TimesheetV3Page: React.FC = () => {
   const required = (d: string) => (isWorkday(d) ? STD_HOURS : 0);
   // Giờ log hợp lệ = mọi giờ log trừ log phép không có đơn đỡ (đơn bị từ chối)
   const validDay = (d: string) => allDay(d) - invalidLeaveH(d);
-  const shortDays = new Set<string>(pastWorkdays.filter((d) => validDay(d) < required(d)));
+  const shortDays = new Set<string>(auto ? [] : pastWorkdays.filter((d) => inService(person, d) && !fullUnpaid(leaves, person, d) && validDay(d) + (staffing ? backedH(d) : 0) < required(d)));
+  // Ngày quá hạn submit mà chưa submit (chưa log, hoặc còn giờ chưa submit)
+  const overdueDays = new Set<string>(days.filter((d) => isOverdue(myLogs, leaves, person, d)));
   // Đơn phép chạm kỳ đang xem
   const leaveReqs = leaves.filter((l) => l.user === person && l.from <= range.end && l.to >= range.start);
   const leaveApprovedH = days.reduce((s, d) => s + leaveH(d), 0);
@@ -197,13 +272,14 @@ export const TimesheetV3Page: React.FC = () => {
   const congDays = days.filter((d) => d <= today && isWorkday(d));
   const congWork = congDays.reduce((s, d) => s + congSplit(d).wk, 0);
   const congLeave = congDays.reduce((s, d) => s + congSplit(d).lv, 0);
-  const congHours = congWork + congLeave;
-  // Đối chiếu phép: mọi đơn phép (đã duyệt / chờ duyệt) đều có log phép đúng số giờ; đơn bị từ chối thì log phép phải xoá
-  const clashDays = new Set<string>(days.filter((d) => d <= today && isWorkday(d) && leaveLogH(d) !== backedH(d)));
+  const congHoliday = days.filter((d) => d <= today && isPaidHoliday(d) && inService(person, d)).length * STD_HOURS;
+  const congHours = auto ? autoHours(leaves, person, days, today) : congWork + congLeave + congHoliday;
+  // Đối chiếu phép: mọi đơn phép (đã duyệt / chờ duyệt) đều có log phép đúng số giờ; đơn bị từ chối mà còn log phép thì nhắc kiểm tra lại đơn phép hoặc giờ công (có thể chỉ log sai)
+  const clashDays = new Set<string>(staffing ? [] : days.filter((d) => d <= today && isWorkday(d) && leaveLogH(d) !== backedH(d)));
   const clashText = (d: string) => {
     const req = backedH(d), lg = leaveLogH(d);
     const rejected = leavesOn(leaves, person, d).some((l) => l.status === 'rejected');
-    if (!req) return rejected ? `Đơn phép bị từ chối — log phép ${fmtH(lg)}h không được tính, cần xoá log phép và log giờ làm việc` : `Log phép ${fmtH(lg)}h nhưng không có đơn phép`;
+    if (!req) return rejected ? `Đơn phép bị từ chối — log phép ${fmtH(lg)}h không được tính. Kiểm tra lại đơn phép hoặc giờ công` : `Log phép ${fmtH(lg)}h nhưng không có đơn phép. Kiểm tra lại đơn phép hoặc giờ công`;
     if (!lg) return `Có đơn phép ${fmtH(req)}h — chưa log phép vào dự án`;
     return `Đơn phép ${fmtH(req)}h — log phép ${fmtH(lg)}h (${lg < req ? 'thiếu' : 'thừa'} ${fmtH(Math.abs(req - lg))}h)`;
   };
@@ -217,13 +293,15 @@ export const TimesheetV3Page: React.FC = () => {
     const head = ['Mã dự án', 'Tên dự án', 'Logged', ...days.map((d) => `${d.slice(8)}/${d.slice(5, 7)} ${WD_SHORT[weekdayOf(d)]}`)];
     const leaveRow = ['Nghỉ phép (đã duyệt)', '', leaveApprovedH, ...days.map((d) => leaveH(d) || '')];
     const body = groups.map((g) => [g.id, projectOf(g.id).name, g.total, ...days.map((d) => dayTotal(d, g.rows) || '')]);
+    if (partial) body.push(['Dự án khác', '', days.reduce((a, d) => a + otherH(d), 0), ...days.map((d) => otherH(d) || '')]);
     const total = ['Tổng giờ log task (không gồm log phép)', '', grand, ...days.map((d) => dayTotal(d))];
-    const cong = ['Giờ log task tính công (task đã duyệt, ≤ 8h − phép)', '', days.reduce((a, d) => a + congDay(d), 0), ...days.map((d) => (d > today || !isWorkday(d) ? '' : congDay(d)))];
-    const ws = XLSX.utils.aoa_to_sheet([[`Timesheet ${personOf(person).name} · ${dmy(range.start)} – ${dmy(range.end)}`], [], head, leaveRow, ...body, total, cong]);
+    const cong = ['Tổng giờ tính công', '', congHours, ...days.map((d) => (d > today || (!isWorkday(d) && !isPaidHoliday(d)) ? '' : congDay(d)))];
+    const ws = XLSX.utils.aoa_to_sheet([[`Timesheet ${personOf(person).name} · ${dmy(range.start)} – ${dmy(range.end)}`], [], head, cong, total, leaveRow, ...body]);
     ws['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 8 }, ...days.map(() => ({ wch: 7 }))];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Timesheet');
     const detail = myLogs
+      .filter(mine)
       .sort((a, b) => a.date.localeCompare(b.date) || a.issue.localeCompare(b.issue))
       .map((w) => [dmy(w.date), w.issue, issueOf(w.issue).summary, issueOf(w.issue).project, w.hours, w.note, STATUS_META[w.status].label, w.by ? personOf(w.by).name : '', w.at ? dmy(w.at) : '', w.reason || '']);
     const ws2 = XLSX.utils.aoa_to_sheet([['Ngày', 'Key', 'Issue', 'Dự án', 'Giờ', 'Mô tả', 'Trạng thái', 'Người duyệt', 'Ngày xử lý', 'Lý do'], ...detail]);
@@ -248,7 +326,6 @@ export const TimesheetV3Page: React.FC = () => {
       'border-b border-[#ebecf0] text-center tabular-nums',
       off ? 'bg-[#eef1f6]' : '',
       d === today ? 'bg-[#e9f2ff]' : '',
-      leaveH(d) >= STD_HOURS ? 'bg-orange-50/60' : '',
       showShort && shortDays.has(d) ? '!bg-rose-50' : '',
       showClash && clashDays.has(d) ? '!bg-amber-50' : '',
     ].join(' ');
@@ -282,7 +359,7 @@ export const TimesheetV3Page: React.FC = () => {
   );
   // @an-giao-dien CHỈ-PROTOTYPE: ô "Vai trò (thử)" trên thanh tiêu đề — đổi vai trò để thử quyền xem.
   const roleCtl = (
-    <label className={`flex items-center gap-1.5 text-[12px] ${!mobile && !isOverview ? 'pr-3 mr-1 border-r border-dashed border-slate-300' : ''}`}>
+    <label className={`flex items-center gap-1.5 text-[12px] ${!mobile && isGrid ? 'pr-3 mr-1 border-r border-dashed border-slate-300' : ''}`}>
       <span className="text-[11px] text-slate-400 italic">Vai trò (thử)</span>
       <select className={`${erp.input} h-7 w-32`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
         {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
@@ -294,71 +371,18 @@ export const TimesheetV3Page: React.FC = () => {
     </label>
   );
 
-  return (
-    <ErpPage>
-      <ErpTitleBar
-        crumbs={['Timekeeping', 'Timesheet V3']}
-        title="Timesheet V3 — xem log work theo issue"
-        actions={
-          <>
-            {roleCtl}
-            {!mobile && !isOverview && (
-              <Btn icon={Download} onClick={exportExcel} disabled={!rows.length}>
-                Xuất Excel
-              </Btn>
-            )}
-          </>
-        }
-        meta={[
-          isOverview
-            ? { label: 'Phạm vi', value: `Toàn công ty · ${people.length} nhân sự` }
-            : { label: 'Nhân sự', value: `${personOf(person).name} · ${personOf(person).division}` },
-          { label: 'Kỳ', value: `${dmy(range.start)} – ${dmy(range.end)}` },
-          { label: 'Giờ chuẩn cả kỳ', value: `${periodStd}h (${periodStd / STD_HOURS} ngày làm việc)` },
-        ]}
-      />
-
-      <AnimatePresence>
-        {leaveDay && <LeaveView key="leave" date={leaveDay} leaves={leavesOn(leaves, person, leaveDay)} logs={myLogs.filter((w) => w.date === leaveDay && isLeaveIssue(w.issue))} check={clashDays.has(leaveDay) ? clashText(leaveDay) : null} onClose={() => setLeaveDay(null)} />}
-
-      </AnimatePresence>
-
-      {hcns && (
-        <FolderTabs
-          tabs={[
-            { key: 'mine', label: 'Timesheet cá nhân', icon: Clock },
-            { key: 'overview', label: 'Tổng quan nhân sự', icon: Users },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-      )}
-      {isOverview ? (
-        <HcnsOverview
-          people={people}
-          logs={logs}
-          leaves={leaves}
-          days={days}
-          today={today}
-          period={periodCtl}
-          onOpen={setDrill}
-        />
-      ) : (
+  // Lưới log work của 1 người: tab Timesheet cá nhân, và popup khi bấm 1 người ở Tổng quan nhân sự
+  const grid = (
       <>
       {/* Thanh lọc */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 bg-white border border-slate-300 rounded-[4px] text-[12px]">
-        {drill && (
-          <Btn icon={ArrowLeft} className="!h-7 !px-2.5" onClick={() => setDrill(null)}>
-            Tổng quan nhân sự
-          </Btn>
-        )}
         <span className="flex items-center gap-1.5 font-semibold text-[#1e3a5f] pr-3 border-r border-slate-200 whitespace-nowrap">
           <Filter size={13} className="text-[#1f5fa8]" />
           Lọc
         </span>
         <label className="flex items-center gap-1.5">
           <span className="text-slate-600">Nhân sự</span>
-          <select className={`${erp.input} h-7 w-52`} value={person} onChange={(e) => pickPerson(e.target.value)} disabled={pickList.length < 2}>
+          <select className={`${erp.input} h-7 w-52`} value={person} onChange={(e) => openPerson(e.target.value)} disabled={pickList.length < 2}>
             {pickList.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -371,7 +395,7 @@ export const TimesheetV3Page: React.FC = () => {
 
       {/* Ô số */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <KpiBox label="Số công" value={<>{fmtH(congHours / STD_HOURS)}<span className="ml-1 text-[12px] font-semibold text-slate-500">công</span></>} sub={`${fmtH(congHours)}h = ${fmtH(congWork)}h đã duyệt + ${fmtH(congLeave)}h phép`} />
+        <KpiBox label="Số công" value={<>{fmtH(congHours / STD_HOURS)}<span className="ml-1 text-[12px] font-semibold text-slate-500">công</span></>} sub={auto ? 'Chấm công tự động: luôn đủ công' : `${fmtH(congHours)}h = ${fmtH(congWork)}h đã duyệt + ${fmtH(congLeave)}h phép${congHoliday ? ` + ${fmtH(congHoliday)}h lễ` : ''}`} />
         <KpiBox
           label="Số request phép"
           value={<>{leaveReqs.length}<span className="ml-1 text-[12px] font-semibold text-slate-500">request</span></>}
@@ -392,7 +416,7 @@ export const TimesheetV3Page: React.FC = () => {
           badge={showShort ? 'Đang tô' : undefined}
           onClick={() => setShowShort((s) => !s)}
           active={showShort}
-          sub={shortDays.size ? `${[...shortDays].map((d) => `${d.slice(8)}/${d.slice(5, 7)}`).join(', ')} · bấm để tô` : 'Đủ giờ mọi ngày làm việc'}
+          sub={auto ? 'Chấm công tự động' : shortDays.size ? `${[...shortDays].map((d) => `${d.slice(8)}/${d.slice(5, 7)}`).join(', ')} · bấm để tô` : 'Đủ giờ mọi ngày làm việc'}
         />
         <KpiBox label="Số dự án có log" value={<>{logProjects}<span className="ml-1 text-[12px] font-semibold text-slate-500">dự án</span></>} sub={`${loggedKeys.size} issue có log`} />
       </div>
@@ -413,20 +437,20 @@ export const TimesheetV3Page: React.FC = () => {
               <span className={`inline-flex items-center gap-0.5 px-1 rounded-[4px] text-[10px] font-semibold ${LEAVE_META.approved.cell}`}>
                 8
               </span>
-              Đơn phép đã duyệt (nét đứt: chờ duyệt, xám: bị từ chối — không có hiệu lực)
+              Đơn phép: màu theo trạng thái duyệt như timesheet; gạch ngang = bị từ chối, không có hiệu lực
             </span>
             <span className="flex items-center gap-1">
-              <span className="line-through decoration-2 decoration-slate-500 text-slate-500 font-semibold">8</span>
-              Giờ bị gạch, không tính công (việc trùng ngày phép / log phép của đơn bị từ chối)
+              <span className={`w-3 h-3 rounded-[2px] ${OVERDUE_CLS}`} /> Quá hạn submit: ngày chưa log hoặc còn giờ chưa submit khi đã qua 24h ngày làm việc kế tiếp (tuần cuối tháng: 24h ngày làm việc thứ 2 của tháng sau; nghỉ phép cả ngày thì dời hạn)
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-3 h-3 rounded-[2px] bg-white ring-2 ring-amber-400" /> Phép cần xử lý (log phép ≠ giờ đơn, hoặc đơn bị từ chối mà còn log phép)
+              <span className="w-3 h-3 rounded-[2px] bg-white ring-2 ring-amber-400" /> Phép cần xử lý: giờ log phép khác giờ đơn đã duyệt / chờ duyệt, gồm cả đơn bị từ chối mà còn log phép
             </span>
-            <span className="text-rose-600 font-semibold">Số đỏ ở dòng Tổng giờ log task: task + log phép hợp lệ &lt; {STD_HOURS}h</span>
+            <span className="text-rose-600 font-semibold">Số đỏ ở dòng Tổng giờ log task: ngày làm việc đã qua có task + log phép &lt; {STD_HOURS}h (log phép chỉ tính khi đơn đã duyệt / chờ duyệt)</span>
+            <span>Tổng giờ tính công = task đã duyệt (gồm chờ mở khoá) + phép có lương đã duyệt, tối đa {STD_HOURS}h mỗi ngày; ngày lễ tính {STD_HOURS}h</span>
             <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-amber-400" /> Ô gộp nhiều trạng thái (tô theo trạng thái cần xử lý trước)
+              <span className="w-2 h-2 rounded-full bg-amber-400" /> Ô gộp nhiều trạng thái, tô theo thứ tự: {STATUS_ORDER.map((st) => STATUS_META[st].label).join(' → ')}
             </span>
-            <span>Bấm ô có giờ để xem chi tiết worklog.</span>
+            <span>Bấm ô giờ ở dòng dự án hoặc Tổng giờ log task để xem worklog; bấm ô nghỉ phép để xem đơn phép.</span>
           </span>
         }
       >
@@ -437,7 +461,10 @@ export const TimesheetV3Page: React.FC = () => {
               key={st}
               type="button"
               title={`${STATUS_META[st].hint}. Bấm để làm nổi các ô trạng thái này.`}
-              onClick={() => setFocus(focus === st ? null : st)}
+              onClick={() => {
+                setFocus(focus === st ? null : st);
+                if (focus !== st) setProjOpen(true); // lọc trạng thái là xem ô dự án ⇒ mở danh sách
+              }}
               className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] border text-[12px] cursor-pointer transition ${STATUS_META[st].tag} ${
                 focus === st ? 'ring-2 ring-offset-1 ring-[#1f5fa8] font-semibold' : focus ? 'opacity-50 hover:opacity-100' : 'hover:border-slate-400'
               }`}
@@ -480,15 +507,85 @@ export const TimesheetV3Page: React.FC = () => {
               </tr>
             </thead>
             <tbody>
+              {/* Dòng Tổng giờ tính công nền xám để phân biệt. 2 dòng tổng nằm trên cùng: Tổng giờ tính công, rồi Tổng giờ log task, trên dòng Nghỉ phép (anh Nam chốt 28/12/2026) */}
+              <tr className="bg-[#e9ecf1] hover:bg-[#e1e5ec] font-bold text-[#172b4d]">
+                <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-2.5 text-[#0052cc]`}>
+                  <span title={`Giờ task Đã duyệt (gồm Chờ mở khoá) + giờ phép có lương đã duyệt, chỉ ngày làm việc đến hôm nay, tối đa ${STD_HOURS}h mỗi ngày; ngày lễ tính ${STD_HOURS}h. Chờ duyệt / Chưa submit / Từ chối, giờ vượt, giờ log ngày nghỉ và nghỉ không lương không tính. Tổng giờ tính công ÷ ${STD_HOURS} = Số công.`}>
+                    Tổng giờ tính công
+                  </span>
+                </td>
+                <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right`}>
+                  {fmtH(congHours)}
+                </td>
+                {days.map((d) => {
+                  const log = dayTotal(d);
+                  const c = congDay(d);
+                  const off = !isWorkday(d);
+                  const appr = workApproved(d);
+                  const { lv, wk } = congSplit(d);
+                  const unpaid = leaveH(d) - lv;
+                  const tip = off
+                    ? isPaidHoliday(d) ? `${HOLIDAYS[d]} — tính ${fmtH(c)}h` : log ? 'Log vào ngày nghỉ — không tính công' : undefined
+                    : auto
+                      ? 'Chấm công tự động: luôn đủ công'
+                      : [
+                          `Tính ${fmtH(c)}h = task đã duyệt ${fmtH(wk)}h${lv ? ` + phép ${fmtH(lv)}h` : ''}`,
+                          log > appr ? `Chưa tính ${fmtH(log - appr)}h task: chưa duyệt / bị từ chối` : '',
+                          appr > wk ? `Không tính ${fmtH(appr - wk)}h task: vượt ${fmtH(STD_HOURS - leaveH(d))}h${leaveH(d) ? ' còn lại sau phép' : ''}` : '',
+                          unpaid ? `Nghỉ không lương ${fmtH(unpaid)}h — không tính công` : '',
+                        ].filter(Boolean).join('\n');
+                  return (
+                    <td key={d} className={`${dayCls(d)} ${isWeekend(d) || HOLIDAYS[d] ? '!bg-[#dfe4ec]' : ''} py-2.5 ${c ? '' : 'text-slate-400 font-medium'}`} title={tip}>
+                      {d > today || (off && !isPaidHoliday(d)) ? '' : fmtH(c)}
+                    </td>
+                  );
+                })}
+              </tr>
+              <tr className="bg-white hover:bg-[#f4f5f7] font-bold text-[#172b4d]">
+                <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-2.5 text-[#0052cc]`}>
+                  Tổng giờ log task
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">(không gồm log phép)</span>
+                </td>
+                <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right`}>
+                  {fmtH(grand)}
+                </td>
+                {days.map((d) => {
+                  const h = dayTotal(d);
+                  // Đủ giờ = task + log phép hợp lệ ≥ 8h
+                  const lvOk = leaveLogH(d) - invalidLeaveH(d);
+                  const short = shortDays.has(d);
+                  const over = isWorkday(d) ? Math.max(0, h + lvOk - required(d)) : 0;
+                  const tip = short
+                    ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h — thiếu ${fmtH(required(d) - h - lvOk)}h${clashDays.has(d) ? ` — ${clashText(d)}` : ''}`
+                    : over
+                      ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h — vượt ${fmtH(over)}h`
+                      : h && !isWorkday(d)
+                        ? 'Log vào ngày nghỉ — không tính vào giờ chuẩn / tỷ lệ log'
+                        : lvOk
+                          ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h = ${fmtH(h + lvOk)}h — đủ giờ`
+                          : undefined;
+                  return (
+                    <td
+                      key={d}
+                      onClick={h ? (e) => openLogs(e, rows.map((x) => x.issue.key), d, 'Tất cả issue đang hiện', `t|${d}`) : undefined}
+                      className={`${dayCls(d)} py-2.5 ${short ? 'text-rose-600' : ''} ${h ? 'cursor-pointer hover:underline' : ''} ${selCls(`t|${d}`)}`}
+                      title={[overdueDays.has(d) ? 'Quá hạn submit' : '', tip].filter(Boolean).join(' · ') || undefined}
+                    >
+                      {/* Quá hạn = khung cam như ô dự án, không thêm chữ dưới số để các số thẳng hàng */}
+                      {overdueDays.has(d) ? <span className={`inline-flex items-center justify-center min-w-[30px] h-[22px] -my-1 px-1.5 rounded-[6px] ${OVERDUE_CLS}`}>{fmtH(h)}</span> : fmtH(h)}
+                    </td>
+                  );
+                })}
+              </tr>
               {(leaveReqs.length > 0 || clashDays.size > 0 || leaveRows.length > 0) && (
-                <tr className="bg-white hover:bg-orange-50/40">
-                  <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5 font-bold text-orange-700`}>
-                    <span className="flex items-center gap-1.5">
+                <tr className="bg-white hover:bg-[#f4f5f7]">
+                  <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5 font-bold text-[#0052cc]`}>
+                    <span>
                       Nghỉ phép — đơn phép
-                      <span className="text-[11px] font-normal text-slate-500">({leaveReqs.length} đơn)</span>
+                      <span className="ml-1.5 text-[11px] font-normal text-slate-500">({leaveReqs.length} đơn)</span>
                     </span>
                   </td>
-                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right font-bold text-orange-700`} title="Giờ phép đã duyệt trong kỳ">
+                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right font-bold text-[#172b4d]`} title="Giờ phép đã duyệt trong kỳ">
                     {fmtH(leaveApprovedH)}
                   </td>
                   {days.map((d) => {
@@ -504,12 +601,12 @@ export const TimesheetV3Page: React.FC = () => {
                       <td
                         key={d}
                         onClick={st || gap ? () => setLeaveDay(d) : undefined}
-                        className={`${dayCls(d)} h-[34px] px-0.5 ${st || gap ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-orange-300' : ''}`}
+                        className={`${dayCls(d)} h-[34px] px-0.5 ${st || gap ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#1f5fa8]/50' : ''}`}
                         title={tip ? `${tip}\n— bấm để xem chi tiết` : undefined}
                       >
                         {(st || gap) && (
                           <span
-                            className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums ${st ? LEAVE_META[st].cell : 'bg-white text-amber-600 border border-dashed border-amber-400'} ${gap ? 'ring-2 ring-amber-400' : ''} ${st === 'rejected' ? 'line-through decoration-slate-400' : ''}`}
+                            className={`relative inline-flex items-center justify-center min-w-[30px] h-[22px] px-1.5 rounded-[6px] text-[12px] font-semibold tabular-nums ${st ? LEAVE_META[st].cell : 'bg-white text-amber-600 border border-dashed border-amber-400'} ${gap ? 'ring-2 ring-amber-400' : ''} ${st === 'rejected' ? 'line-through' : ''} ${focus && st && LEAVE_TS[st] !== focus ? 'opacity-20' : ''}`}
                           >
                             {st ? fmtH(h) : '—'}
                           </span>
@@ -519,11 +616,9 @@ export const TimesheetV3Page: React.FC = () => {
                   })}
                 </tr>
               )}
-              {(leaveReqs.length > 0 || leaveRows.length > 0) && (
-                <tr aria-hidden>
-                  <td colSpan={days.length + 2} className="h-1.5 p-0 bg-[#f4f5f7] border-b border-[#dfe1e6]" />
-                </tr>
-              )}
+              <tr aria-hidden>
+                <td colSpan={days.length + 2} className="h-1.5 p-0 bg-[#f4f5f7] border-b border-[#dfe1e6]" />
+              </tr>
               {rows.length === 0 && (
                 <tr className="bg-white">
                   <td colSpan={days.length + 2} className="px-3 py-8 text-center text-slate-500">
@@ -531,13 +626,28 @@ export const TimesheetV3Page: React.FC = () => {
                   </td>
                 </tr>
               )}
-              {groups.map((g) => {
+              {groups.length > 0 && (
+                <tr className="bg-white hover:bg-[#f4f5f7] font-bold text-[#0052cc] cursor-pointer" onClick={() => setProjOpen(!projOpen)} data-testid="ts3-proj-toggle">
+                  <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5`}>
+                    <button type="button" aria-expanded={projOpen} title={projOpen ? 'Bấm để thu gọn' : 'Bấm để xem từng dự án'} className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-[3px] border border-[#b9d0ec] bg-[#eef4fb]">{projOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                      Danh sách dự án
+                      <span className="text-[11px] font-normal text-slate-500">({groups.length} dự án)</span>
+                    </button>
+                  </td>
+                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6]`} />
+                  {days.map((d) => (
+                    <td key={d} className={`${dayCls(d)} h-[34px]`} />
+                  ))}
+                </tr>
+              )}
+              {projOpen && groups.map((g) => {
                 const keys = g.rows.map((r) => r.issue.key);
                 return (
                   <tr key={g.id} className="bg-white hover:bg-[#f4f5f7] font-bold text-[#0052cc]">
-                    <td style={{ left: 0, width: W.name, minWidth: W.name, maxWidth: W.name }} className={`${stickyBase} border-b border-[#ebecf0] px-3 py-1.5`}>
+                    <td style={{ left: 0, width: W.name, minWidth: W.name, maxWidth: W.name }} className={`${stickyBase} border-b border-[#ebecf0] pl-[38px] pr-3 py-1.5`}>
                       <p className="truncate" title={`${g.id} - ${projectOf(g.id).name}`}>
-                        <span className={erp.code}>{g.id}</span> - {projectOf(g.id).name}
+                        {g.id} - {projectOf(g.id).name}
                       </p>
                     </td>
                     <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right text-[#172b4d]`}>
@@ -547,94 +657,134 @@ export const TimesheetV3Page: React.FC = () => {
                       const h = dayTotal(d, g.rows);
                       const ci = cellInfo(keys, d);
                       return (
-                        <td key={d} onClick={h ? (e) => openLogs(e, keys, d, `${g.id} — ${projectOf(g.id).name}`, `g|${g.id}|${d}`) : undefined} className={`${dayCls(d)} h-[34px] px-0.5 ${h ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#1f5fa8]/50' : ''} ${selCls(`g|${g.id}|${d}`)}`} title={h && ci.st ? `${STATUS_META[ci.st].label}${ci.mixed ? ' (gộp nhiều trạng thái)' : ''}${struckDay(d) ? struckNote(d) : ''} — bấm để xem chi tiết` : undefined}>
-                          {h && ci.st ? <HourChip h={h} st={ci.st} mixed={ci.mixed} dim={ci.dim} struck={struckDay(d)} /> : ''}
+                        <td key={d} onClick={h ? (e) => openLogs(e, keys, d, `${g.id} — ${projectOf(g.id).name}`, `g|${g.id}|${d}`) : undefined} className={`${dayCls(d)} h-[34px] px-0.5 ${h ? 'cursor-pointer [&>span]:hover:ring-2 [&>span]:hover:ring-[#1f5fa8]/50' : ''} ${selCls(`g|${g.id}|${d}`)}`} title={h && ci.st ? `${STATUS_META[ci.st].label}${ci.mixed ? ' (gộp nhiều trạng thái)' : ''}${struckDay(d) ? struckNote(d) : ''}${overdueDays.has(d) && ci.list.includes('draft') ? ' · Quá hạn submit' : ''} — bấm để xem chi tiết` : undefined}>
+                          {h && ci.st ? <HourChip h={h} st={ci.st} mixed={ci.mixed} dim={ci.dim} overdue={overdueDays.has(d) && ci.list.includes('draft')} /> : ''}
                         </td>
                       );
                     })}
                   </tr>
                 );
               })}
+              {(projOpen || !groups.length) && partial && days.some((d) => otherH(d) > 0) && (
+                <tr className="bg-white text-slate-500" data-testid="ts3-other">
+                  <td style={{ left: 0 }} className={`${stickyBase} border-b border-[#ebecf0] pl-[38px] pr-3 py-1.5`} title="Dự án do PM khác quản lý: chỉ hiện tổng giờ">Dự án khác</td>
+                  <td style={{ left: leftLogged }} className={`${stickyBase} border-b border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right font-semibold`}>{fmtH(days.reduce((a, d) => a + otherH(d), 0))}</td>
+                  {days.map((d) => (
+                    <td key={d} className={`${dayCls(d)} h-[34px] px-0.5`}>{otherH(d) ? fmtH(otherH(d)) : ''}</td>
+                  ))}
+                </tr>
+              )}
             </tbody>
-            <tfoot>
-              <tr className="bg-white font-bold text-[#172b4d]">
-                <td style={{ left: 0 }} className={`${stickyBase} border-t-2 border-t-[#dfe1e6] px-3 py-2.5`}>
-                  Tổng giờ log task
-                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">(không gồm log phép)</span>
-                </td>
-                <td style={{ left: leftLogged }} className={`${stickyBase} border-t-2 border-t-[#dfe1e6] border-r border-r-[#dfe1e6] px-3 text-right`}>
-                  {fmtH(grand)}
-                </td>
-                {days.map((d) => {
-                  const h = dayTotal(d);
-                  // Đủ giờ = task + log phép hợp lệ ≥ 8h
-                  const lvOk = leaveLogH(d) - invalidLeaveH(d);
-                  const short = d < today && isWorkday(d) && h + lvOk < required(d);
-                  const over = isWorkday(d) ? Math.max(0, h + lvOk - required(d)) : 0;
-                  const tip = short
-                    ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h — thiếu ${fmtH(required(d) - h - lvOk)}h${clashDays.has(d) ? ` — ${clashText(d)}` : ''}`
-                    : over
-                      ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h — vượt ${fmtH(over)}h`
-                      : h && !isWorkday(d)
-                        ? 'Log vào ngày nghỉ — không tính vào giờ chuẩn / tỷ lệ log'
-                        : lvOk
-                          ? `Task ${fmtH(h)}h + phép ${fmtH(lvOk)}h = ${fmtH(h + lvOk)}h — đủ giờ`
-                          : undefined;
-                  return (
-                    <td
-                      key={d}
-                      onClick={h ? (e) => openLogs(e, rows.map((x) => x.issue.key), d, 'Tất cả issue đang hiện', `t|${d}`) : undefined}
-                      className={`${dayCls(d)} !border-b-0 border-t-2 !border-t-[#dfe1e6] py-2.5 ${short ? 'text-rose-600' : ''} ${h ? 'cursor-pointer hover:underline' : ''} ${selCls(`t|${d}`)}`}
-                      title={tip}
-                    >
-                      {fmtH(h)}
-                    </td>
-                  );
-                })}
-              </tr>
-              <tr className="bg-white font-bold text-[#172b4d]">
-                <td style={{ left: 0 }} className={`${stickyBase} border-t border-[#ebecf0] px-3 py-2.5 text-emerald-800`}>
-                  <span title={`Chỉ giờ task Đã duyệt, chỉ ngày làm việc, tối đa ${STD_HOURS}h − giờ phép đã duyệt của ngày. Chờ duyệt / Chưa nộp / Từ chối / BLOCK, giờ vượt và giờ log ngày nghỉ không tính. Số công = dòng này + giờ phép đã duyệt.`}>
-                    Giờ log task tính công
-                    <span className="ml-1.5 text-[11px] font-normal text-emerald-700/80">(task đã duyệt, ≤ {STD_HOURS}h − phép)</span>
-                  </span>
-                </td>
-                <td style={{ left: leftLogged }} className={`${stickyBase} border-t border-[#ebecf0] border-r border-r-[#dfe1e6] px-3 text-right text-emerald-700`}>
-                  {fmtH(days.reduce((a, d) => a + congDay(d), 0))}
-                </td>
-                {days.map((d) => {
-                  const log = dayTotal(d);
-                  const c = congDay(d);
-                  const off = !isWorkday(d);
-                  const appr = workApproved(d);
-                  const tip = off
-                    ? log ? 'Log vào ngày nghỉ — không tính công' : undefined
-                    : [
-                        `Tính ${fmtH(c)}h / log task ${fmtH(log)}h`,
-                        log > appr ? `Chưa tính ${fmtH(log - appr)}h: chưa duyệt / bị từ chối / BLOCK` : '',
-                        appr > c ? `Không tính ${fmtH(appr - c)}h: vượt ${fmtH(STD_HOURS - leaveH(d))}h còn lại sau phép` : '',
-                        leaveH(d) ? `Phép đã duyệt ${fmtH(leaveH(d))}h — tính ở thẻ Số công` : '',
-                      ].filter(Boolean).join('\n');
-                  return (
-                    <td key={d} className={`${dayCls(d)} !border-b-0 border-t !border-t-[#ebecf0] py-2.5 ${c ? 'text-emerald-700' : 'text-slate-300 font-medium'}`} title={tip}>
-                      {d > today || off ? '' : leaveH(d) >= STD_HOURS && !log ? <span className="text-[11px] font-semibold text-orange-500" title="Nghỉ phép cả ngày — tính ở thẻ Số công">Phép</span> : fmtH(c)}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tfoot>
           </table>
         </div>
       </Panel>
       </>
+  );
+
+  return (
+    <ErpPage>
+      <ErpTitleBar
+        crumbs={['Timekeeping', 'Timesheet V3']}
+        title="Timesheet V3"
+        actions={
+          <>
+            {roleCtl}
+            {!mobile && isGrid && (
+              <Btn icon={Download} onClick={exportExcel} disabled={!rows.length}>
+                Xuất Excel
+              </Btn>
+            )}
+          </>
+        }
+        meta={isLate || isAttend || isReport ? [
+          { label: 'Phạm vi', value: onlyMe ? personOf(viewer).name : myDivision ?? 'Toàn công ty' },
+        ] : [
+          isOverview
+            ? { label: 'Phạm vi', value: `${hod ? personOf(viewer).division : pm ? 'Dự án tôi quản lý' : 'Toàn công ty'} · ${people.length} nhân sự` }
+            : { label: 'Nhân sự', value: `${personOf(person).name} · ${personOf(person).division}${staffing ? ' · Staffing (giờ log từ iMIS)' : ''}` },
+          { label: 'Kỳ', value: `${dmy(range.start)} – ${dmy(range.end)}` },
+          { label: 'Giờ chuẩn cả kỳ', value: `${periodStd}h (${periodStd / STD_HOURS} ngày làm việc)` },
+        ]}
+      />
+
+      <AnimatePresence>
+        {leaveDay && <LeaveView key="leave" date={leaveDay} leaves={leavesOn(leaves, person, leaveDay)} logs={myLogs.filter((w) => w.date === leaveDay && isLeaveIssue(w.issue))} check={clashDays.has(leaveDay) ? clashText(leaveDay) : null} onClose={() => setLeaveDay(null)} />}
+
+      </AnimatePresence>
+
+      {(
+        <FolderTabs
+          tabs={([
+            { key: 'mine', label: 'Timesheet cá nhân', icon: Clock },
+            { key: 'overview', label: 'Tổng quan nhân sự', icon: Users },
+            { key: 'attend', label: 'Tổng hợp công', icon: CalendarCheck },
+            {
+              key: 'late',
+              label: (
+                <>
+                  Công phát sinh sau khoá
+                  {hcns && lateTodo > 0 && <span className="ml-1 px-1.5 rounded-[3px] bg-rose-600 text-white text-[10.5px] font-bold leading-4">{lateTodo}</span>}
+                </>
+              ),
+              icon: FileClock,
+            },
+            { key: 'overdue', label: 'Báo cáo tuân thủ', icon: TimerOff },
+          ] as { key: V3Tab; label: React.ReactNode; icon: typeof Clock }[]).filter((t) => TABS_OF[role].includes(t.key))}
+          value={tab}
+          onChange={setTab}
+        />
       )}
-      {dialog && !isOverview && (
+      {isLate ? (
+        <AttendanceLateReport month={lateMonth} onMonthChange={setLateMonth} flash={flash} scope={{ code: onlyMe && codeOf(onlyMe), division: myDivision }} />
+      ) : isReport ? (
+        <HcnsLateReport key={`${role}|${fineMonth}`} logs={logs} leaves={leaves} month={fineMonth} onMonthChange={setFineMonth} scope={{ user: onlyMe, division: myDivision }} canEdit={hcns} flash={flash} />
+      ) : isAttend ? (
+        <HcnsAttendance key={`${role}|${attMonth}`} logs={logs} leaves={leaves} today={today} month={attMonth} onMonthChange={setAttMonth} flash={flash} onlyDivision={myDivision} onlyUser={onlyMe} />
+      ) : isOverview ? (
+        <HcnsOverview
+          people={people}
+          logs={logs}
+          leaves={leaves}
+          days={days}
+          today={today}
+          period={periodCtl}
+          onOpen={openPerson}
+          onlyDivision={myDivision}
+          pm={pm ? viewer : undefined}
+          onGoto={setAnchor}
+        />
+      ) : (
+        grid
+      )}
+      {isOverview && opened && (
+        <div className="fixed inset-0 z-[105] bg-slate-900/40 flex items-center justify-center p-4" onMouseDown={() => openPerson(null)} data-testid="person-popup">
+          <div className="w-full max-w-[1500px] max-h-[92vh] flex flex-col bg-[#eef1f5] border border-slate-300 rounded-[4px] shadow-xl overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
+            <header className="shrink-0 flex items-center justify-between gap-3 px-4 min-h-10 py-1 bg-[#1e3a5f] text-white">
+              <h3 className="text-[13px] font-bold flex items-center gap-2 min-w-0">
+                <Clock size={14} className="shrink-0" />
+                <span className="truncate">Timesheet · {personOf(person).name} · {personOf(person).division}{staffing ? ' · Staffing (giờ log từ iMIS)' : ''}</span>
+              </h3>
+              <span className="flex items-center gap-3 shrink-0">
+                {!mobile && <Btn icon={Download} className="!h-7 !px-2.5" onClick={exportExcel} disabled={!rows.length}>Xuất Excel</Btn>}
+                <button type="button" onClick={() => openPerson(null)} aria-label="Đóng" className="text-white/80 hover:text-white cursor-pointer">
+                  <X size={16} />
+                </button>
+              </span>
+            </header>
+            <div className="p-3 space-y-2.5 overflow-y-auto min-h-0">{grid}</div>
+          </div>
+        </div>
+      )}
+      {dialog && (isGrid || opened) && (
         <WorklogPanel
           {...dialog}
           user={personOf(person).name}
-          logs={myLogs.filter((w) => dialog.keys.includes(w.issue) && w.date === dialog.date).sort((a, b) => a.issue.localeCompare(b.issue))}
+          logs={myLogs.filter((w) => mine(w) && dialog.keys.includes(w.issue) && w.date === dialog.date).sort((a, b) => a.issue.localeCompare(b.issue))}
           onClose={() => setDialog(null)}
         />
+      )}
+      {toast && (
+        <div className={`fixed top-16 right-5 z-[1001] text-white px-4 py-2.5 rounded-[4px] shadow-lg text-[12px] font-semibold ${toast.kind === 'error' ? 'bg-rose-700' : 'bg-[#1e3a5f]'}`}>{toast.msg}</div>
       )}
     </ErpPage>
   );
@@ -646,13 +796,16 @@ export const TimesheetV3Page: React.FC = () => {
 /** Popup Nghỉ phép của 1 ngày — 1 bảng gộp: Đơn phép · Log phép · Tính công (22/12/2026: bỏ 2 khung tách rời + ô cảnh báo riêng). */
 const LeaveView: React.FC<{ date: string; leaves: TsLeave[]; logs: TsWorklog[]; check: string | null; onClose: () => void }> = ({ date, leaves, logs, check, onClose }) => {
   // Log phép tính công theo ĐƠN PHÉP, không theo trạng thái duyệt timesheet của worklog
-  const credit = leaves.some((l) => l.status === 'approved')
+  const okLeaves = leaves.filter((l) => l.status === 'approved');
+  const credit = okLeaves.length && okLeaves.every((l) => l.type === 'Nghỉ không lương')
+    ? { st: 'unpaid', label: 'Không tính — nghỉ không lương', cls: 'bg-slate-50 text-slate-600 border-slate-300' }
+    : okLeaves.length
     ? { st: 'ok', label: 'Tính công', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
     : leaves.some((l) => l.status === 'pending')
-      ? { st: 'wait', label: 'Chưa tính — đơn chờ duyệt', cls: 'bg-white text-orange-600 border-dashed border-orange-300' }
+      ? { st: 'wait', label: 'Chưa tính — đơn chờ duyệt', cls: STATUS_META.review.tag }
       : { st: 'none', label: leaves.length ? 'Không tính — đơn bị từ chối' : 'Không tính — không có đơn phép', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
-  // Thẻ "Không tính" đã nói lý do ⇒ dòng cảnh báo chỉ còn việc cần làm
-  const msg = credit.st === 'none' && logs.length ? `Cần xoá log phép ${fmtH(logs.reduce((a, w) => a + w.hours, 0))}h và log giờ làm việc thay vào.` : check;
+  // Thẻ "Không tính" đã nói lý do ⇒ dòng cảnh báo chỉ nhắc kiểm tra lại, không bắt xoá log phép (người dùng chốt 27/12/2026)
+  const msg = credit.st === 'none' && logs.length ? 'Kiểm tra lại đơn phép hoặc giờ công của ngày này.' : check;
   const th = 'w-32 bg-[#f3f6fa] border border-slate-200 px-3 py-2 text-left align-top font-medium text-slate-600 whitespace-nowrap';
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">

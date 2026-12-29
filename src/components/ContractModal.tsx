@@ -142,14 +142,22 @@ const JvPartnerSelect: React.FC<{ value: string; onChange: (id: string) => void;
 };
 
 /** Danh sách tệp đính kèm + nút chọn tệp. */
-export const AttachmentList: React.FC<{ files: BizAttachment[]; onAdd: (f: BizAttachment[]) => void; onRemove: (id: string) => void; compact?: boolean; label?: string }> = ({
+/** Giới hạn tệp đính kèm: đuôi file cho phép, dung lượng tối đa mỗi file. Không truyền ⇒ không giới hạn. */
+export interface FileLimit {
+  exts: string[];
+  maxMb: number;
+  text: string;
+}
+export const AttachmentList: React.FC<{ files: BizAttachment[]; onAdd: (f: BizAttachment[]) => void; onRemove: (id: string) => void; compact?: boolean; label?: string; limit?: FileLimit }> = ({
   files,
   onAdd,
   onRemove,
   compact,
   label = 'Chọn tệp',
+  limit,
 }) => {
   const ref = useRef<HTMLInputElement>(null);
+  const [bad, setBad] = useState<string[]>([]);
   return (
     <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
       <input
@@ -157,8 +165,18 @@ export const AttachmentList: React.FC<{ files: BizAttachment[]; onAdd: (f: BizAt
         type="file"
         multiple
         className="hidden"
+        accept={limit?.exts.join(',')}
         onChange={(e) => {
-          onAdd(toAttachments(e.target.files));
+          const errs: string[] = [];
+          const ok = toAttachments(e.target.files).filter((f) => {
+            if (!limit) return true;
+            if (!limit.exts.some((x) => f.name.toLowerCase().endsWith(x))) errs.push(`${f.name}: loại file không được nhận`);
+            else if (f.size > limit.maxMb * 1024 * 1024) errs.push(`${f.name}: lớn hơn ${limit.maxMb} MB`);
+            else return true;
+            return false;
+          });
+          setBad(errs);
+          if (ok.length) onAdd(ok);
           e.target.value = '';
         }}
       />
@@ -189,6 +207,12 @@ export const AttachmentList: React.FC<{ files: BizAttachment[]; onAdd: (f: BizAt
       >
         <Paperclip size={compact ? 12 : 13} /> {label}
       </button>
+      {limit && <span className="block text-[11px] text-slate-500">{limit.text}</span>}
+      {bad.map((x) => (
+        <span key={x} className="block text-[11px] text-rose-600" data-testid="file-error">
+          {x}
+        </span>
+      ))}
     </div>
   );
 };

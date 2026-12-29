@@ -73,12 +73,18 @@ function stampRecords(records: OnsiteRec[], closings: OnsiteClosing[], ids: stri
 }
 const changed = (a: OnsiteRec[], b: OnsiteRec[]) => a.filter((r, i) => r !== b[i]).length;
 /** Chốt các dòng đã chọn: gắn closingId cho đơn đã duyệt — KHÔNG đặt mốc. Kỳ đã chốt ⇒ không làm gì. */
-export function applyCloseRecords(records: OnsiteRec[], closings: OnsiteClosing[], ids: string[], y: number, m: number, by: string, at: string) {
+export function applyCloseRecords(records: OnsiteRec[], closings: OnsiteClosing[], ids: string[], y: number, m: number, by: string, at: string, how = 'Chốt dòng ở Báo cáo Onsite') {
   if (isLockedMonth(closings, y, m)) return { records, closings, count: 0 };
   const id = closingIdOf(y, m);
-  const nextRecords = stampRecords(records, closings, ids, y, m, by, at, 'Chốt dòng ở Báo cáo Onsite');
+  const nextRecords = stampRecords(records, closings, ids, y, m, by, at, how);
   const nextClosings = closings.some((c) => c.id === id) ? closings : upsertClosing(closings, { id, year: y, month: m });
   return { records: nextRecords, closings: refreeze(nextClosings, records, nextRecords, y, m), count: changed(nextRecords, records) };
+}
+/** Khoá công ở Timesheet V3 › Tổng hợp công ⇒ chốt luôn onsite đã duyệt của những người đó (người dùng chốt 24/12/2026). Kỳ onsite đã chốt ⇒ giữ nguyên. */
+export function closeOnsiteOfEmployees(records: OnsiteRec[], closings: OnsiteClosing[], codes: string[], y: number, m: number, by: string, at: string) {
+  const emps = EMPLOYEES.filter((e) => codes.includes(e.code)).map((e) => e.id);
+  const ids = records.filter((r) => emps.includes(r.employeeId) && !r.closingId && evalClosing(r, closings, y, m).ok).map((r) => r.id);
+  return ids.length ? applyCloseRecords(records, closings, ids, y, m, by, at, 'Chốt khi khoá công ở Timesheet V3') : { records, closings, count: 0 };
 }
 /** Bỏ chốt các dòng đã chọn: gỡ closingId, đơn giữ kỳ gốc (heldClosingId) để sửa rồi chốt lại đúng kỳ. Kỳ đã chốt hoặc tháng sau đã chốt kỳ ⇒ không bỏ được. */
 export function applyUncloseRecords(records: OnsiteRec[], closings: OnsiteClosing[], ids: string[], y: number, m: number, by: string, at: string) {

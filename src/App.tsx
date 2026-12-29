@@ -16,7 +16,6 @@ import { SystemConfigurationPage } from './components/SystemConfigurationPage';
 import { DashboardPage } from './components/DashboardPage';
 import { RequestManagementPage } from './components/RequestManagementPage';
 import { AttendancePage } from './components/AttendancePage';
-import { AttendanceSummaryPage } from './components/AttendanceSummaryPage';
 import { DependentPage } from './components/DependentPage';
 import { EmployeePage } from './components/EmployeePage';
 import { ContractsPage } from './components/ContractsPage';
@@ -113,6 +112,7 @@ import { MyProcessPage } from './components/process/MyProcessPage';
 import { LoginPage, clearLogin, savedLogin, type LoginUser } from './components/LoginPage';
 import { AssignedTicketPage, MyTicketPage, QueueTicketPage, TicketConfigPage, TicketMailboxPage, TicketReportPage } from './components/ticket/TicketPages';
 import { ProjectsModulePage } from './components/projects/ProjectsModulePage';
+import { DesignStudioPage } from './components/design/DesignStudioPage';
 
 export default function App() {
   const [activeItem, setActiveItem] = useState('Mục tiêu kinh doanh'); // màn mở mặc định khi vào hệ thống
@@ -239,7 +239,7 @@ export default function App() {
       case 'Báo cáo hiệu quả dự án':
         return <BizReportPage onNavigate={setActiveItem} />;
       case 'CP tài chính':
-        return <FinCostPage onNavigate={setActiveItem} />;
+        return <FinCostPage />;
       // @an-giao-dien MÀN: Thông tin tài chính dự án, Kế hoạch thu chi, Toàn cảnh thu chi — đã ẩn khỏi menu Quản trị dự án & Tài chính (không có trong PM_VISIBLE_SCREENS), code vẫn giữ.
       case 'Thông tin tài chính dự án':
         return <ProjectFinancePage />;
@@ -265,10 +265,9 @@ export default function App() {
         return <ProjectTimesheetPage />;
       case 'Duyệt Timesheet':
         return <TimesheetApprovalPage />;
+      // @an-giao-dien MÀN: Chấm công — bỏ khỏi menu 24/12/2026, thay bằng Timesheet V3 › Tổng hợp công
       case 'Chấm công':
         return <AttendancePage />;
-      case 'Tổng hợp công':
-        return <AttendanceSummaryPage />;
       case 'Overtime':
         // Menu Overtime thật trỏ /TotalRequests?group=3 ⇒ Quản lý Đơn từ mở sẵn nhóm Đơn làm thêm giờ
         return <RequestManagementPage key="ot" initialType="ot" />;
@@ -290,6 +289,8 @@ export default function App() {
         return <RequestManagementPage />;
       case 'System Configuration':
         return <SystemConfigurationPage />;
+      case 'Bảng màu & Design system':
+        return <DesignStudioPage />;
       case 'Sinh nhật nhân sự':
         return <BirthdayListPage />;
       case 'Welcome Onboard':

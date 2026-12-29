@@ -1,14 +1,14 @@
 /**
  * CP tài chính › tab "CP quản lý phân bổ (import)" (D-37): CP quản lý phân bổ = số MM của dự án × tháng (Kế toán import)
- * × Định mức VNĐ / MM của tháng (CFO nhập tại đây) (màn CP quản lý phân bổ từ tập đoàn đã bỏ).
+ * × Định mức VNĐ / MM của tháng (CFO nhập tại đây, 2 mức Nội bộ / Staffing; Loại do Kế toán khai khi import — D-46, D-48) (màn CP quản lý phân bổ từ tập đoàn đã bỏ).
  * Import lại: ghi đè theo dự án × tháng có trong file, dự án × tháng khác giữ nguyên.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertCircle, AlertTriangle, CheckCircle2, Download, FileSpreadsheet, History, Pencil, Plus, Scale, Trash2, Upload, X } from 'lucide-react';
-import { BizProject, useBusinessProjects } from '../business/BusinessProjectContext';
-import { FinRole, MgmtImportRow, addMonth, currentMonth, finCan, finDenyMsg, finViewDivision, fmtDate, fmtMm, fmtMonth, importMgmt, importedMgmtOf, importedMmOf, isAllocatable, normOf, removeMgmtImport, removeNorm, saveNorm, useFinCost } from '../business/finCostStore';
-import { Btn, Panel, Tag, erp } from './erp/SoftKit';
+import { AlertCircle, AlertTriangle, BarChart3, CheckCircle2, Download, FileSpreadsheet, History, Pencil, Plus, Scale, Trash2, Upload, X } from 'lucide-react';
+import { BizProject, DIVISIONS, useBusinessProjects } from '../business/BusinessProjectContext';
+import { FinRole, MgmtImportRow, addMonth, currentMonth, finCan, finDenyMsg, finViewDivision, firstMonthOf, fmtDate, fmtMm, fmtMonth, importMgmt, importedMgmtOf, importedMmOf, isAllocatable, NORM_KINDS, NormKind, NormValues, normKindLabel, normOf, normPastChanged, normText, removeMgmtImport, removeNorm, saveNorm, useFinCost } from '../business/finCostStore';
+import { Btn, KpiBox, Panel, SummaryFrame, TOOLBAR, Tag, erp } from './erp/SoftKit';
 
 import { DEFAULT_PAGE_SIZE, PagedRows, TablePager } from './erp/Paging';
 import { ColumnFilterBar, useColumnFilters } from './erp/ColumnFilter';
@@ -63,26 +63,154 @@ const parseMm = (v: unknown): number | undefined => {
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 };
 
-type Col = 'code' | 'month' | 'mm' | 'note';
+type Col = 'code' | 'month' | 'kind' | 'mm' | 'note';
 const colOf = (h: string): Col | null => {
   const k = norm(h);
   if (k === 'maduan' || k === 'maduantong' || k === 'macongtrinh') return 'code';
   if (k === 'thang' || k === 'thangphanbo' || k === 'kythang') return 'month';
   if (k.startsWith('somm') || k === 'mm' || k.startsWith('manmonth') || k.startsWith('somanmonth')) return 'mm';
+  if (k === 'loai' || k.startsWith('loainoibo') || k === 'loaidinhmuc') return 'kind';
   if (k === 'ghichu') return 'note';
   return null;
 };
+/** Cột Loại: Nội bộ (nhận cả "Tại VP", "SX") / Staffing; sai ⇒ null. */
+const parseKind = (v: unknown): NormKind | null => {
+  const k = norm(v);
+  return k === 'staffing' ? 'staffing' : k === 'noibo' || k === 'taivp' || k === 'vp' || k === 'sx' || k === 'sanxuat' ? 'vp' : null;
+};
+
+const KindTag: React.FC<{ kind: NormKind }> = ({ kind }) => <Tag cls={kind === 'staffing' ? 'bg-violet-50 text-violet-700 border-violet-300' : 'bg-sky-50 text-sky-700 border-sky-300'}>{normKindLabel(kind)}</Tag>;
 
 interface PreviewRow {
   line: number;
   code: string;
   name: string;
+  kind: NormKind | null;
   month: string;
   mm: number;
   note: string;
   errors: string[];
   warnings: string[];
 }
+
+// ==========================================================================
+// CP quản lý phân bổ về từng khối (cộng từ số MM theo dự án)
+// ==========================================================================
+type AllocRow = { p?: BizProject; kind: NormKind; mm: number; cost: number | null };
+const KIND_COLOR: Record<NormKind, string> = { vp: '#3b82f6', staffing: '#a78bfa' };
+const mil = (n: number) => (n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** norm: định mức của tháng đang chọn · null = tháng chưa nhập · undefined = đang xem nhiều tháng. */
+const DivisionAlloc: React.FC<{ rows: AllocRow[]; divisions: string[]; norm: NormValues | null | undefined; onPick: (d: string) => void }> = ({ rows, divisions, norm: nv, onPick }) => {
+  const sumBy = (d: string | null, kind: NormKind) => {
+    const xs = rows.filter((x) => (d === null || x.p?.division === d) && x.kind === kind);
+    return { mm: xs.reduce((a, x) => a + x.mm, 0), cost: xs.reduce((a, x) => a + (x.cost ?? 0), 0) };
+  };
+  const lines = divisions.map((d) => ({ d, vp: sumBy(d, 'vp'), staffing: sumBy(d, 'staffing') }));
+  const all = { vp: sumBy(null, 'vp'), staffing: sumBy(null, 'staffing') };
+  const total = all.vp.cost + all.staffing.cost;
+  const max = Math.max(1, ...lines.map((l) => l.vp.cost + l.staffing.cost));
+  const normCell = (k: NormKind) => (nv === undefined ? '—' : nv === null ? <span className="text-rose-600">chưa có</span> : vnd(nv[k]));
+  const th = `${erp.th} border-t-0 whitespace-nowrap`;
+  const num = `${erp.td} whitespace-nowrap ${erp.num}`;
+  // Mỗi khối × loại 1 dòng; khối có cả 2 loại ⇒ 2 dòng, khối chưa có số MM ⇒ 1 dòng "—"
+  const kindsOf = (l: (typeof lines)[number]): (NormKind | null)[] => {
+    const ks = NORM_KINDS.map((k) => k.key).filter((k) => l[k].mm > 0);
+    return ks.length ? ks : [null];
+  };
+  const costTd = `${num} font-bold border-r-0 bg-sky-50 text-[#1d4ed8]`;
+  return (
+    <>
+      <SummaryFrame>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3" data-testid="fin-alloc-kpi">
+          {NORM_KINDS.map((k) => (
+            <KpiBox key={k.key} label={`Định mức ${k.label}`} value={normCell(k.key)} sub={nv === undefined ? 'Chọn 1 tháng để xem' : 'VNĐ / MM'} />
+          ))}
+          <KpiBox label="Tổng số MM" value={fmtMm(all.vp.mm + all.staffing.mm)} sub={`Nội bộ ${fmtMm(all.vp.mm)} · Staffing ${fmtMm(all.staffing.mm)}`} />
+          <KpiBox label="Chi phí quản lý phân bổ" value={vnd(total)} valueText={vnd(total)} tone="good" sub="Số MM × Định mức" />
+        </div>
+        <Panel
+          title="Chi phí phân bổ theo khối"
+          icon={BarChart3}
+          actions={
+            <span className="flex items-center gap-3 text-[11.5px] text-slate-600">
+              {NORM_KINDS.map((k) => (
+                <span key={k.key} className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-[3px]" style={{ background: KIND_COLOR[k.key] }} /> {k.label}
+                </span>
+              ))}
+              <span className="text-slate-400">Triệu đồng</span>
+            </span>
+          }
+        >
+          <div className="flex items-end justify-around gap-3 h-[210px] border-b border-slate-300" data-testid="fin-alloc-chart">
+            {lines.map((l) => {
+              const sum = l.vp.cost + l.staffing.cost;
+              return (
+                <div key={l.d} className="flex flex-col items-center justify-end h-full w-full max-w-[84px]" title={`${l.d}: Nội bộ ${vnd(l.vp.cost)} · Staffing ${vnd(l.staffing.cost)}`}>
+                  <span className="text-[12.5px] font-bold text-slate-800 mb-1">{mil(sum)}</span>
+                  <div className="w-full rounded-t-[6px] overflow-hidden flex flex-col gap-[2px]" style={{ height: `${(sum / max) * 82}%` }}>
+                    {(['staffing', 'vp'] as NormKind[]).filter((k) => l[k].cost > 0).map((k) => (
+                      <div key={k} style={{ flex: l[k].cost, background: KIND_COLOR[k] }} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-around gap-3 pt-1.5 text-[12.5px] font-bold text-slate-700">
+            {lines.map((l) => (
+              <span key={l.d} className="w-full max-w-[84px] text-center">{l.d}</span>
+            ))}
+          </div>
+        </Panel>
+      </SummaryFrame>
+
+      <Panel title="Bảng phân bổ chi phí quản lý" icon={Scale} noPad footer="ĐVT: VNĐ · Bấm tên khối để lọc dự án bên dưới">
+        <table className={erp.table} data-testid="fin-alloc-table">
+          <thead>
+            <tr>
+              <th className={`${th} text-left border-l-0`}>Khối</th>
+              <th className={`${th} text-left`}>Loại</th>
+              <th className={`${th} text-right`}>Số MM</th>
+              {nv !== undefined && <th className={`${th} text-right`}>Định mức</th>}
+              <th className={`${th} text-right border-r-0`}>CP quản lý phân bổ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) =>
+              kindsOf(l).map((k, i, ks) => (
+                <tr key={`${l.d}-${k}`}>
+                  {i === 0 && (
+                    <td rowSpan={ks.length} className={`${erp.td} border-l-0 font-semibold`}>
+                      <button type="button" onClick={() => onPick(l.d)} className="text-[#1f5fa8] hover:underline cursor-pointer">
+                        {l.d}
+                      </button>
+                    </td>
+                  )}
+                  <td className={erp.td}>{k ? <KindTag kind={k} /> : '—'}</td>
+                  <td className={num}>{fmtMm(k ? l[k].mm : 0)}</td>
+                  {nv !== undefined && <td className={`${num} !text-slate-500`}>{k ? normCell(k) : '—'}</td>}
+                  <td className={costTd}>{vnd(k ? l[k].cost : 0)}</td>
+                </tr>
+              )),
+            )}
+            {divisions.length > 1 && (
+              <tr className="font-semibold">
+                <td colSpan={2} className={`${erp.td} border-l-0 bg-amber-50`}>
+                  Tổng cộng
+                </td>
+                <td className={`${num} bg-amber-50`}>{fmtMm(all.vp.mm + all.staffing.mm)}</td>
+                {nv !== undefined && <td className={`${num} bg-amber-50`} />}
+                <td className={`${num} bg-amber-50 font-bold border-r-0 text-[#1d4ed8]`}>{vnd(total)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </Panel>
+    </>
+  );
+};
 
 // ==========================================================================
 // Tab
@@ -102,22 +230,28 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
   const [normEdit, setNormEdit] = useState<{ month: string | null } | null>(null);
   const [normDel, setNormDel] = useState<string | null>(null);
   const [normList, setNormList] = useState(false);
-  const [month, setMonth] = useState('all');
+  // Kỳ: 'YYYY-MM' (mặc định tháng mới nhất có số MM) · 'YYYY' · 'all' — dùng chung cho phần theo khối và danh sách dự án
+  const [month, setMonth] = useState(() => st.mgmtImports.map((x) => x.month).sort().pop() || 'all');
   const [q, setQ] = useState('');
 
-  const baseRows = st.mgmtImports
-    .map((x) => ({ ...x, p: byCode.get(x.code), cost: importedMgmtOf(st, x.code, x.month) }))
+  const scopeRows = st.mgmtImports
+    .map((x) => {
+      const p = byCode.get(x.code);
+      return { ...x, p, cost: importedMgmtOf(st, x.code, x.month) };
+    })
     .filter((x) => !ownDiv || x.p?.division === ownDiv)
-    .filter((x) => month === 'all' || x.month === month)
-    .filter((x) => !q.trim() || norm(`${x.code} ${x.p?.name}`).includes(norm(q)));
+    .filter((x) => month === 'all' || x.month.startsWith(month));
+  const baseRows = scopeRows.filter((x) => !q.trim() || norm(`${x.code} ${x.p?.name}`).includes(norm(q)));
+  const missing = [...new Set(scopeRows.filter((x) => !st.norms[x.month]).map((x) => x.month))].sort();
   // Phễu lọc theo giá trị ở tiêu đề cột (như các màn danh sách khác)
   const COLS: { key: string; label: string; get: (x: (typeof baseRows)[number]) => string }[] = [
     { key: 'month', label: 'Tháng', get: (x) => fmtMonth(x.month) },
     { key: 'division', label: 'Khối', get: (x) => x.p?.division || '' },
     { key: 'code', label: 'Mã dự án', get: (x) => x.code },
     { key: 'name', label: 'Tên dự án', get: (x) => x.p?.name || '' },
+    { key: 'kind', label: 'Loại', get: (x) => normKindLabel(x.kind) },
     { key: 'mm', label: 'Số MM', get: (x) => fmtMm(x.mm) },
-    { key: 'norm', label: 'Định mức (VNĐ / MM)', get: (x) => { const n = normOf(st, x.month); return n === null ? '' : vnd(n); } },
+    { key: 'norm', label: 'Định mức (VNĐ / MM)', get: (x) => { const n = normOf(st, x.month, x.kind); return n === null ? '' : vnd(n); } },
     { key: 'cost', label: 'CP quản lý phân bổ (VNĐ)', get: (x) => (x.cost === null ? '0' : vnd(x.cost)) },
     { key: 'note', label: 'Ghi chú', get: (x) => x.note || '' },
     { key: 'file', label: 'File', get: (x) => x.file || '' },
@@ -127,8 +261,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
   const colF = useColumnFilters(baseRows, Object.fromEntries(COLS.map((c) => [c.key, c.get])));
   const rows = colF.rows;
   const months = Array.from(new Set<string>(st.mgmtImports.map((x) => x.month))).sort().reverse();
-  const norms = Object.keys(st.norms).sort().reverse();
-  const noNormMonths = months.filter((m) => normOf(st, m) === null);
+  const years = [...new Set(months.map((x) => x.slice(0, 4)))];
   const rp = usePage(rows.length);
   const filterSig = JSON.stringify(colF.filters);
   useEffect(() => rp.setPage(0), [filterSig]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,59 +271,51 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border border-slate-300 bg-white rounded-[3px] px-3 py-2 text-[12.5px]" data-testid="fin-norm-strip">
-        <Scale size={15} className="text-[#1e3a5f]" />
-        <span className="font-bold text-[#1e3a5f]">Định mức CP quản lý phân bổ</span>
-        <span className="text-slate-700">
-          Tháng hiện tại ({fmtMonth(currentMonth())}):{' '}
-          {normOf(st, currentMonth()) === null ? <b className="text-rose-600">chưa có</b> : <b>{vnd(normOf(st, currentMonth())!)} VNĐ / MM</b>}
-        </span>
-        <span className="text-slate-500">{norms.length} tháng đã nhập</span>
-        {noNormMonths.length > 0 && (
-          <span className="flex items-center gap-1 text-amber-800" data-testid="fin-norm-missing" title={`Tháng có số MM nhưng chưa có định mức: ${noNormMonths.map(fmtMonth).join(', ')}`}>
-            <AlertTriangle size={13} /> {noNormMonths.length} tháng có số MM chưa có định mức ({noNormMonths.slice(0, 3).map(fmtMonth).join(', ')}
-            {noNormMonths.length > 3 ? '…' : ''}) — CP tính 0
+      <div className={TOOLBAR}>
+        <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
+          Kỳ
+          <select value={month} onChange={(e) => setMonth(e.target.value)} className={`${erp.input} w-[130px]`} data-testid="fin-mgmt-month">
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {fmtMonth(m)}
+              </option>
+            ))}
+            {years.map((y) => (
+              <option key={y} value={y}>
+                Năm {y}
+              </option>
+            ))}
+            <option value="all">Tất cả</option>
+          </select>
+        </label>
+        {missing.length > 0 && (
+          <span className="flex items-center gap-1 text-[12px] text-amber-800" data-testid="fin-norm-missing">
+            <AlertTriangle size={13} /> Chưa có định mức: {missing.map(fmtMonth).join(', ')}
           </span>
         )}
-        <span className="ml-auto flex gap-2">
-          <Btn icon={Scale} className="h-7" onClick={() => setNormList(true)} data-testid="fin-norm-list">
-            Xem / sửa định mức
+        <span className="ml-auto flex flex-wrap gap-2">
+          <Btn icon={Scale} onClick={() => setNormList(true)} data-testid="fin-norm-list">
+            Định mức
           </Btn>
-          <Btn variant="primary" icon={Plus} className="h-7" disabled={!canNorm} title={canNorm ? undefined : finDenyMsg(role, 'editRate')} onClick={() => setNormEdit({ month: null })} data-testid="fin-norm-add">
-            Nhập định mức
+          <Btn icon={Download} onClick={() => setTpl(true)} data-testid="fin-mgmt-tpl-open">
+            Tải template
+          </Btn>
+          <Btn variant="primary" icon={Upload} disabled={!canImport} title={canImport ? undefined : finDenyMsg(role, 'importMgmt')} onClick={() => setOpen(true)} data-testid="fin-mgmt-import">
+            Import số MM
           </Btn>
         </span>
       </div>
 
+      <DivisionAlloc rows={scopeRows} divisions={ownDiv ? [ownDiv] : DIVISIONS} norm={/^\d{4}-\d{2}$/.test(month) ? st.norms[month]?.value ?? null : undefined} onPick={(d) => colF.set('division', [d])} />
+
       <Panel
         collapsible
-        title="Số MM theo dự án × tháng — Kế toán import"
+        title="Số MM theo dự án"
         icon={Upload}
         noPad
-        actions={
-          <span className="flex gap-2">
-            <Btn icon={Download} onClick={() => setTpl(true)} data-testid="fin-mgmt-tpl-open">
-              Tải template
-            </Btn>
-            <Btn variant="primary" icon={Upload} disabled={!canImport} title={canImport ? undefined : finDenyMsg(role, 'importMgmt')} onClick={() => setOpen(true)} data-testid="fin-mgmt-import">
-              Import Excel
-            </Btn>
-          </span>
-        }
-        footer="CP quản lý phân bổ của CP tài chính (dòng con của Dòng tiền chi), Báo cáo hiệu quả dự án và Đóng dự án = Số MM × Định mức của tháng. Không có số MM hoặc định mức ⇒ 0. Import lại cùng dự án × tháng ⇒ ghi đè số cũ, dự án × tháng khác giữ nguyên."
+        footer="ĐVT: VNĐ"
       >
         <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-slate-200 text-[12px]">
-          <label className="flex items-center gap-1.5">
-            Tháng
-            <select value={month} onChange={(e) => setMonth(e.target.value)} className={`${erp.input} w-[120px]`} data-testid="fin-mgmt-month">
-              <option value="all">Tất cả</option>
-              {months.map((m) => (
-                <option key={m} value={m}>
-                  {fmtMonth(m)}
-                </option>
-              ))}
-            </select>
-          </label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã / tên dự án" className={`${erp.input} w-[220px]`} data-testid="fin-mgmt-q" />
           <span className="ml-auto text-slate-600" data-testid="fin-mgmt-total">
             {rows.length} dòng · Tổng số MM: <b>{fmtMm(rows.reduce((a, x) => a + x.mm, 0))}</b> · CP quản lý phân bổ: <b>{vnd(rows.reduce((a, x) => a + (x.cost ?? 0), 0))}</b>
@@ -201,7 +326,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
           <thead>
             <tr>
               {[...COLS.map((c) => c.label), ''].map((h, i) => (
-                <th key={i} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 11 ? 'border-r-0' : ''} ${i >= 4 && i <= 6 ? 'text-right' : 'text-left'}`}>
+                <th key={i} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 12 ? 'border-r-0' : ''} ${i >= 5 && i <= 7 ? 'text-right' : 'text-left'}`}>
                   <span className="inline-flex items-center gap-1">
                     {h}
                     {COLS[i] && colF.funnel(COLS[i].key, COLS[i].label)}
@@ -212,7 +337,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
           </thead>
           <tbody>
             {rows.slice(rp.start, rp.start + rp.size).map((x) => {
-              const n = normOf(st, x.month);
+              const n = normOf(st, x.month, x.kind);
               return (
                 <tr key={`${x.code}|${x.month}`}>
                   <td className={`${td} border-l-0 font-semibold`}>{fmtMonth(x.month)}</td>
@@ -220,6 +345,9 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
                   <td className={`${td} ${erp.code}`}>{x.code}</td>
                   <td className={`${td} max-w-[240px] truncate`} title={x.p?.name}>
                     {x.p?.name || <span className="text-rose-600">không còn trong danh sách dự án</span>}
+                  </td>
+                  <td className={td}>
+                    <KindTag kind={x.kind} />
                   </td>
                   <td className={`${td} ${erp.num} font-semibold`}>{fmtMm(x.mm)}</td>
                   <td className={`${td} ${erp.num}`}>{n === null ? <span className="text-rose-600">chưa có</span> : vnd(n)}</td>
@@ -244,8 +372,8 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
             })}
             {!rows.length && (
               <tr>
-                <td colSpan={12} className={`${erp.td} border-x-0 text-center text-slate-500 py-6`}>
-                  Chưa có số MM{month !== 'all' || q || colF.active.length ? ' khớp bộ lọc' : ''} — CP quản lý phân bổ đang tính 0.
+                <td colSpan={13} className={`${erp.td} border-x-0 text-center text-slate-500 py-6`}>
+                  Chưa có số MM{q || colF.active.length ? ' khớp bộ lọc' : ''}.
                 </td>
               </tr>
             )}
@@ -254,7 +382,7 @@ export const MgmtImportTab: React.FC<{ role: FinRole; flash: Flash }> = ({ role,
         <Pager len={rows.length} {...rp} testid="fin-mgmt-pager" />
       </Panel>
 
-      <Panel collapsible title="Nhật ký import số MM & định mức" icon={History} noPad>
+      <Panel collapsible title="Nhật ký import số MM & định mức" icon={History} noPad defaultOpen={false}>
         <table className={erp.table}>
           <tbody>
             {st.importLogs.slice(lp.start, lp.start + lp.size).map((l, i) => (
@@ -339,8 +467,8 @@ const NormListModal: React.FC<{ canNorm: boolean; onClose: () => void; onAdd: ()
           <table className={erp.table} data-testid="fin-norm-table">
             <thead>
               <tr>
-                {['Tháng', 'Định mức (VNĐ / MM)', 'Ghi chú', 'Người nhập', 'Thời điểm', ''].map((h, i) => (
-                  <th key={i} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 5 ? 'border-r-0' : ''} ${i === 1 ? 'text-right' : 'text-left'}`}>
+                {['Tháng', ...NORM_KINDS.map((k) => k.label), 'Ghi chú', 'Người nhập', 'Thời điểm', ''].map((h, i) => (
+                  <th key={i} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 6 ? 'border-r-0' : ''} ${i === 1 || i === 2 ? 'text-right' : 'text-left'}`}>
                     {h}
                   </th>
                 ))}
@@ -352,7 +480,11 @@ const NormListModal: React.FC<{ canNorm: boolean; onClose: () => void; onAdd: ()
                 return (
                   <tr key={m}>
                     <td className={`${td} border-l-0 font-semibold`}>{fmtMonth(m)}</td>
-                    <td className={`${td} ${erp.num} font-semibold`}>{vnd(n.value)}</td>
+                    {NORM_KINDS.map((k) => (
+                      <td key={k.key} className={`${td} ${erp.num} font-semibold`}>
+                        {vnd(n.value[k.key])}
+                      </td>
+                    ))}
                     <td className={`${td} max-w-[200px] truncate text-slate-600`} title={n.note}>
                       {n.note}
                     </td>
@@ -375,7 +507,7 @@ const NormListModal: React.FC<{ canNorm: boolean; onClose: () => void; onAdd: ()
               })}
               {!norms.length && (
                 <tr>
-                  <td colSpan={6} className={`${erp.td} border-x-0 text-center text-slate-500 py-5`}>
+                  <td colSpan={7} className={`${erp.td} border-x-0 text-center text-slate-500 py-5`}>
                     Chưa có định mức nào — CP quản lý phân bổ đang tính 0.
                   </td>
                 </tr>
@@ -385,7 +517,7 @@ const NormListModal: React.FC<{ canNorm: boolean; onClose: () => void; onAdd: ()
           <Pager len={norms.length} {...np} testid="fin-norm-pager" />
         </div>
         <p className="px-4 py-2 text-[11.5px] text-slate-500 border-t border-slate-200">
-          Mỗi tháng 1 định mức, áp cho mọi dự án. CP quản lý phân bổ = Số MM (Kế toán import) × Định mức tháng, làm tròn về đồng; tháng chưa có định mức ⇒ 0. Đổi định mức tháng đã qua ⇒ bắt buộc lý do, CP tài chính và Báo cáo hiệu quả dự án tính lại.
+          Nội bộ = ngồi tại VP. Sửa tháng đã qua phải nhập lý do.
         </p>
         <div className="flex justify-end gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 rounded-b-[14px] shrink-0">
           <Btn onClick={onClose}>Đóng</Btn>
@@ -409,7 +541,7 @@ const NormModal: React.FC<{ role: FinRole; flash: Flash; month: string | null; o
   const cur = currentMonth();
   const [from, setFrom] = useState(month ?? cur);
   const [to, setTo] = useState(month ?? cur);
-  const [value, setValue] = useState(month ? String(st.norms[month].value) : '');
+  const [value, setValue] = useState<Record<NormKind, string>>(month ? { vp: vnd(st.norms[month].value.vp), staffing: vnd(st.norms[month].value.staffing) } : { vp: '', staffing: '' });
   const [note, setNote] = useState(month ? st.norms[month].note : '');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
@@ -418,13 +550,14 @@ const NormModal: React.FC<{ role: FinRole; flash: Flash; month: string | null; o
     for (let i = -24; i <= 12; i++) out.push(addMonth(cur, i));
     return out;
   }, [cur]);
-  const amount = Number(value.replace(/[,.\s]/g, ''));
+  const num = (s: string) => Number(s.replace(/[,.\s]/g, ''));
+  const amount: NormValues = { vp: num(value.vp), staffing: num(value.staffing) };
   // tháng đã qua mà đổi số ⇒ cần lý do
-  const needReason = Number.isFinite(amount) && amount > 0 && monthRangeOf(from, to).some((m) => m < cur && st.norms[m] && st.norms[m].value !== amount);
+  const needReason = amount.vp > 0 && amount.staffing > 0 && normPastChanged(st, monthRangeOf(from, to), amount).length > 0;
   const submit = () => {
     const e = saveNorm(from, editing ? from : to, amount, note, role, reason);
     if (e) return setErr(e);
-    flash(`Đã lưu định mức ${fmtMonth(from)}${!editing && to !== from ? `–${fmtMonth(to)}` : ''}: ${vnd(amount)} VNĐ/MM — CP quản lý phân bổ đã tính lại.`);
+    flash(`Đã lưu định mức ${fmtMonth(from)}${!editing && to !== from ? `–${fmtMonth(to)}` : ''}: ${normText(amount)} VNĐ/MM — CP quản lý phân bổ đã tính lại.`);
     onClose();
   };
   return (
@@ -457,11 +590,19 @@ const NormModal: React.FC<{ role: FinRole; flash: Flash; month: string | null; o
               </label>
             </div>
           )}
-          <label className="block space-y-1">
-            <span className="font-semibold">Định mức (VNĐ / MM) <span className="text-rose-600">*</span></span>
-            <input value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d,.]/g, ''))} inputMode="numeric" placeholder="VD: 24,000,000" className={`${erp.input} w-full`} data-testid="fin-norm-value" />
-            <span className="text-slate-500">Số nguyên &gt; 0. Áp cho mọi dự án trong các tháng đã chọn; tháng đã có định mức sẽ bị thay.</span>
-          </label>
+          <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-3">
+              {NORM_KINDS.map((k) => (
+                <label key={k.key} className="space-y-1">
+                  <span className="font-semibold">
+                    {k.label} (VNĐ / MM) <span className="text-rose-600">*</span>
+                  </span>
+                  <input value={value[k.key]} onChange={(e) => setValue({ ...value, [k.key]: e.target.value.replace(/[^\d,.]/g, '') })} inputMode="numeric" placeholder={k.key === 'vp' ? 'VD: 24,000,000' : 'VD: 10,000,000'} className={`${erp.input} w-full`} data-testid={`fin-norm-value-${k.key}`} />
+                </label>
+              ))}
+            </div>
+            <p className="text-slate-500">Nội bộ = ngồi tại VP. Tháng đã có định mức sẽ bị thay.</p>
+          </div>
           <label className="block space-y-1">
             <span className="font-semibold">Ghi chú</span>
             <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} className={`${erp.input} w-full`} data-testid="fin-norm-note" />
@@ -510,7 +651,7 @@ const NormDeleteModal: React.FC<{ role: FinRole; flash: Flash; month: string; on
         </div>
         <div className="p-4 space-y-2 text-[12.5px] text-slate-700">
           <p>
-            Xoá định mức <b>{vnd(st.norms[month]?.value ?? 0)} VNĐ/MM</b> của tháng <b>{fmtMonth(month)}</b>? Tháng không còn định mức ⇒ CP quản lý phân bổ tháng đó về 0, CP tài chính tính lại.
+            Xoá định mức <b>{st.norms[month] ? normText(st.norms[month].value) : ''} VNĐ/MM</b> của tháng <b>{fmtMonth(month)}</b>? Tháng không còn định mức ⇒ CP quản lý phân bổ tháng đó về 0, CP tài chính tính lại.
           </p>
           {past && (
             <label className="block space-y-1">
@@ -549,7 +690,7 @@ const NormDeleteModal: React.FC<{ role: FinRole; flash: Flash; month: string; on
 // Template import
 // ==========================================================================
 /**
- * Template import số MM (CP quản lý phân bổ): sheet "So MM" (Mã dự án · Tên dự án · Khối · Tháng · Số MM · Ghi chú;
+ * Template import số MM (CP quản lý phân bổ): sheet "So MM" (Mã dự án · Tên dự án · Khối · Tháng · Loại · Số MM · Ghi chú;
  * Tên dự án, Khối chỉ để đối chiếu — không đọc) · "Huong dan" · "Danh muc du an" (dự án được phép import trong phạm vi xem).
  * withMonth: điền sẵn số MM đã import của tháng đó để sửa rồi import lại; bỏ trống ⇒ 3 dòng ví dụ tháng trước.
  */
@@ -560,10 +701,10 @@ const downloadMgmtTemplate = (st: ReturnType<typeof useFinCost>, projects: BizPr
     ? st.mgmtImports
         .filter((x) => x.month === withMonth && byCode.has(x.code))
         .sort((a, b) => a.code.localeCompare(b.code))
-        .map((x) => [x.code, byCode.get(x.code)!.name, byCode.get(x.code)!.division, fmtMonth(x.month), x.mm, x.note || ''])
-    : projects.slice(0, 3).map((p, i) => [p.masterCode, p.name, p.division, fmtMonth(exM), [1.5, 0.75, 2][i], 'Dòng ví dụ — sửa số hoặc xoá trước khi import']);
-  const ws = XLSX.utils.aoa_to_sheet([['Mã dự án', 'Tên dự án', 'Khối', 'Tháng', 'Số MM', 'Ghi chú'], ...data]);
-  ws['!cols'] = [{ wch: 12 }, { wch: 40 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 44 }];
+        .map((x) => [x.code, byCode.get(x.code)!.name, byCode.get(x.code)!.division, fmtMonth(x.month), normKindLabel(x.kind), x.mm, x.note || ''])
+    : projects.slice(0, 3).map((p, i) => [p.masterCode, p.name, p.division, fmtMonth(exM), normKindLabel(i === 1 ? 'staffing' : 'vp'), [1.5, 0.75, 2][i], 'Dòng ví dụ — sửa số hoặc xoá trước khi import']);
+  const ws = XLSX.utils.aoa_to_sheet([['Mã dự án', 'Tên dự án', 'Khối', 'Tháng', 'Loại', 'Số MM', 'Ghi chú'], ...data]);
+  ws['!cols'] = [{ wch: 12 }, { wch: 40 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 44 }];
   // Ô Tháng để dạng chữ MM/yyyy, tránh Excel tự đổi sang ngày
   for (let r = 1; r <= data.length; r++) {
     const c = ws[XLSX.utils.encode_cell({ r, c: 3 })];
@@ -575,11 +716,12 @@ const downloadMgmtTemplate = (st: ReturnType<typeof useFinCost>, projects: BizPr
     ['B', 'Tên dự án', 'Không', 'Chỉ để đối chiếu — hệ thống không đọc, tên lấy theo Mã dự án.'],
     ['C', 'Khối', 'Không', 'Chỉ để đối chiếu — hệ thống không đọc, khối lấy theo Mã dự án.'],
     ['D', 'Tháng', 'Có', 'MM/yyyy (VD 11/2026); nhận cả M/yyyy, yyyy-MM, ngày dd/MM/yyyy (lấy tháng). Không được sau tháng hiện tại.'],
-    ['E', 'Số MM', 'Có', 'Số ≥ 0, dấu "." hoặc "," thập phân, tối đa 2 số lẻ (nhiều hơn ⇒ làm tròn, có cảnh báo).'],
-    ['F', 'Ghi chú', 'Không', 'Ghi chú của Kế toán.'],
+    ['E', 'Loại', 'Có', 'Nội bộ (ngồi tại VP) hoặc Staffing — quyết định lấy định mức nào. Khai theo từng tháng: dự án đổi loại thì tháng trước giữ loại cũ.'],
+    ['F', 'Số MM', 'Có', 'Số ≥ 0, dấu "." hoặc "," thập phân, tối đa 2 số lẻ (nhiều hơn ⇒ làm tròn, có cảnh báo).'],
+    ['G', 'Ghi chú', 'Không', 'Ghi chú của Kế toán.'],
     [],
     ['Lưu ý', '', '', 'Mỗi dòng = số MM của 1 dự án trong 1 tháng; không lặp dự án × tháng trong cùng file.'],
-    ['', '', '', 'CP quản lý phân bổ = Số MM × Định mức VNĐ / MM của tháng (CFO nhập trên màn CP tài chính). Tháng chưa có định mức ⇒ tính 0.'],
+    ['', '', '', 'CP quản lý phân bổ = Số MM × Định mức VNĐ / MM của tháng (CFO nhập trên màn CP tài chính; 2 mức Nội bộ / Staffing, lấy theo cột Loại). Tháng chưa có định mức ⇒ tính 0.'],
     ['', '', '', 'Import lại cùng dự án × tháng ⇒ ghi đè số cũ; dự án × tháng không có trong file giữ nguyên.'],
     ['', '', '', 'Giữ nguyên dòng tiêu đề (hệ thống đọc theo tên cột). Sheet nhập liệu đặt đầu tiên.'],
   ]);
@@ -684,11 +826,11 @@ const MgmtImportModal: React.FC<{
             const k = colOf(String(h));
             if (k && map[k] === undefined) map[k] = j;
           });
-          if (map.code !== undefined && map.month !== undefined && map.mm !== undefined) found = { aoa, hr: i, map };
+          if (map.code !== undefined && map.month !== undefined && map.kind !== undefined && map.mm !== undefined) found = { aoa, hr: i, map };
         }
         if (found) break;
       }
-      if (!found) throw new Error('Không thấy dòng tiêu đề có đủ 3 cột Mã dự án · Tháng · Số MM — dùng file mẫu.');
+      if (!found) throw new Error('Không thấy dòng tiêu đề có đủ 4 cột Mã dự án · Tháng · Loại · Số MM — dùng file mẫu.');
       const { aoa, hr, map } = found;
       const get = (r: unknown[], k: Col) => (map[k] === undefined ? '' : r[map[k]!]);
       const now = currentMonth();
@@ -708,6 +850,9 @@ const MgmtImportModal: React.FC<{
         if (String(rawM ?? '').trim() === '') errors.push('Thiếu Tháng');
         else if (!month) errors.push('Tháng không hợp lệ — nhập MM/yyyy');
         else if (month > now) errors.push(`Tháng ${fmtMonth(month)} sau tháng hiện tại`);
+        const kind = parseKind(get(r, 'kind'));
+        if (String(get(r, 'kind') ?? '').trim() === '') errors.push('Thiếu Loại — nhập Nội bộ hoặc Staffing');
+        else if (!kind) errors.push('Loại không hợp lệ — chỉ nhận Nội bộ hoặc Staffing');
         const a = parseMm(get(r, 'mm'));
         if (a === undefined) errors.push('Thiếu Số MM');
         else if (Number.isNaN(a)) errors.push('Số MM không phải số');
@@ -721,11 +866,12 @@ const MgmtImportModal: React.FC<{
         }
         if (!errors.length && p && month) {
           const old = importedMmOf(st, code, month);
-          if (old !== null) warnings.push(`Ghi đè số MM đã import ${fmtMm(old)}`);
-          if (normOf(st, month) === null) warnings.push(`Tháng ${fmtMonth(month)} chưa có định mức — CP quản lý phân bổ tính 0 cho đến khi CFO nhập định mức`);
+          if (old !== null) warnings.push(`Ghi đè số MM đã import ${fmtMm(old.mm)} (${normKindLabel(old.kind)})`);
+          if (!st.norms[month]) warnings.push(`Tháng ${fmtMonth(month)} chưa có định mức — CP quản lý phân bổ tính 0 cho đến khi CFO nhập định mức`);
+          if (month < firstMonthOf(p)) warnings.push(`Tháng ${fmtMonth(month)} trước tháng đầu dự án (${fmtMonth(firstMonthOf(p))}) — vẫn tính, CP tài chính bắt đầu từ tháng này`);
           if (p.status === 'Kết thúc' && p.closedAt && month > p.closedAt.slice(0, 7)) warnings.push(`Dự án đã đóng ${fmtMonth(p.closedAt.slice(0, 7))} — tháng sau đóng`);
         }
-        out.push({ line: i + 1, code, name: p?.name || '', month: month || String(rawM ?? ''), mm: a !== undefined && !Number.isNaN(a) ? Math.round(a * 100) / 100 : 0, note: String(get(r, 'note') ?? '').trim(), errors, warnings });
+        out.push({ line: i + 1, code, name: p?.name || '', kind, month: month || String(rawM ?? ''), mm: a !== undefined && !Number.isNaN(a) ? Math.round(a * 100) / 100 : 0, note: String(get(r, 'note') ?? '').trim(), errors, warnings });
       }
       if (!out.length) throw new Error('File không có dòng dữ liệu nào dưới dòng tiêu đề.');
       setRows(out);
@@ -740,7 +886,7 @@ const MgmtImportModal: React.FC<{
   const doImport = () => {
     if (!ok.length || !file) return;
     const res = importMgmt(
-      ok.map((r): MgmtImportRow => ({ code: r.code, month: r.month, mm: r.mm, note: r.note })),
+      ok.map((r): MgmtImportRow => ({ code: r.code, month: r.month, mm: r.mm, kind: r.kind!, note: r.note })),
       file.name,
       role,
     );
@@ -764,7 +910,7 @@ const MgmtImportModal: React.FC<{
           <div className="grid md:grid-cols-2 gap-3">
             <div className="border border-slate-200 rounded-[3px] p-3 space-y-2">
               <p className="font-bold text-[#1e3a5f]">Bước 1 — Chuẩn bị file</p>
-              <p className="text-slate-600">Cột bắt buộc: Mã dự án · Tháng (MM/yyyy) · Số MM; Ghi chú tuỳ chọn. Mỗi dòng = 1 dự án × 1 tháng. CP quản lý phân bổ = Số MM × Định mức tháng.</p>
+              <p className="text-slate-600">Cột bắt buộc: Mã dự án · Tháng (MM/yyyy) · Loại (Nội bộ / Staffing) · Số MM; Ghi chú tuỳ chọn. Mỗi dòng = 1 dự án × 1 tháng. CP quản lý phân bổ = Số MM × Định mức tháng của Loại đó.</p>
               <MgmtTemplateOptions projects={tplProjects} flash={flash} />
             </div>
             <div className="border border-slate-200 rounded-[3px] p-3 space-y-2">
@@ -808,8 +954,8 @@ const MgmtImportModal: React.FC<{
                 <table className={erp.table} data-testid="fin-mgmt-preview">
                   <thead className="sticky top-0">
                     <tr>
-                      {['Dòng', 'Kết quả', 'Ghi chú kiểm tra', 'Mã dự án', 'Tên dự án', 'Tháng', 'Số MM', 'Ghi chú'].map((h, i) => (
-                        <th key={h} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 7 ? 'border-r-0' : ''} ${i === 6 ? 'text-right' : 'text-left'}`}>
+                      {['Dòng', 'Kết quả', 'Ghi chú kiểm tra', 'Mã dự án', 'Tên dự án', 'Loại', 'Tháng', 'Số MM', 'Ghi chú'].map((h, i) => (
+                        <th key={h} className={`${th} ${i === 0 ? 'border-l-0' : ''} ${i === 8 ? 'border-r-0' : ''} ${i === 7 ? 'text-right' : 'text-left'}`}>
                           {h}
                         </th>
                       ))}
@@ -842,6 +988,7 @@ const MgmtImportModal: React.FC<{
                         </td>
                         <td className={`${erp.td} ${erp.code}`}>{r.code}</td>
                         <td className={`${erp.td} max-w-[220px] truncate`}>{r.name}</td>
+                        <td className={`${erp.td} whitespace-nowrap`}>{r.kind && <KindTag kind={r.kind} />}</td>
                         <td className={`${erp.td} text-center whitespace-nowrap`}>{/^\d{4}-\d{2}$/.test(r.month) ? fmtMonth(r.month) : r.month}</td>
                         <td className={`${erp.td} ${erp.num} font-semibold`}>{r.errors.length ? '' : fmtMm(r.mm)}</td>
                         <td className={`${erp.td} border-r-0 text-slate-600`}>{r.note}</td>

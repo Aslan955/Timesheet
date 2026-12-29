@@ -30,11 +30,12 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | Toàn cảnh thu chi | như trên | như trên |
 | Work Order, Resource Allocation, Projects Cost Efficiency | Ẩn khỏi menu, cũng chưa có màn (chưa làm) | `src/constants.ts` |
 | Timesheet Dự Án | Không có trên menu, không nút nào mở tới | `src/App.tsx` |
+| Chấm công | Bỏ khỏi menu Timekeeping 24/12/2026, thay bằng Timesheet V3 › Tổng hợp công (HCNS); route vẫn giữ, trang chủ còn 2 chỗ bấm mở tới | `src/App.tsx`, `src/constants.ts`, `src/components/DashboardPage.tsx` |
 | Cảnh báo đánh giá định kỳ, Danh sách đánh giá | Không có trên menu (menu chỉ có "Đánh giá định kỳ") | `src/App.tsx` |
 | Ứng viên, Chi tiết ứng viên (Giao diện mới) | Không có trên menu, không nút nào mở tới | `src/App.tsx` |
 | Recruitment 2 — các màn " · V2" (Quản lý ứng viên, Yêu cầu tuyển dụng, Mẫu email, danh mục) | Ẩn khỏi menu từ 16/11/2026, route vẫn giữ | `src/App.tsx`, `src/constants.ts` |
 
-Đã **xoá hẳn** (không còn code): Lập kế hoạch khối (14/12/2026).
+Đã **xoá hẳn** (không còn code): Lập kế hoạch khối (14/12/2026); màn Timekeeping › Tổng hợp công (24/12/2026 — gộp vào Timesheet V3, vai trò HCNS, 2 tab Tổng hợp công và Công phát sinh sau khoá).
 
 ## 2. Có trên menu nhưng chưa có chức năng
 
@@ -50,14 +51,17 @@ nút "Đặt lại dữ liệu mẫu", dữ liệu mẫu sinh tự động. Đâ
 | MarCom (Sinh nhật / Email tự động) | Kênh đăng bài Microsoft Teams (bật đăng, giờ đăng, khoá ảnh) — `TEAMS_POST_ENABLED = false` | `src/marcom/marcomData.ts`, `src/components/marcom/MarcomEmailPage.tsx` |
 | Overtime | Tab "OT vào lương" và "Quy tắc tính" — CHỈ-PROTOTYPE (minh hoạ logic, không có trên màn thật) | `src/components/OvertimePage.tsx` |
 | Khế ước vay | Tab "Lịch đến hạn" (dạng Theo ngày, Theo tháng, Biểu đồ) — ẩn 22/12/2026, thay bằng tab "Biểu đồ"; `SHOW_SCHEDULE_TAB = false` | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` (`ScheduleTab`), `src/components/loan/LoanScheduleCharts.tsx` |
-| Khế ước vay | Bộ 19 trường hợp mẫu của tab Hạn mức tín dụng (đơn vị MAU01–MAU19, MAU17 và MAU18 lấy theo bảng tính Kế toán) và nút "Thêm / Xoá trường hợp mẫu" — CHỈ-PROTOTYPE, để đối chiếu công thức (22/12/2026) | `src/business/loanCases.ts`, `src/business/loanStore.ts`, `src/components/loan/LoanPage.tsx` |
+| Khế ước vay | Bộ 20 trường hợp mẫu của tab Hạn mức tín dụng (đơn vị MAU01–MAU20, MAU17 và MAU18 lấy theo bảng tính Kế toán) và nút "Thêm / Xoá trường hợp mẫu" — CHỈ-PROTOTYPE, để đối chiếu công thức (22/12/2026) | `src/business/loanCases.ts`, `src/business/loanStore.ts`, `src/components/loan/LoanPage.tsx` |
 | Khế ước vay | Nút "Xoá dữ liệu" và "Nạp lại dữ liệu mẫu" (có hỏi lại, luôn giữ Danh mục) — CHỈ-PROTOTYPE. Từ 22/12/2026 màn mở ra không có dữ liệu mẫu cũ, chỉ có Danh mục và bộ trường hợp mẫu | `src/components/loan/LoanPage.tsx`, `src/components/loan/LoanLists.tsx` |
-| Khế ước vay | Chú thích công thức cột: dòng ngay dưới tiêu đề cột (mặc định ẩn từ 22/12/2026, bấm nút mới hiện), biểu tượng ⓘ cạnh tiêu đề, khối công thức và thao tác cuối bảng ở mọi tab (mặc định ẩn từ 23/12/2026, cùng nút bật) và nút "Ẩn / Hiện chú thích cột" — CHỈ-PROTOTYPE, chỉ để chốt công thức với người dùng (22/12/2026). Nội dung công thức dùng làm nguồn khi viết SRS phần logic, nhưng không mô tả các chú thích này như chức năng trên màn | `src/components/loan/FormulaNote.tsx`, `src/components/loan/LoanGrid.tsx`, `src/components/loan/LoanPage.tsx` |
+| Khế ước vay | Ô "Xem với tư cách" (CFO, Admin, Kế toán, BOD) — CHỈ-PROTOTYPE, để thử quyền; nút "Import số liệu ban đầu" chỉ hiện với CFO, Admin (25/12/2026) | `src/components/loan/LoanPage.tsx` |
+| Khế ước vay | Chú thích công thức cột: dòng ngay dưới tiêu đề cột, khối công thức và thao tác cuối bảng ở mọi tab, nút "Ẩn / Hiện chú thích cột" — đã ẩn hẳn từ 25/12/2026, `SHOW_NOTES_TOGGLE = false`; chỉ còn biểu tượng ⓘ cạnh tiêu đề — CHỈ-PROTOTYPE, chỉ để chốt công thức với người dùng (22/12/2026). Nội dung công thức dùng làm nguồn khi viết SRS phần logic, nhưng không mô tả các chú thích này như chức năng trên màn | `src/components/loan/FormulaNote.tsx`, `src/components/loan/LoanGrid.tsx`, `src/components/loan/LoanPage.tsx` |
 | Công nợ phải thu (tab Công nợ phải thu và Công nợ khó đòi) | 2 dòng trên bảng: "Đang xem với tư cách…" và "Email nhắc công nợ" — ẩn 23/12/2026; `SHOW_INFO_ROWS = false`. Email nhắc vẫn gửi theo màn Phân quyền | `src/components/ReceivablePage.tsx` |
 | Công nợ phải thu › Phân quyền | Khung "Email thông báo đã gửi trong phiên" (hộp thư giả lập email Đã điều chỉnh lịch TT / Phát sinh khoản thu) — CHỈ-PROTOTYPE; hệ thống thật chỉ gửi email, không có danh sách trên màn (16/12/2026, CR-20261216-002) | `src/components/ReceivablePermissionPage.tsx`, `src/business/ReceivableContext.tsx` (`outbox`) |
 | Tuyển dụng › Dashboard team TA | Khối "Phân quyền — Dashboard team TA" (ma trận quyền View / Export / EditRp) — CHỈ-PROTOTYPE; hệ thống thật cấp quyền ở Quản trị › Vai trò (16/12/2026) | `src/components/recruitment/RcTaDashboardPage.tsx` |
 | Công nợ phải trả › Dashboard | Nút "+ Dữ liệu test (150 khoản)" / "Bỏ dữ liệu test" ở thanh đầu tab — CHỈ-PROTOTYPE: sinh 150 khoản chi giả (mã `AP-test-*`, nội dung "(dữ liệu test)") để xem Dashboard và lưới khi dữ liệu lớn (21/12/2026) | `src/components/PayablePage.tsx`, `src/business/payableStore.ts` (`addTestPayables`) |
 | Quản lý hợp đồng › Chi tiết | Mốc mẫu (khi PAKD chưa nhập mốc) — CHỈ-PROTOTYPE, không tính vào chỉ số nào (22/12/2026) | `src/business/contractStore.ts`, `src/components/BizContractPage.tsx` |
+| Timesheet V3 › Công phát sinh sau khoá | Nút "Giả lập duyệt sau khoá" — CHỈ-PROTOTYPE (24/12/2026) | `src/components/AttendanceLateReport.tsx` |
+| Bảng màu & Design system › Phân quyền | Tab ma trận quyền — CHỈ-PROTOTYPE; hệ thống thật cấp quyền ở Quản trị › Vai trò (22/12/2026) | `src/components/design/DesignStudioPage.tsx` |
 
 ## 4. Logic còn trong code nhưng không có trên giao diện / không còn dùng
 
