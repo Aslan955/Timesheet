@@ -3,7 +3,7 @@
  *
  *  Giao diện (bộ lọc, ô số, biểu đồ) theo màn Mục tiêu kinh doanh — dùng SoftKit (anh Nam 29/12/2026).
  *  Bộ lọc 1 hàng: Toàn công ty / Chi tiết từng khối · Khối · Thời gian (popup Khoảng thời gian dùng chung: chọn nhanh, theo tháng, theo năm, từ tháng – đến tháng) · Đơn vị.
- *  Khối tổng hợp: 4 ô số · biểu đồ cột (Doanh thu, Tổng chi phí, Lợi nhuận) + đường % LNTT, nhóm theo khối / tháng / dự án · bảng chi tiết theo nhóm.
+ *  Khối tổng hợp: 4 ô số · biểu đồ cột (Doanh thu, Tổng chi phí) + đường Lợi nhuận, nhóm theo khối / tháng · bảng chi tiết theo nhóm.
  *  Toàn công ty: bảng P&L theo từng khối. Chi tiết từng khối: P&L từng tháng + P&L theo dự án.
  *  Cuối màn: "Số liệu đầu vào của tháng" — 6 nguồn, đủ / thiếu, nút đi tới chỗ nhập.
  *
@@ -19,7 +19,6 @@ import { revenueOf, useReceivables } from '../business/ReceivableContext';
 import { fmtMm, fmtMonth, monthRange, normOf } from '../business/finCostStore';
 import { useFinFlows, withGroupCosts } from '../business/useFinFlows';
 import { PNL_LINES, Pnl, PnlKey, PnlLine, addPnl, costOfPnl, ebtOf, hasPnl, pnlByDivision, pnlOfDivision, pnlOfProject, sumPnl, vhcUnallocated } from '../business/pnl';
-import { niceAxis } from './BizTargetPage';
 import { DateRange, DateRangeButton, MONTH_PRESETS } from './erp/DateRangeFilter';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
 import { LedgerImportModal } from './LedgerImportModal';
@@ -36,11 +35,11 @@ const UNIT_LABEL: Record<Unit, string> = { tr: 'Triệu đồng', d: 'Đồng' }
 const periodOf = (from: string, to: string) => (from === to ? `tháng ${fmtMonth(from)}` : `${fmtMonth(from)} – ${fmtMonth(to)}`);
 const thMonth = (m: string) => `T${+m.slice(5, 7)}/${m.slice(2, 4)}`;
 
-// Màu theo biểu đồ của Mục tiêu kinh doanh: cột tô chuyển sắc, đường % tím; Tổng chi phí thêm màu cam, Lỗ đỏ
+// Màu theo biểu đồ của Mục tiêu kinh doanh: cột tô chuyển sắc; Tổng chi phí màu cam, đường Lợi nhuận tím (có viền trắng để nổi trên cột), điểm lỗ đỏ. C_RATE: chữ % LNTT
 const COLOR = {
   revenue: ['#3b82f6', '#1d4ed8'],
   cost: ['#fb923c', '#ea580c'],
-  profit: ['#10b981', '#047857'],
+  profit: ['#7c3aed', '#6d28d9'],
   loss: ['#c0392b', '#c0392b'],
 } as const;
 const C_RATE = '#7c3aed';
@@ -57,7 +56,7 @@ const DRILL: Partial<Record<PnlKey, Pick<LedgerDrill, 'kind' | 'part'>>> = {
 };
 type OnDrill = (key: PnlKey, projects: BizProject[], from: string, to: string, title: string) => void;
 type Scope = 'company' | 'division';
-type GroupBy = 'division' | 'month' | 'project';
+type GroupBy = 'division' | 'month';
 /** 1 nhóm trên biểu đồ / bảng chi tiết. */
 interface Group {
   key: string;
@@ -115,9 +114,7 @@ export const PnlPage: React.FC = () => {
   const groups: Group[] = (
     by === 'division'
       ? byDiv.map((x): Group => ({ key: x.division, label: x.division, title: `Khối ${x.division}`, pnl: x.pnl, onClick: () => openDivision(x.division) }))
-      : by === 'month'
-        ? year.map((x): Group => ({ key: x.month, label: thMonth(x.month), title: `Tháng ${fmtMonth(x.month)}`, pnl: x.pnl, onClick: () => openMonth(x.month) }))
-        : byProject.map((x): Group => ({ key: x.p.id, label: x.p.masterCode, title: `${x.p.masterCode} — ${x.p.name}`, pnl: x.pnl }))
+      : year.map((x): Group => ({ key: x.month, label: thMonth(x.month), title: `Tháng ${fmtMonth(x.month)}`, pnl: x.pnl, onClick: () => openMonth(x.month) }))
   ).filter((g) => hasPnl(g.pnl));
 
   const onDrill: OnDrill = (key, ps, a, b, title) => {
@@ -302,7 +299,7 @@ export const PnlPage: React.FC = () => {
 
 // ==========================================================================
 /** Khối tổng hợp như Mục tiêu kinh doanh: ô số lớn · biểu đồ (nhóm theo …) · bảng chi tiết theo nhóm đang chọn. */
-const BY_LABEL: Record<GroupBy, string> = { division: 'Theo khối', month: 'Theo tháng', project: 'Theo dự án' };
+const BY_LABEL: Record<GroupBy, string> = { division: 'Theo khối', month: 'Theo tháng' };
 const Summary: React.FC<{
   pnl: Pnl;
   groups: Group[];
@@ -344,10 +341,13 @@ const Summary: React.FC<{
                 {note.replace(/^t/, 'T')} · {groups.length} nhóm có số liệu
               </p>
             </div>
-            <span className="flex items-center gap-2 text-[12px] text-slate-600 max-w-full" data-testid="pnl-by">
-              Nhóm theo
-              <Segmented<GroupBy> options={([...(canDivision ? ['division'] : []), 'month', 'project'] as GroupBy[]).map((k) => ({ key: k, label: BY_LABEL[k] }))} value={by} onChange={setBy} />
-            </span>
+            {/* Xem 1 khối chỉ còn nhóm theo tháng ⇒ không cần nút chọn */}
+            {canDivision && (
+              <span className="flex items-center gap-2 text-[12px] text-slate-600 max-w-full" data-testid="pnl-by">
+                Nhóm theo
+                <Segmented<GroupBy> options={(['division', 'month'] as GroupBy[]).map((k) => ({ key: k, label: BY_LABEL[k] }))} value={by} onChange={setBy} />
+              </span>
+            )}
           </div>
           <PnlChart data={groups} unit={unit} />
         </div>
@@ -422,20 +422,32 @@ const Summary: React.FC<{
   );
 };
 
-/** Biểu đồ như Mục tiêu kinh doanh: cột Doanh thu / Tổng chi phí / Lợi nhuận (trục trái) + đường % LNTT (trục phải). */
+/**
+ * Trục có cả số dương và âm: bước chia "đẹp" tính trên TOÀN khoảng (lỗ lớn hơn lãi vẫn chỉ 5–8 vạch);
+ * vùng âm tối thiểu ~12% chiều cao để cột lỗ nhỏ vẫn thấy, làm tròn theo nửa bước.
+ */
+const axisOf = (lo: number, hi: number) => {
+  const raw = (Math.max(hi, 0) - Math.min(lo, 0) || 1) / 5;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw * 0.999) || 10 * mag;
+  const top = Math.max(step, Math.ceil(hi / step - 1e-9) * step);
+  const half = step / 2;
+  const bottom = lo < 0 ? -Math.ceil(Math.max(-lo, top * 0.12) / half - 1e-9) * half : 0;
+  const ticks: number[] = [];
+  for (let i = Math.ceil(bottom / step - 1e-9); i * step <= top + half / 2; i++) ticks.push(i * step || 0);
+  if (ticks[0] > bottom + half / 2) ticks.unshift(bottom);
+  return { bottom, top, ticks };
+};
+
+/** Cột Doanh thu / Tổng chi phí + đường Lợi nhuận, chung 1 trục tiền; lỗ ⇒ điểm và số màu đỏ dưới vạch 0 (anh Nam 29/12/2026: bỏ đường % LNTT). */
 const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
   if (!n) return <p className="py-16 text-center text-[12.5px] text-slate-400">Kỳ này chưa có số liệu.</p>;
   const rows = data.map((g) => ({ revenue: g.pnl.revenue, cost: costOfPnl(g.pnl), ebt: ebtOf(g.pnl) }));
-  const { bottom, top, ticks } = niceAxis(Math.min(0, ...rows.map((r) => r.ebt)), Math.max(1, ...rows.flatMap((r) => [r.revenue, r.cost])));
+  const { bottom, top, ticks } = axisOf(Math.min(0, ...rows.map((r) => r.ebt)), Math.max(1, ...rows.flatMap((r) => [r.revenue, r.cost])));
   const y = (v: number) => ((v - bottom) / (top - bottom)) * 100;
   const zero = y(0);
-  // Không có doanh thu ⇒ không có % LNTT (đường ngắt ở nhóm đó)
-  const rates = rows.map((r) => (r.revenue ? (r.ebt / r.revenue) * 100 : null));
-  const known = rates.filter((r): r is number => r !== null);
-  const rAx = niceAxis(Math.min(0, ...known), Math.max(1, ...known));
-  const yr = (v: number) => ((v - rAx.bottom) / (rAx.top - rAx.bottom)) * 100;
   const cx = (i: number) => ((i + 0.5) / n) * 100;
   const hasLoss = rows.some((r) => r.ebt < 0);
   const axis = (v: number) => (unit === 'd' ? dong(v) : (v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 }));
@@ -447,8 +459,6 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
           [
             ['Doanh thu', 'revenue'],
             ['Tổng chi phí', 'cost'],
-            ['Lợi nhuận', 'profit'],
-            ...(hasLoss ? [['Lỗ', 'loss']] : []),
           ] as [string, keyof typeof COLOR][]
         ).map(([l, k]) => (
           <span key={k} className="flex items-center gap-1.5">
@@ -456,13 +466,18 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
           </span>
         ))}
         <span className="flex items-center gap-1.5">
-          <span className="w-4 h-0 border-t-2" style={{ borderColor: C_RATE }} />
-          <span className="w-2 h-2 rounded-full -ml-3.5 border-2 bg-white" style={{ borderColor: C_RATE }} /> % LNTT
+          <span className="w-4 h-0 border-t-2" style={{ borderColor: COLOR.profit[0] }} />
+          <span className="w-2 h-2 rounded-full -ml-3.5 border-2 bg-white" style={{ borderColor: COLOR.profit[0] }} /> <span className="ml-1">Lợi nhuận</span>
         </span>
+        {hasLoss && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full border-2 bg-white" style={{ borderColor: COLOR.loss[0] }} /> Lỗ
+          </span>
+        )}
         <span className="text-slate-400">ĐVT: {UNIT_LABEL[unit]}</span>
       </div>
       <div className="overflow-x-auto">
-        <div className="flex gap-1 pt-7" style={{ minWidth: Math.max(480, n * 58 + 130) }}>
+        <div className="flex gap-1 pt-7" style={{ minWidth: Math.max(440, n * 58 + 80) }}>
           <div className={`relative ${unit === 'd' ? 'w-24' : 'w-14'} shrink-0 h-[320px] text-[10.5px] text-slate-500 tabular-nums`}>
             {ticks.map((t) => (
               <span key={t} className={`absolute right-1 ${t < 0 ? 'text-rose-500' : ''}`} style={{ bottom: `${y(t)}%`, transform: 'translateY(50%)' }}>
@@ -491,10 +506,9 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
                       [
                         [rows[i].revenue, 'revenue'],
                         [rows[i].cost, 'cost'],
-                        [rows[i].ebt, rows[i].ebt < 0 ? 'loss' : 'profit'],
                       ] as [number, keyof typeof COLOR][]
                     ).map(([v, k], j) => (
-                      <div key={j} className="relative w-[min(26px,24%)] h-full">
+                      <div key={j} className="relative w-[min(30px,30%)] h-full">
                         {v !== 0 && (
                           <div
                             className={`absolute inset-x-0 shadow-sm ${v > 0 ? 'rounded-t-[6px]' : 'rounded-b-[6px]'}`}
@@ -507,25 +521,20 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
                 ))}
               </div>
               <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
-                {rates.map((r, i) => {
-                  const p = i ? rates[i - 1] : null;
-                  return r === null || p === null ? null : <line key={i} x1={cx(i - 1)} y1={100 - yr(p)} x2={cx(i)} y2={100 - yr(r)} stroke={C_RATE} strokeWidth="2.2" strokeLinecap="round" vectorEffect="non-scaling-stroke" />;
-                })}
+                <polyline fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" points={rows.map((r, i) => `${cx(i)},${100 - y(r.ebt)}`).join(' ')} />
+                <polyline fill="none" stroke={COLOR.profit[0]} strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" points={rows.map((r, i) => `${cx(i)},${100 - y(r.ebt)}`).join(' ')} />
               </svg>
-              {rates.map(
-                (r, i) =>
-                  r !== null && (
-                    <React.Fragment key={i}>
-                      <span className="absolute w-2.5 h-2.5 rounded-full bg-white border-2 pointer-events-none" style={{ left: `${cx(i)}%`, bottom: `${yr(r)}%`, borderColor: C_RATE, transform: 'translate(-50%, 50%)' }} />
-                      <span
-                        className="absolute text-[10.5px] font-bold tabular-nums pointer-events-none bg-white/85 rounded px-1"
-                        style={{ left: `${cx(i)}%`, bottom: `${yr(r)}%`, color: r < 0 ? '#be123c' : C_RATE, transform: r < 0 && yr(r) > 12 ? 'translate(-50%, 130%)' : 'translate(-50%, -60%)' }}
-                      >
-                        {Math.round(r) || 0}%
-                      </span>
-                    </React.Fragment>
-                  ),
-              )}
+              {rows.map(({ ebt }, i) => (
+                <React.Fragment key={data[i].key}>
+                  <span className="absolute w-3 h-3 rounded-full bg-white border-[2.5px] shadow-sm pointer-events-none" style={{ left: `${cx(i)}%`, bottom: `${y(ebt)}%`, borderColor: COLOR[ebt < 0 ? 'loss' : 'profit'][0], transform: 'translate(-50%, 50%)' }} />
+                  <span
+                    className="absolute text-[10.5px] font-bold tabular-nums whitespace-nowrap pointer-events-none bg-white/90 rounded px-1"
+                    style={{ left: `${cx(i)}%`, bottom: `${y(ebt)}%`, color: ebt < 0 ? '#be123c' : COLOR.profit[1], transform: ebt < 0 && y(ebt) > 6 ? 'translate(-50%, 140%)' : 'translate(-50%, -60%)' }}
+                  >
+                    {money(ebt, unit)}
+                  </span>
+                </React.Fragment>
+              ))}
               {h && hover !== null && (
                 <div
                   className="absolute z-10 top-1 whitespace-nowrap bg-white border border-slate-200 shadow-lg rounded-[8px] px-3 py-2 text-[11.5px] text-slate-700 pointer-events-none"
@@ -557,13 +566,6 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
                 </p>
               ))}
             </div>
-          </div>
-          <div className="relative w-10 shrink-0 h-[320px] text-[10.5px] tabular-nums" style={{ color: C_RATE }}>
-            {rAx.ticks.map((t) => (
-              <span key={t} className="absolute left-1" style={{ bottom: `${yr(t)}%`, transform: 'translateY(50%)' }}>
-                {t}%
-              </span>
-            ))}
           </div>
         </div>
       </div>

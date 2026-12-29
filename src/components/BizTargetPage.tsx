@@ -683,7 +683,7 @@ const C_LOSS = '#c0392b';
  * Trục giá trị: phần dương chia 4–5 vạch "đẹp"; có số âm thì thêm vùng âm phía dưới 0
  * (tối thiểu ~12% chiều cao để cột lỗ nhỏ vẫn nhìn thấy), làm tròn theo nửa bước chia.
  */
-export const niceAxis = (lo: number, hi: number) => {
+const niceAxis = (lo: number, hi: number) => {
   const raw = Math.max(1, hi) / 4;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw) || 10 * mag;
