@@ -10,7 +10,6 @@
  *   6. Chi phí quản lý (phân bổ BO) = số MM import × định mức tháng (màn CP tài chính › CP quản lý phân bổ)
  *
  *   Lợi nhuận gộp           = 1 − 2
- *   LN trước chi phí tài chính = Lợi nhuận gộp − 4 − 3 − 6
  *   Tổng chi phí            = 2 + 3 + 4 + 5 + 6
  *   Lợi nhuận trước thuế quản trị = 1 − Tổng chi phí
  *
@@ -31,13 +30,12 @@ export const addPnl = (a: Pnl, b: Pnl): Pnl => ({ revenue: a.revenue + b.revenue
 export const sumPnl = (xs: Pnl[]) => xs.reduce(addPnl, emptyPnl());
 
 export const grossOf = (p: Pnl) => p.revenue - p.sx;
-export const beforeFinOf = (p: Pnl) => grossOf(p) - p.vhc - p.kd - p.mgmt;
 export const costOfPnl = (p: Pnl) => p.sx + p.vhc + p.kd + p.mgmt + p.fin;
 export const ebtOf = (p: Pnl) => p.revenue - costOfPnl(p);
 const over = (n: number, d: number) => (d ? n / d : null);
 
-/** Các dòng của bảng lãi lỗ, đúng thứ tự mẫu của Kế toán. */
-export type PnlKey = keyof Pnl | 'gross' | 'grossPct' | 'beforeFin' | 'total' | 'ebt' | 'ebtPct';
+/** Các dòng của bảng lãi lỗ, đúng thứ tự mẫu của Kế toán (bỏ dòng LN trước chi phí tài chính — anh Nam 29/12/2026). */
+export type PnlKey = keyof Pnl | 'gross' | 'grossPct' | 'total' | 'ebt' | 'ebtPct';
 export interface PnlLine {
   key: PnlKey;
   label: string;
@@ -53,7 +51,6 @@ export const PNL_LINES: PnlLine[] = [
   { key: 'vhc', label: 'Chi phí vận hành chung', kind: 'item', tip: 'Kế toán import theo từng khối, từng tháng', get: (p) => p.vhc },
   { key: 'kd', label: 'Chi phí kinh doanh', kind: 'item', tip: 'Kế toán import: sổ Chi thực tế, cột CP bán hàng', get: (p) => p.kd },
   { key: 'mgmt', label: 'Chi phí quản lý (phân bổ BO)', kind: 'item', tip: '= Số MM import × Định mức của tháng (màn CP tài chính)', get: (p) => p.mgmt },
-  { key: 'beforeFin', label: 'LN trước chi phí tài chính', kind: 'sum', tip: '= Lợi nhuận gộp − CP vận hành chung − CP kinh doanh − CP quản lý', get: beforeFinOf },
   { key: 'fin', label: 'Chi phí tài chính', kind: 'item', tip: 'Hệ thống tính: luỹ kế dòng tiền âm × lãi suất tháng (màn CP tài chính)', get: (p) => p.fin },
   { key: 'total', label: 'Tổng chi phí', kind: 'sum', tip: '= CP sản xuất + vận hành chung + kinh doanh + quản lý + tài chính', get: costOfPnl },
   { key: 'ebt', label: 'Lợi nhuận trước thuế quản trị', kind: 'result', tip: '= Doanh thu − Tổng chi phí', get: ebtOf },

@@ -4,7 +4,7 @@ THÊM MỚI
 - Menu Quản trị dự án & Tài chính > Báo cáo lãi lỗ (theo yêu cầu của Kế toán 29/12/2026).
 - Giao diện, bộ lọc, biểu đồ theo màn Mục tiêu kinh doanh. Bộ lọc: Toàn công ty / Chi tiết từng khối, Khối, Thời gian (popup Khoảng thời gian như màn Khế ước vay, chọn theo tháng: chọn nhanh, theo tháng, theo năm, từ tháng - đến tháng, xem tất cả), Đơn vị.
 - 4 ô số (Doanh thu, Tổng chi phí, LNTT quản trị, Biên LNTT); biểu đồ cột Doanh thu, Tổng chi phí, Lợi nhuận kèm đường % LNTT, nhóm theo khối / tháng / dự án; bảng chi tiết theo nhóm.
-- Toàn công ty: bảng P&L theo từng khối.
+- Toàn công ty: bảng P&L theo từng khối (không có dòng LN trước chi phí tài chính như mẫu ban đầu).
 - Chi tiết từng khối: P&L từng tháng kèm luỹ kế, P&L theo dự án trong kỳ đang xem.
 - Công thức: Lợi nhuận trước thuế = Doanh thu - CP sản xuất - CP kinh doanh - CP vận hành chung - CP tài chính - CP quản lý (phân bổ BO).
 - Nguồn số liệu dùng chung với các màn đã có, không nhập lại: Doanh thu lấy từ Công nợ phải thu theo tháng của Ngày hóa đơn (chưa thuế, không tính Dự thu); CP sản xuất, kinh doanh, vận hành chung do Kế toán import; CP tài chính hệ thống tính; CP quản lý = số MM x định mức tháng.
