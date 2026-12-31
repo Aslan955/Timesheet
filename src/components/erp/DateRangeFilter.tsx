@@ -4,8 +4,8 @@
  *  - Theo tháng / Theo năm / Từ ngày – Đến ngày (có thể bỏ trống 1 đầu).
  *  - Tuần tính từ Thứ 2 đến Chủ nhật; "3 / 6 tháng tới" tính từ hôm nay.
  *  - Ô Từ ngày / Đến ngày gõ tay được, năm gõ tắt 2 chữ số (vd 15/12/25 hoặc 25) rồi Enter / rời ô ⇒ năm 2025 — xem parseDateText().
- *  - Báo cáo theo tháng (Báo cáo lãi lỗ, 29/12/2026): `byMonth` ⇒ Từ tháng – Đến tháng, luôn tròn tháng; `presets` = danh sách chọn nhanh riêng;
- *    `trigger` = ô hiện chữ khoảng đang chọn thay cho nút biểu tượng ở tiêu đề cột.
+ *  - Báo cáo theo tháng (Báo cáo lãi lỗ): `byMonth` ⇒ chỉ có Từ tháng – Đến tháng, luôn tròn tháng; không có chọn nhanh, theo tháng, theo năm (anh Nam 31/12/2026).
+ *  - `trigger` = ô hiện chữ khoảng đang chọn thay cho nút biểu tượng ở tiêu đề cột.
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,28 +21,6 @@ export const DATE_PRESETS: { key: PresetKey; label: string }[] = [
   { key: 'year', label: 'Năm nay' },
   { key: 'nextYear', label: 'Năm sau' },
 ];
-
-/** 1 lựa chọn nhanh riêng của màn. */
-export type RangePreset = { key: string; label: string; range: () => DateRange };
-/** Chọn nhanh cho báo cáo theo tháng (nhìn về trước): Tháng này, Tháng trước, 3 / 6 tháng qua (gồm tháng này), Năm nay, Năm trước. */
-export const MONTH_PRESETS: RangePreset[] = (
-  [
-    ['m0', 'Tháng này', 0, 0],
-    ['m1', 'Tháng trước', -1, -1],
-    ['m3', '3 tháng qua', -2, 0],
-    ['m6', '6 tháng qua', -5, 0],
-    ['y0', 'Năm nay', null, 0],
-    ['y1', 'Năm trước', null, -1],
-  ] as [string, string, number | null, number][]
-).map(([key, label, a, b]) => ({
-  key,
-  label,
-  range: () => {
-    const t = new Date();
-    if (a === null) return { from: `${t.getFullYear() + b}-01-01`, to: `${t.getFullYear() + b}-12-31`, label, preset: key };
-    return { from: iso(new Date(t.getFullYear(), t.getMonth() + a, 1)), to: iso(new Date(t.getFullYear(), t.getMonth() + b + 1, 0)), label, preset: key };
-  },
-}));
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -217,13 +195,10 @@ export const DateRangeButton: React.FC<{
   value: DateRange | null;
   onApply: (r: DateRange | null) => void;
   testid?: string;
-  presets?: RangePreset[];
   byMonth?: boolean;
   /** Có ⇒ nút là 1 ô hiện chữ khoảng đang chọn (thanh lọc); `empty` = chữ khi không lọc. */
   trigger?: { className: string; empty: string };
-  /** Chữ nút xoá lựa chọn (mặc định "Bỏ lọc"). */
-  clearText?: string;
-}> = ({ label, value, onApply, testid = 'daterange-btn', presets = DATE_PRESETS.map((p) => ({ ...p, range: () => presetRange(p.key) })), byMonth, trigger, clearText = 'Bỏ lọc' }) => {
+}> = ({ label, value, onApply, testid = 'daterange-btn', byMonth, trigger }) => {
   const textOf = byMonth ? monthRangeText : rangeText;
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ left: 0, top: 0 });
@@ -276,7 +251,12 @@ export const DateRangeButton: React.FC<{
   const month = from && to && from.slice(8) === '01' && from.slice(0, 7) === to.slice(0, 7) && Number(to.slice(8)) === lastDay(Number(to.slice(0, 4)), Number(to.slice(5, 7))) ? from.slice(0, 7) : '';
   const year = from && to && from.endsWith('-01-01') && to === `${from.slice(0, 4)}-12-31` ? from.slice(0, 4) : '';
   const apply = (f = from, t = to) => {
-    if ((f && t && t < f) || (!f && !t)) return;
+    if (f && t && t < f) return;
+    if (!f && !t) {
+      // Theo tháng: bỏ trống cả 2 ô ⇒ xem tất cả
+      if (byMonth) (onApply(null), setOpen(false));
+      return;
+    }
     onApply({ from: f, to: t, label: lbl || (byMonth ? monthLabel(f, t) : customLabel(f, t)) });
     setOpen(false);
   };
@@ -335,71 +315,75 @@ export const DateRangeButton: React.FC<{
           >
             <div className="flex items-center px-3 pt-2.5 pb-1.5">
               <span className="font-bold text-[13px] text-slate-800">Khoảng thời gian{label ? ` · ${label}` : ''}</span>
-              {on && (
+              {on && !byMonth && (
                 <button type="button" onClick={() => (onApply(null), setOpen(false))} className="ml-auto text-[12px] text-[#1f5fa8] hover:underline cursor-pointer" data-testid="daterange-clear">
-                  {clearText}
+                  Bỏ lọc
                 </button>
               )}
             </div>
-            <div className="px-3 pb-2">
-              <p className="text-[11px] font-semibold text-slate-500 mb-1">Chọn nhanh</p>
-              <div className="grid grid-cols-3 gap-1">
-                {presets.map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => (onApply(p.range()), setOpen(false))}
-                    className={`h-7 rounded-[3px] border text-[12px] cursor-pointer ${value?.preset === p.key ? 'border-[#1f5fa8] bg-[#1f5fa8] text-white font-semibold' : 'border-slate-300 bg-white hover:bg-[#eef4fb]'}`}
-                    data-testid={`daterange-p-${p.key}`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="px-3 py-2 border-t border-slate-200 grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="text-[11px] font-semibold text-slate-500">Theo tháng</span>
-                <input
-                  type="month"
-                  value={month}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (!v) return;
-                    const [y, m] = v.split('-').map(Number);
-                    setFrom(`${v}-01`);
-                    setTo(`${v}-${pad(lastDay(y, m))}`);
-                    setLbl(`Tháng ${pad(m)}/${y}`);
-                  }}
-                  {...dateKeys}
-                  className={inp}
-                  data-testid="daterange-month"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[11px] font-semibold text-slate-500">Theo năm</span>
-                <select
-                  value={year}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (!v) return;
-                    setFrom(`${v}-01-01`);
-                    setTo(`${v}-12-31`);
-                    setLbl(`Năm ${v}`);
-                  }}
-                  className={inp}
-                  data-testid="daterange-year"
-                >
-                  <option value="">— Năm —</option>
-                  {Array.from({ length: 9 }, (_, i) => y0 - 4 + i).map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="px-3 py-2 border-t border-slate-200">
+            {!byMonth && (
+              <>
+                <div className="px-3 pb-2">
+                  <p className="text-[11px] font-semibold text-slate-500 mb-1">Chọn nhanh</p>
+                  <div className="grid grid-cols-3 gap-1">
+                    {DATE_PRESETS.map((p) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => (onApply(presetRange(p.key)), setOpen(false))}
+                        className={`h-7 rounded-[3px] border text-[12px] cursor-pointer ${value?.preset === p.key ? 'border-[#1f5fa8] bg-[#1f5fa8] text-white font-semibold' : 'border-slate-300 bg-white hover:bg-[#eef4fb]'}`}
+                        data-testid={`daterange-p-${p.key}`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="px-3 py-2 border-t border-slate-200 grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[11px] font-semibold text-slate-500">Theo tháng</span>
+                    <input
+                      type="month"
+                      value={month}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) return;
+                        const [y, m] = v.split('-').map(Number);
+                        setFrom(`${v}-01`);
+                        setTo(`${v}-${pad(lastDay(y, m))}`);
+                        setLbl(`Tháng ${pad(m)}/${y}`);
+                      }}
+                      {...dateKeys}
+                      className={inp}
+                      data-testid="daterange-month"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-semibold text-slate-500">Theo năm</span>
+                    <select
+                      value={year}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) return;
+                        setFrom(`${v}-01-01`);
+                        setTo(`${v}-12-31`);
+                        setLbl(`Năm ${v}`);
+                      }}
+                      className={inp}
+                      data-testid="daterange-year"
+                    >
+                      <option value="">— Năm —</option>
+                      {Array.from({ length: 9 }, (_, i) => y0 - 4 + i).map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </>
+            )}
+            <div className={byMonth ? 'px-3 pb-2' : 'px-3 py-2 border-t border-slate-200'}>
               <p className="text-[11px] font-semibold text-slate-500 mb-1">{byMonth ? 'Từ tháng – Đến tháng' : 'Từ ngày – Đến ngày'}</p>
               <div className="grid grid-cols-2 gap-2">
                 <DateText
@@ -413,8 +397,15 @@ export const DateRangeButton: React.FC<{
                 />
                 <DateText byMonth={byMonth} value={to} end onChange={(v) => ((spanTo.current = ''), setTo(v), setLbl(''))} onEnter={(v) => apply(fixYear(from), v)} className={inp} testid="daterange-to" />
               </div>
-              {bad && <p className="mt-1 text-[11px] text-rose-600">{byMonth ? 'Đến tháng phải sau Từ tháng' : 'Đến ngày phải sau Từ ngày'}</p>}
-              <p className="mt-1 text-[11px] text-slate-400">{byMonth ? 'Gõ tay được: 8/26 ⇒ 08/2026; 26 ⇒ cả năm 2026. Có thể bỏ trống 1 đầu.' : 'Gõ tay được: 15/12/25 ⇒ 15/12/2025; 12/25 ⇒ cả tháng; 25 ⇒ cả năm 2025. Có thể bỏ trống 1 đầu.'}</p>
+              {byMonth ? (
+                // Dòng báo lỗi thay chỗ dòng gợi ý, cao cố định ⇒ nút Áp dụng không xê dịch lúc đang bấm
+                <p className={`mt-1 min-h-[33px] text-[11px] ${bad ? 'text-rose-600' : 'text-slate-400'}`}>{bad ? 'Đến tháng phải sau Từ tháng' : 'Gõ tay được: 8/26 ⇒ 08/2026. Bỏ trống cả 2 ô ⇒ xem tất cả.'}</p>
+              ) : (
+                <>
+                  {bad && <p className="mt-1 text-[11px] text-rose-600">Đến ngày phải sau Từ ngày</p>}
+                  <p className="mt-1 text-[11px] text-slate-400">Gõ tay được: 15/12/25 ⇒ 15/12/2025; 12/25 ⇒ cả tháng; 25 ⇒ cả năm 2025. Có thể bỏ trống 1 đầu.</p>
+                </>
+              )}
             </div>
             <div className="flex gap-2 p-2 border-t border-slate-200 bg-[#f7f9fc]">
               <button type="button" onClick={() => setOpen(false)} className="flex-1 h-7 rounded-[3px] border border-slate-300 bg-white hover:bg-slate-50 font-semibold cursor-pointer">
@@ -422,7 +413,8 @@ export const DateRangeButton: React.FC<{
               </button>
               <button
                 type="button"
-                disabled={bad}
+                // Theo tháng: không khoá nút, vì ô đang gõ dở chỉ nhận giá trị khi rời ô (bấm nút); ngược khoảng thì apply() không chạy và dòng đỏ vẫn hiện
+                disabled={bad && !byMonth}
                 onClick={() => {
                   const [f, t] = fixNow();
                   apply(f, t);

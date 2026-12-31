@@ -16,7 +16,7 @@ import { ArrowLeft, ArrowRight, BarChart3, AlertCircle, CalendarClock, CalendarP
 import { useBusinessProjects } from '../business/BusinessProjectContext';
 import { CurrencyDef, currencyError, useReceivables } from '../business/ReceivableContext';
 import {
-  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByName, empByUser, empUserOf, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, paidFxOf, paidVndOf,
+  AP_ROLE_LABEL, AP_USERS, ApPayment, ApPlan, BANKS, PlanState, canEditPayment, canNote, canPayFree, canPlan, freePaidOf, openPlansOf, payGate, planNoOf, planPaidOf, planRemOf, planStateOf, plannedFxOf, unplannedOf, COMPANIES, EMPLOYEES, PAYEE_TYPE_LABEL, PAYEE_TYPE_SHORT, PayeeType, bankText, empBankOf, empByName, empByUser, empUserOf, DIVISION_ALIAS, DIVISIONS, PAY_METHODS, Payable, SOURCE_LABEL, addDays, apActions, canEditLine, canPay, dmy, lastPayDate, lateOf, paidFxOf, paidVndOf,
   payRateOf, payVndOf, remFxOf, remVndOf, roleOf, seedPayables, addTestPayables, hasTestPayables, removeTestPayables, setApUser, stateOf, todayIso, useApUser, usePayables, vndOf,
 } from '../business/payableStore';
 import { personLabel } from './process/processStore';
@@ -2375,7 +2375,7 @@ const downloadApTemplate = (projects: { masterCode: string; name: string; divisi
     // Bên ngoài, ngoại tệ, đã thanh toán 1 phần
     ['MAU-0002', ...split(addDays(t, -30)), ...split(addDays(t, -25)), ...split(addDays(t, -2)), EMPLOYEES[2], 'Đối tác tư vấn Mẫu Y (Singapore)', p.division, p.masterCode, p.name, 'Phí tư vấn triển khai giai đoạn 1', '', 'USD', 4_000, usd, '', 1_500, '', 'VTX', ...split(addDays(t, -5)), 'Chuyển khoản', 'Đã chi đợt 1 — dòng ví dụ'],
     // Nhân viên công ty (ghi tài khoản iMIS), không thuộc dự án
-    ['MAU-0003', ...split(addDays(t, -3)), '', '', '', ...split(addDays(t, 7)), EMPLOYEES[0], empUserOf(emp), 'HC', '', '', 'Hoàn ứng công tác phí', '', 'VND', 3_250_000, 1, '', 0, '', 'AQT', '', '', '', '', `Tài khoản ${empUserOf(emp)} = ${emp} — dòng ví dụ`],
+    ['MAU-0003', ...split(addDays(t, -3)), '', '', '', ...split(addDays(t, 7)), EMPLOYEES[0], empUserOf(emp), 'Health Care', '', '', 'Hoàn ứng công tác phí', '', 'VND', 3_250_000, 1, '', 0, '', 'AQT', '', '', '', '', `Tài khoản ${empUserOf(emp)} = ${emp} — dòng ví dụ`],
   ];
   const ws = XLSX.utils.aoa_to_sheet([AP_H1, AP_H2, ...ex]);
   ws['!merges'] = AP_MERGES;
@@ -2459,7 +2459,7 @@ const ImportModal: React.FC<{ longTerm?: boolean; onClose: () => void; flash: Fl
   const METHOD_ALIAS: Record<string, string> = { ck: 'Chuyển khoản', tm: 'Tiền mặt', cash: 'Tiền mặt', 'bu tru': 'Bù trừ công nợ', the: 'Thẻ tín dụng' };
   /** Hình thức: trống ⇒ Khác; ngoài danh mục ⇒ '' (lỗi dòng — D-22). */
   const methodOf = (v: string) => (!v ? 'Khác' : METHOD_ALIAS[asciiKey(v)] || PAY_METHODS.find((m) => asciiKey(m) === asciiKey(v)) || '');
-  const divisionOf = (v: string) => DIVISIONS.find((d) => asciiKey(d) === asciiKey(v)) || '';
+  const divisionOf = (v: string) => DIVISION_ALIAS[asciiKey(v)] || DIVISIONS.find((d) => asciiKey(d) === asciiKey(v)) || '';
   const analyse = async (file: File) => {
     setErr('');
     setRows(null);

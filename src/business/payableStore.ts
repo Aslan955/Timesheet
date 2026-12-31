@@ -14,7 +14,9 @@ import type { BizProject } from './BusinessProjectContext';
 import { PROC_PEOPLE } from '../components/process/processStore';
 
 export const COMPANIES = ['AQT', 'SND', 'MT', 'A89', 'VTX', 'BDA'];
-export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV', 'HC'];
+export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV', 'Health Care'];
+/** File Excel cũ của Kế toán ghi khối Health Care là "HC" — import vẫn nhận. */
+export const DIVISION_ALIAS: Record<string, string> = { hc: 'Health Care', hcare: 'Health Care', healthcare: 'Health Care' };
 export const PAY_METHODS = ['Chuyển khoản', 'Tiền mặt', 'Bù trừ công nợ', 'Thẻ tín dụng', 'Khác'];
 
 // ---- Đối tượng nhận tiền + tài khoản nhận ----

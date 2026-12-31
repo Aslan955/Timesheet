@@ -2,26 +2,25 @@
  * PnlPage — "Báo cáo lãi lỗ" (Quản trị dự án & Tài chính): lãi lỗ quản trị theo từng tháng.
  *
  *  Giao diện (bộ lọc, ô số, biểu đồ) theo màn Mục tiêu kinh doanh — dùng SoftKit (anh Nam 29/12/2026).
- *  Bộ lọc 1 hàng: Toàn công ty / Chi tiết từng khối · Khối · Thời gian (popup Khoảng thời gian dùng chung: chọn nhanh, theo tháng, theo năm, từ tháng – đến tháng) · Đơn vị.
+ *  Bộ lọc 1 hàng: Toàn công ty / Chi tiết từng khối · Khối · Thời gian (popup chỉ có Từ tháng – Đến tháng) · Đơn vị.
  *  Khối tổng hợp: 4 ô số · biểu đồ cột (Doanh thu, Tổng chi phí) + đường Lợi nhuận, nhóm theo khối / tháng · bảng chi tiết theo nhóm.
  *  Toàn công ty: bảng P&L theo từng khối. Chi tiết từng khối: P&L từng tháng + P&L theo dự án.
  *  Cuối màn: "Số liệu đầu vào của tháng" — 6 nguồn, đủ / thiếu, nút đi tới chỗ nhập.
  *
- * Không nhập số ở màn này: mọi số lấy từ Công nợ phải thu, sổ kế toán import và màn CP tài chính (src/business/pnl.ts).
+ * Màn chỉ xem, không nhập và không import (anh Nam 31/12/2026: bỏ nút Import chi phí; nhập ở Báo cáo hiệu quả dự án): mọi số lấy từ Công nợ phải thu, sổ kế toán import và màn CP tài chính (src/business/pnl.ts).
  * Bấm vào số ⇒ LedgerDetailModal (các dòng tạo nên con số).
  */
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Check, ClipboardList, Download, FileUp, FolderKanban, Table2 } from 'lucide-react';
+import { AlertTriangle, Check, ClipboardList, Download, FolderKanban, Table2 } from 'lucide-react';
 import { BizProject, DIVISIONS, matchProject, useBusinessProjects } from '../business/BusinessProjectContext';
 import { revenueOf, useReceivables } from '../business/ReceivableContext';
 import { fmtMm, fmtMonth, monthRange, normOf } from '../business/finCostStore';
 import { useFinFlows, withGroupCosts } from '../business/useFinFlows';
 import { PNL_LINES, Pnl, PnlKey, PnlLine, addPnl, costOfPnl, ebtOf, hasPnl, pnlByDivision, pnlOfDivision, pnlOfProject, sumPnl, vhcUnallocated } from '../business/pnl';
-import { DateRange, DateRangeButton, MONTH_PRESETS } from './erp/DateRangeFilter';
+import { DateRange, DateRangeButton } from './erp/DateRangeFilter';
 import { LedgerDetailModal, LedgerDrill, drillCls } from './LedgerDetailModal';
-import { LedgerImportModal } from './LedgerImportModal';
 import { Btn, ErpTitleBar, KpiBox, Panel, Segmented, SoftPage, SummaryFrame, TOOLBAR, Tag, erp } from './erp/SoftKit';
 import { TablePager, usePaging } from './erp/Paging';
 
@@ -85,7 +84,6 @@ export const PnlPage: React.FC = () => {
   const [division, setDivision] = useState<string>(DIVISIONS[0]);
   const [unit, setUnit] = useState<Unit>('tr');
   const [drill, setDrill] = useState<LedgerDrill | null>(null);
-  const [importing, setImporting] = useState<'cost' | 'opex' | null>(null);
   const [toast, setToast] = useState('');
   const flash = (m: string) => {
     setToast(m);
@@ -161,9 +159,6 @@ export const PnlPage: React.FC = () => {
         title="Báo cáo lãi lỗ"
         actions={
           <>
-            <Btn icon={FileUp} variant="success" onClick={() => setImporting('cost')} data-testid="pnl-import">
-              Import chi phí
-            </Btn>
             <Btn icon={Download} onClick={exportXlsx} data-testid="pnl-export">
               Xuất Excel
             </Btn>
@@ -175,18 +170,6 @@ export const PnlPage: React.FC = () => {
           <motion.div key="toast" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} className="fixed top-16 right-5 z-[130] bg-[#1e3a5f] text-white px-4 py-2.5 rounded-[4px] shadow-lg flex items-center gap-2 text-[12px] font-semibold max-w-md">
             <Check size={14} className="text-emerald-300 shrink-0" /> {toast}
           </motion.div>
-        )}
-        {importing && (
-          <LedgerImportModal
-            key="import"
-            by="ketoan"
-            initialKind={importing}
-            onClose={() => setImporting(null)}
-            onDone={(m) => {
-              setImporting(null);
-              flash(m);
-            }}
-          />
         )}
         {drill && <LedgerDetailModal key="drill" {...drill} mgmtFromGroup onClose={() => setDrill(null)} />}
       </AnimatePresence>
@@ -211,7 +194,7 @@ export const PnlPage: React.FC = () => {
         </label>
         <span className="flex items-center gap-1.5 text-[12px] text-slate-600 min-w-0">
           <span className="whitespace-nowrap">Thời gian</span>
-          <DateRangeButton byMonth presets={MONTH_PRESETS} value={range} onApply={setRange} trigger={{ className: `${erp.input} w-[270px] max-w-full`, empty: `Tất cả (${fmtMonth(firstMonth)} – ${fmtMonth(latest)})` }} clearText="Xem tất cả" testid="pnl-time" />
+          <DateRangeButton byMonth value={range} onApply={setRange} trigger={{ className: `${erp.input} w-[270px] max-w-full`, empty: `Tất cả (${fmtMonth(firstMonth)} – ${fmtMonth(latest)})` }} testid="pnl-time" />
         </span>
         <label className="flex items-center gap-1.5 text-[12px] text-slate-600 md:ml-auto">
           Đơn vị
@@ -291,7 +274,6 @@ export const PnlPage: React.FC = () => {
         recs={recs}
         st={st}
         unit={unit}
-        onImport={setImporting}
       />
     </SoftPage>
   );
@@ -332,7 +314,8 @@ const Summary: React.FC<{
         <KpiBox label="LNTT quản trị" value={money(e, unit)} valueText={money(e, unit)} tone={tone} sub={tEbt && ebtOf(tEbt.pnl) > 0 ? <>{u} · Cao nhất: <b>{tEbt.label}</b></> : <>{u}</>} />
         <KpiBox label="Biên LNTT" value={pct(rate)} tone={tone} sub={tRate ? <>LNTT / Doanh thu · Cao nhất: <b>{tRate.label}</b> {pct(ebtOf(tRate.pnl) / tRate.pnl.revenue)}</> : <>LNTT / Doanh thu</>} />
       </div>
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_480px] gap-3 items-start">
+      {/* Bảng chi tiết gọn (anh Nam 30/12/2026) để biểu đồ rộng hơn; đơn vị đồng số dài nên nới cột */}
+      <div className={`grid grid-cols-1 ${unit === 'd' ? 'xl:grid-cols-[minmax(0,1fr)_430px]' : 'xl:grid-cols-[minmax(0,1fr)_330px]'} gap-3 items-start`}>
         <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
             <div>
@@ -351,15 +334,15 @@ const Summary: React.FC<{
           </div>
           <PnlChart data={groups} unit={unit} />
         </div>
-        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-4 min-w-0">
-          <p className="text-[16px] font-extrabold text-[#1e3a5f]">Chi tiết {BY_LABEL[by].toLowerCase()}</p>
-          <p className="text-[11.5px] text-slate-500 mb-2">Tỷ trọng theo tổng · {u}</p>
+        <div className="rounded-[10px] bg-white shadow-sm border border-slate-100 p-3 min-w-0">
+          <p className="text-[13.5px] font-extrabold text-[#1e3a5f]">Chi tiết {BY_LABEL[by].toLowerCase()}</p>
+          <p className="text-[10.5px] text-slate-500 mb-1">Tỷ trọng theo tổng · {u}</p>
           <div className="overflow-auto max-h-[372px]">
-            <table className="w-full text-[12.5px] border-separate border-spacing-0" data-testid="pnl-detail">
+            <table className="w-full text-[11.5px] border-separate border-spacing-0" data-testid="pnl-detail">
               <thead className="sticky top-0 z-[1]">
                 <tr className="text-slate-600">
                   {[BY_LABEL[by].replace('Theo ', '').replace(/^./, (c) => c.toUpperCase()), 'Doanh thu', 'Tổng chi phí', 'LNTT', '% LNTT'].map((h, i) => (
-                    <th key={h} className={`px-2 py-2 font-bold border-b border-slate-200 bg-slate-50 whitespace-nowrap ${i ? 'text-right' : 'text-left'}`}>
+                    <th key={h} className={`px-1.5 py-1 font-bold border-b border-slate-200 bg-slate-50 whitespace-nowrap ${i ? 'text-right' : 'text-left'}`}>
                       {h}
                     </th>
                   ))}
@@ -371,25 +354,25 @@ const Summary: React.FC<{
                   const c = costOfPnl(g.pnl);
                   return (
                     <tr key={g.key} className="hover:bg-sky-50/50 [&>td]:border-b [&>td]:border-slate-100">
-                      <td className="px-2 py-2 font-bold text-[#1e3a5f] align-top whitespace-nowrap" title={g.title}>
+                      <td className="px-1.5 py-1 font-bold text-[#1e3a5f] align-top leading-[14px]" title={g.title}>
                         {g.onClick ? (
-                          <button type="button" onClick={g.onClick} className="font-[inherit] cursor-pointer hover:underline">
+                          <button type="button" onClick={g.onClick} className="font-[inherit] text-left cursor-pointer hover:underline">
                             {g.label}
                           </button>
                         ) : (
                           g.label
                         )}
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums align-top">
+                      <td className="px-1.5 py-1 text-right tabular-nums align-top">
                         <b>{money(g.pnl.revenue, unit)}</b>
-                        <span className="block text-[10.5px] text-slate-400">{sum.revenue ? pct(g.pnl.revenue / sum.revenue) : '—'}</span>
+                        <span className="block text-[9.5px] leading-3 text-slate-400">{sum.revenue ? pct(g.pnl.revenue / sum.revenue) : '—'}</span>
                       </td>
-                      <td className="px-2 py-2 text-right tabular-nums align-top">
+                      <td className="px-1.5 py-1 text-right tabular-nums align-top">
                         <b>{money(c, unit)}</b>
-                        <span className="block text-[10.5px] text-slate-400">{costOfPnl(sum) ? pct(c / costOfPnl(sum)) : '—'}</span>
+                        <span className="block text-[9.5px] leading-3 text-slate-400">{costOfPnl(sum) ? pct(c / costOfPnl(sum)) : '—'}</span>
                       </td>
-                      <td className={`px-2 py-2 text-right tabular-nums align-top font-bold ${ge < 0 ? 'text-rose-700' : ''}`}>{money(ge, unit)}</td>
-                      <td className="px-2 py-2 text-right tabular-nums align-top font-extrabold" style={{ color: ge < 0 ? '#be123c' : C_RATE }}>
+                      <td className={`px-1.5 py-1 text-right tabular-nums align-top font-bold ${ge < 0 ? 'text-rose-700' : ''}`}>{money(ge, unit)}</td>
+                      <td className="px-1.5 py-1 text-right tabular-nums align-top font-extrabold" style={{ color: ge < 0 ? '#be123c' : C_RATE }}>
                         {pct(g.pnl.revenue ? ge / g.pnl.revenue : null)}
                       </td>
                     </tr>
@@ -404,11 +387,11 @@ const Summary: React.FC<{
               {groups.length > 0 && (
                 <tfoot className="sticky bottom-0">
                   <tr className="font-bold text-slate-800 [&>td]:bg-amber-50">
-                    <td className="px-2 py-2">TỔNG</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{money(sum.revenue, unit)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{money(costOfPnl(sum), unit)}</td>
-                    <td className={`px-2 py-2 text-right tabular-nums ${sumE < 0 ? 'text-rose-700' : ''}`}>{money(sumE, unit)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: sumE < 0 ? '#be123c' : C_RATE }}>
+                    <td className="px-1.5 py-1">TỔNG</td>
+                    <td className="px-1.5 py-1 text-right tabular-nums">{money(sum.revenue, unit)}</td>
+                    <td className="px-1.5 py-1 text-right tabular-nums">{money(costOfPnl(sum), unit)}</td>
+                    <td className={`px-1.5 py-1 text-right tabular-nums ${sumE < 0 ? 'text-rose-700' : ''}`}>{money(sumE, unit)}</td>
+                    <td className="px-1.5 py-1 text-right tabular-nums" style={{ color: sumE < 0 ? '#be123c' : C_RATE }}>
                       {pct(sum.revenue ? sumE / sum.revenue : null)}
                     </td>
                   </tr>
@@ -449,7 +432,6 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
   const y = (v: number) => ((v - bottom) / (top - bottom)) * 100;
   const zero = y(0);
   const cx = (i: number) => ((i + 0.5) / n) * 100;
-  const hasLoss = rows.some((r) => r.ebt < 0);
   const axis = (v: number) => (unit === 'd' ? dong(v) : (v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 }));
   const h = hover === null ? null : rows[hover];
   return (
@@ -469,11 +451,6 @@ const PnlChart: React.FC<{ data: Group[]; unit: Unit }> = ({ data, unit }) => {
           <span className="w-4 h-0 border-t-2" style={{ borderColor: COLOR.profit[0] }} />
           <span className="w-2 h-2 rounded-full -ml-3.5 border-2 bg-white" style={{ borderColor: COLOR.profit[0] }} /> <span className="ml-1">Lợi nhuận</span>
         </span>
-        {hasLoss && (
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full border-2 bg-white" style={{ borderColor: COLOR.loss[0] }} /> Lỗ
-          </span>
-        )}
         <span className="text-slate-400">ĐVT: {UNIT_LABEL[unit]}</span>
       </div>
       <div className="overflow-x-auto">
@@ -727,8 +704,7 @@ const Inputs: React.FC<{
   recs: ReturnType<typeof useReceivables>['items'];
   st: ReturnType<typeof useFinFlows>['st'];
   unit: Unit;
-  onImport: (k: 'cost' | 'opex') => void;
-}> = ({ months, cutoff, projects, recs, st, unit, onImport }) => {
+}> = ({ months, cutoff, projects, recs, st, unit }) => {
   const { ledger } = useBusinessProjects();
   const [pick, setPick] = useState('');
   const month = months.includes(pick) ? pick : [...months].reverse().find((m) => m <= cutoff) || months[months.length - 1];
@@ -753,9 +729,9 @@ const Inputs: React.FC<{
   type Row = { n: number; label: string; value: number; source: string; who: string; ok: boolean; status: string; warn?: string; act: string; onAct: () => void };
   const rows: Row[] = [
     { n: 1, label: 'Doanh thu', value: company.revenue, source: 'Công nợ phải thu: hóa đơn có Ngày hóa đơn trong tháng, số chưa thuế', who: 'Hệ thống lấy', ok: inv.length > 0, status: inv.length ? `${inv.length - orphan.length} hóa đơn` : 'Chưa có hóa đơn', warn: orphan.length ? `${orphan.length} hóa đơn (${amt(orphanSum)}) không có mã dự án nên chưa tính vào khối nào` : undefined, act: 'Công nợ phải thu', onAct: () => go('Công nợ phải thu') },
-    { n: 2, label: 'Chi phí sản xuất', value: company.sx, source: 'Import sổ Chi thực tế, cột Sản xuất', who: 'Kế toán nhập', ok: !!company.sx, status: company.sx ? `${nOf('sx')} dự án` : 'Chưa import', warn: lostSx ? `${amt(lostSx)} chưa khớp mã dự án nên chưa tính` : undefined, act: 'Import', onAct: () => onImport('cost') },
-    { n: 3, label: 'Chi phí kinh doanh', value: company.kd, source: 'Import sổ Chi thực tế, cột CP bán hàng (cùng file với chi phí sản xuất)', who: 'Kế toán nhập', ok: !!company.kd, status: company.kd ? `${nOf('kd')} dự án` : 'Chưa import', warn: lostKd ? `${amt(lostKd)} chưa khớp mã dự án nên chưa tính` : undefined, act: 'Import', onAct: () => onImport('cost') },
-    { n: 4, label: 'Chi phí vận hành chung', value: company.vhc, source: 'Import mỗi khối 1 file cho 1 tháng', who: 'Kế toán nhập', ok: !!company.vhc && !noVhc.length, status: !company.vhc ? 'Chưa import' : noVhc.length ? `Thiếu ${noVhc.join(', ')}` : `Đủ ${working.length} khối`, act: 'Import', onAct: () => onImport('opex') },
+    { n: 2, label: 'Chi phí sản xuất', value: company.sx, source: 'Báo cáo hiệu quả dự án: sổ Chi thực tế, cột Sản xuất', who: 'Kế toán nhập', ok: !!company.sx, status: company.sx ? `${nOf('sx')} dự án` : 'Chưa có số', warn: lostSx ? `${amt(lostSx)} chưa khớp mã dự án nên chưa tính` : undefined, act: 'Báo cáo hiệu quả dự án', onAct: () => go('Báo cáo hiệu quả dự án') },
+    { n: 3, label: 'Chi phí kinh doanh', value: company.kd, source: 'Báo cáo hiệu quả dự án: sổ Chi thực tế, cột CP bán hàng', who: 'Kế toán nhập', ok: !!company.kd, status: company.kd ? `${nOf('kd')} dự án` : 'Chưa có số', warn: lostKd ? `${amt(lostKd)} chưa khớp mã dự án nên chưa tính` : undefined, act: 'Báo cáo hiệu quả dự án', onAct: () => go('Báo cáo hiệu quả dự án') },
+    { n: 4, label: 'Chi phí vận hành chung', value: company.vhc, source: 'Báo cáo hiệu quả dự án: chi phí vận hành chung của từng khối trong tháng', who: 'Kế toán nhập', ok: !!company.vhc && !noVhc.length, status: !company.vhc ? 'Chưa có số' : noVhc.length ? `Thiếu ${noVhc.join(', ')}` : `Đủ ${working.length} khối`, act: 'Báo cáo hiệu quả dự án', onAct: () => go('Báo cáo hiệu quả dự án') },
     { n: 5, label: 'Chi phí tài chính', value: company.fin, source: 'Luỹ kế dòng tiền âm của dự án × lãi suất tháng', who: 'Hệ thống tính', ok: !!company.sx, status: company.sx ? (company.fin ? `${nOf('fin')} dự án bị tính lãi` : 'Không phát sinh') : 'Chờ chi phí của tháng', act: 'CP tài chính', onAct: () => go('CP tài chính') },
     { n: 6, label: 'Chi phí quản lý (phân bổ BO)', value: company.mgmt, source: 'Số MM của từng dự án × định mức của tháng', who: 'Kế toán nhập, hệ thống tính', ok: mm.length > 0 && !noNorm, status: !mm.length ? 'Chưa nhập số MM' : noNorm ? 'Chưa có định mức tháng' : `${mm.length} dự án · ${fmtMm(mm.reduce((a, x) => a + x.mm, 0))} MM`, warn: mm.length && noMm.length ? `${noMm.length} dự án có chi phí nhưng chưa có số MM: ${noMm.slice(0, 3).map((p) => p.masterCode).join(', ')}${noMm.length > 3 ? '…' : ''}` : undefined, act: 'Nhập ở CP tài chính', onAct: () => go('CP tài chính') },
   ];

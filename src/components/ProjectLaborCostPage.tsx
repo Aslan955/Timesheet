@@ -56,7 +56,7 @@ import {
 } from '../finance/laborCost';
 
 import { PagedRows } from './erp/Paging';
-const BASE_KHOIS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV'];
+const BASE_KHOIS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV', 'Health Care'];
 // Bảng màu phân loại (đã kiểm CVD) — gán theo thứ tự khối cố định, không theo thứ hạng
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
 const NO_KHOI_COLOR = '#a8a29e';

@@ -58,6 +58,7 @@ const BASE_TREE: Record<string, string[]> = {
   G4: ['Kinh doanh', 'Delivery', 'Sản xuất'],
   BFSI: ['Staffing', 'Delivery', 'Kinh doanh'],
   GPDV: ['Delivery', 'Sản xuất', 'Staffing'],
+  'Health Care': ['Delivery', 'Sản xuất', 'Kinh doanh'],
 };
 export const ORG_TREE: Record<string, string[]> = Object.fromEntries(Object.keys(BASE_TREE).map((k) => [k, [...new Set([...BASE_TREE[k], ...(DEPARTMENTS_BY_BLOCK[k] || [])])]]));
 /** Khối lưu dạng "Khối G1" (Onboarding) ⇒ "G1". */

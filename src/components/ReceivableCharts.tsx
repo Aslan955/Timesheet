@@ -400,7 +400,7 @@ const PiePanel: React.FC<{ title: string; slices: Slice[]; note: string; filter:
 };
 
 /** Thứ tự khối trên trục (giống mẫu); khối khác có trong dữ liệu xếp sau; cuối cùng là "Chưa gán khối". */
-const DIV_ORDER = ['G1', 'G2', 'G3', 'G4', 'GPDV', 'BFSI'];
+const DIV_ORDER = ['G1', 'G2', 'G3', 'G4', 'GPDV', 'BFSI', 'Health Care'];
 const NO_DIV = 'Chưa gán khối';
 /** Công nợ không gắn dự án (Mã dự án để trống). */
 const NO_PROJ = '(Không có mã dự án)';

@@ -94,7 +94,7 @@ interface State {
   norms: Record<string, FinNorm>;
 }
 
-/** Số MM import mẫu: 6 dự án × 01–08/2026 (số giả, không phải dữ liệu thật). */
+/** Số MM import mẫu: 7 dự án × 01–08/2026 (số giả, không phải dữ liệu thật). */
 const SEED_IMPORTS: FinMgmtImport[] = (
   [
     ['022.061', 1.6],
@@ -103,6 +103,7 @@ const SEED_IMPORTS: FinMgmtImport[] = (
     ['038.355', 0.75],
     ['061.015', 1.3],
     ['010.530', 0.6],
+    ['055.010', 0.8],
   ] as const
 ).flatMap(([code, base], i) =>
   ['01', '02', '03', '04', '05', '06', '07', '08'].map((mo, j) => ({

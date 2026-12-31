@@ -21,7 +21,7 @@ import { PakdFormData, pakdMonthlyPlan, pakdTotals, syncContractToPakd } from '.
 import { ctActions, effectiveOf, isLiquidated } from './contractStore';
 import type { JvShare } from './jvPartnerStore';
 
-export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV'];
+export const DIVISIONS = ['G1', 'G2', 'G3', 'G4', 'BFSI', 'GPDV', 'Health Care']; // thêm khối Health Care — anh Nam 30/12/2026
 export const PROJECT_TYPES = ['Fixed Cost', 'Time & Material', 'ODC', 'Cho thuê lao động', 'Nội bộ'];
 
 /**
@@ -543,6 +543,7 @@ export const DIVISION_HOD: Record<string, string> = {
   G4: 'Phan Anh Tuấn',
   BFSI: 'Lê Hoài Thanh',
   GPDV: 'Đỗ Quang Huy',
+  'Health Care': 'Ngô Đình Phong',
 };
 export const hodOfDivision = (d: string) => DIVISION_HOD[d] || '—';
 /** Được chọn / đổi khối thực hiện của mã: người lập PAKD (AM) khi cấp mã, Quản trị (PMO / Admin) sau khi đã cấp. */
@@ -1348,6 +1349,8 @@ const SEED: BizProject[] = [
       ],
     },
     seedProject('BP-10', 'Dịch vụ vận hành hạ tầng', '077.004', 'GPDV', 'Tổng công ty 077', '2026-01-01', '2026-12-31', [250_000_000, 150_000_000, 25_000_000, 600_000], { revenue: 0.88, cashIn: 0.75, cost: 1, workload: 0.9 }, ['Vương Đình Khôi', 'Tạ Minh Châu']),
+    // Khối Health Care (dữ liệu mẫu, khách hàng hư cấu)
+    seedProject('BP-24', 'Hệ thống quản lý bệnh viện (HIS)', '055.010', 'Health Care', 'Bệnh viện Đa khoa Mẫu 055', '2026-01-01', '2026-12-31', [1_800_000_000, 1_050_000_000, 130_000_000, 3_000_000], { revenue: 0.97, cashIn: 0.92, cost: 0.99, workload: 0.98 }, ['Ngô Đình Phong', 'Lương Thị Hoà']),
   ],
 ];
 
@@ -1376,7 +1379,7 @@ const VHC_SAMPLE: [string, number, string, string][] = [
 /** Mẫu: mỗi khối + tháng 1 file VHC (tổng = chi phí vận hành chung mẫu của khối), phân bổ theo tỉ lệ chi phí dự án trong tháng.
  *  Ghi lại costAlloc của dữ liệu mẫu theo đúng công thức phân bổ. */
 /** Chi phí vận hành chung mẫu của khối / tháng: ≈ 6–16 triệu đồng (toàn công ty ≈ 500 triệu / 8 tháng) (dao động nhẹ theo tháng, làm tròn nghìn đồng). */
-const VHC_BASE: Record<string, number> = { BFSI: 13_000_000, G1: 16_000_000, G2: 10_000_000, G3: 6_500_000, G4: 11_000_000, GPDV: 6_000_000 };
+const VHC_BASE: Record<string, number> = { BFSI: 13_000_000, G1: 16_000_000, G2: 10_000_000, G3: 6_500_000, G4: 11_000_000, GPDV: 6_000_000, 'Health Care': 8_000_000 };
 const vhcPoolOf = (division: string, month: string) => {
   const i = +month.slice(5, 7) + division.length;
   return Math.round(((VHC_BASE[division] || 10_000_000) * (1 + 0.07 * Math.sin(i * 1.3))) / 1000) * 1000;

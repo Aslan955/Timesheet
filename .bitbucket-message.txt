@@ -1,14 +1,16 @@
-Thêm màn Báo cáo lãi lỗ theo từng tháng, từng khối
+Thêm khối Health Care, thu nhỏ bảng chi tiết Báo cáo lãi lỗ
 
 THÊM MỚI
-- Menu Quản trị dự án & Tài chính > Báo cáo lãi lỗ (theo yêu cầu của Kế toán 29/12/2026).
-- Giao diện, bộ lọc, biểu đồ theo màn Mục tiêu kinh doanh. Bộ lọc: Toàn công ty / Chi tiết từng khối, Khối, Thời gian (popup Khoảng thời gian như màn Khế ước vay, chọn theo tháng: chọn nhanh, theo tháng, theo năm, từ tháng - đến tháng, xem tất cả), Đơn vị.
-- 4 ô số (Doanh thu, Tổng chi phí, LNTT quản trị, Biên LNTT); biểu đồ cột Doanh thu, Tổng chi phí và đường Lợi nhuận màu tím (lỗ là điểm đỏ), nhóm theo khối / tháng; bảng chi tiết theo nhóm.
-- Toàn công ty: bảng P&L theo từng khối (không có dòng LN trước chi phí tài chính như mẫu ban đầu).
-- Chi tiết từng khối: P&L từng tháng kèm luỹ kế, P&L theo dự án trong kỳ đang xem.
-- Công thức: Lợi nhuận trước thuế = Doanh thu - CP sản xuất - CP kinh doanh - CP vận hành chung - CP tài chính - CP quản lý (phân bổ BO).
-- Nguồn số liệu dùng chung với các màn đã có, không nhập lại: Doanh thu lấy từ Công nợ phải thu theo tháng của Ngày hóa đơn (chưa thuế, không tính Dự thu); CP sản xuất, kinh doanh, vận hành chung do Kế toán import; CP tài chính hệ thống tính; CP quản lý = số MM x định mức tháng.
-- Bảng Số liệu đầu vào của tháng: 6 nguồn, đủ hay thiếu, nút đi tới chỗ nhập; báo hóa đơn / chi phí chưa khớp mã dự án.
-- Bấm vào số xem các dòng chi tiết, đổi đơn vị Triệu đồng / Đồng, xuất Excel.
+- Khối Health Care trong danh mục khối dùng chung: Báo cáo lãi lỗ, Danh sách dự án, Mục tiêu kinh doanh, Báo cáo hiệu quả dự án, Tổng quan, CP tài chính, Công nợ phải thu, Công nợ phải trả, Chi phí nhân công, hồ sơ nhân viên.
+- Dữ liệu mẫu: 1 dự án 055.010 của khối Health Care (khách hàng hư cấu), chưa đặt mục tiêu năm.
 
-File chính: src/components/PnlPage.tsx, src/business/pnl.ts, src/components/erp/DateRangeFilter.tsx (thêm chế độ theo tháng), src/App.tsx, src/constants.ts
+THAY ĐỔI
+- Công nợ phải trả: khối ghi "HC" đổi thành "Health Care"; file Excel cũ ghi HC vẫn import được.
+- Báo cáo lãi lỗ: bảng Chi tiết theo khối / theo tháng bên phải thu nhỏ lại (chữ và dòng gọn hơn), biểu đồ rộng ra. Đơn vị Đồng số dài nên bảng tự nới rộng hơn một chút.
+
+XOÁ / BỎ
+- Báo cáo lãi lỗ: bỏ nút Import chi phí và các nút Import ở bảng Số liệu đầu vào. Màn chỉ xem; chi phí nhập ở Báo cáo hiệu quả dự án, bảng có đường dẫn sang màn đó.
+- Báo cáo lãi lỗ: popup Khoảng thời gian chỉ còn Từ tháng – Đến tháng, bỏ chọn nhanh, theo tháng, theo năm. Bỏ trống cả 2 ô để xem tất cả. Màn Khế ước vay không đổi.
+- Báo cáo lãi lỗ: bỏ chú giải "Lỗ" trên biểu đồ; điểm lỗ vẫn màu đỏ.
+
+File chính: src/business/BusinessProjectContext.tsx, src/business/payableStore.ts, src/business/finCostStore.ts, src/hr/workHistoryStore.ts, src/components/PayablePage.tsx, src/components/ReceivableCharts.tsx, src/components/ProjectLaborCostPage.tsx, src/components/PnlPage.tsx, src/components/erp/DateRangeFilter.tsx
